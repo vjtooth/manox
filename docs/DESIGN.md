@@ -25,9 +25,11 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
 
+As built in M1: the capsule is 96×24 while idle and 320×44 in the listening, speaking and error phases. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is held.
+
 ## 3. Panel
 
-- **Conversation**: user and talker turns from the transcripts, with timestamps.
+- **Conversation**: user and talker turns from the transcripts, with timestamps. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена").
 - **Jobs**: one row per job with its status, elapsed time and expandable step log. The running job has a Cancel button.
 - **Settings**:
   - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;

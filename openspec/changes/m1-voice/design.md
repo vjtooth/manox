@@ -18,7 +18,7 @@ M0 gives the shell, the keychain and diagnostics. The Python prototype (`bridge.
 ## Decisions
 
 1. **Threading.** `cpal` callbacks run on audio threads and must not block. Capture pushes `f32` frames into a bounded `tokio::sync::mpsc` channel (it drops the oldest frames on overflow). Playback pulls from a lock-free ring buffer (`ringbuf`, or a `Mutex<VecDeque>` sized for 2 s if `ringbuf` adds weight). Everything else runs on the Tauri tokio runtime.
-2. **Resampling** uses `rubato` `FftFixedIn`, built for the actual device rate. Capture goes to 16 kHz mono, sent in 40 ms chunks (640 samples) as `realtimeInput.audio` (base64 PCM16, `audio/pcm;rate=16000`). Playback goes from 24 kHz to the device rate.
+2. **Resampling** uses a streaming linear resampler in `audio/`, built for the actual device rate (as built: `rubato` 5 needs the `audioadapter` crates, and speech into a 16 kHz model does not need its filter quality; switch back if users report harsh audio). Capture goes to 16 kHz mono, sent in 40 ms chunks (640 samples) as `realtimeInput.audio` (base64 PCM16, `audio/pcm;rate=16000`). Playback goes from 24 kHz to the device rate.
 3. **Live protocol.** Raw JSON over `tokio-tungstenite` with rustls, endpoint `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`, header `x-goog-api-key`. The `setup` message contains:
    - `model: models/<setting>`;
    - `generationConfig.responseModalities: ["AUDIO"]` and the `speechConfig` voice (omitted when the setting is "default");
