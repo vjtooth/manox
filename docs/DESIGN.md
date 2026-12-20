@@ -1,0 +1,50 @@
+# Manox — design
+
+> Manox stays out of the way: a small capsule shows what the talker hears and what the worker does, and a panel holds the transcript, jobs and settings.
+
+Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/diktor/docs/DIKTOR_WINDOWS.md` §9: shape, phases, themes and sizes, with values taken from the source).
+
+## 1. Surfaces
+
+| Surface | Purpose | Behaviour |
+|---|---|---|
+| **Capsule** | Live status | Bottom centre, always on top. Click-through while idle. Expands to show the current worker step |
+| **Panel** | Transcript, jobs, settings | Opens from the tray or by clicking the capsule. Closes with Esc |
+| **Tray** | Control | Start/stop listening, open panel, settings, quit |
+
+## 2. Capsule phases
+
+| Phase | Visual | Text |
+|---|---|---|
+| Idle | Collapsed pill, dim | — |
+| Listening | Waveform driven by mic level | "Слушаю…" plus the hotkey name |
+| Talker speaking | Waveform driven by output level, different tint | Live caption from the output transcript |
+| Worker running | Progress ring and job number | Current step ("Открываю Chrome…") |
+| Waiting for confirm | Amber accent | "Подтвердите действие на экране" |
+| Error | Red accent | Short reason; click opens the panel |
+
+The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
+
+## 3. Panel
+
+- **Conversation**: user and talker turns from the transcripts, with timestamps.
+- **Jobs**: one row per job with its status, elapsed time and expandable step log. The running job has a Cancel button.
+- **Settings**:
+  - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;
+  - talker model (default `gemini-live-1`) and voice;
+  - worker: Claude Code | Codex | helium;
+  - hotkey, push-to-talk or always-listening, headphones mode;
+  - theme and capsule position.
+
+## 4. Voice UX
+
+- The talker confirms a delegation in one short phrase and keeps talking. It never says "done" before the worker result arrives.
+- Progress is voiced only at milestones (started, waiting for confirm, finished, failed), not every step. The capsule shows every step.
+- "Стоп", "отмена" and "хватит" cancel the job. A new instruction replaces the current job.
+- Russian first. Other locales come later.
+
+## 5. Accessibility
+
+- Every state has a text label, not only colour.
+- The capsule respects the OS reduce-motion setting: the waveform becomes a static level bar.
+- Every action in the panel works from the keyboard.

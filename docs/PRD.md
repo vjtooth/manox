@@ -1,0 +1,57 @@
+# Manox — PRD
+
+> Manox (*manus* + *vox*, hand + voice) is a desktop app for Windows and macOS. A realtime voice model talks with the user, while a separate worker agent does the work on the computer and reports back.
+
+Status: draft v1, 2026-12-20. Prototype: `Obsidian/BrainMZ/01_Projects/Voice_Desk_Agent/bridge.py`.
+
+## 1. Problem
+
+Existing desktop agents (DeskDive 0.4.1) use one model for both listening and acting. With a realtime voice model as the brain, the agent does one step per spoken turn and cannot run a multi-step task. A smart worker such as Claude Code can run multi-step tasks, but it cannot hold a voice conversation. The user has to choose between a pleasant talker that does nothing and a capable worker that is silent.
+
+## 2. Solution
+
+Split the two jobs between two agents:
+
+- **Voice** (the talker): Gemini Live. It listens, answers out loud at once and never waits for the work to finish.
+- **Hands** (the worker): Claude Code, Codex or a direct model loop (`google/gemini-helium` via OpenRouter). The worker operates the desktop through the DeskDive MCP server.
+
+The talker delegates tasks, relays progress and results by voice, and lets the user change a task mid-way.
+
+## 3. User
+
+One person, a power user, working at their own Windows or macOS computer. They talk while doing other things and want the computer to act on spoken instructions without typing. They already pay for Claude Code or Codex subscriptions and hold a Gemini API key.
+
+## 4. Goals for v1
+
+1. The user talks by push-to-talk hotkey or in an always-listening mode. The talker answers by voice within about 1 s.
+2. The talker hands any computer task to the worker. A new task cancels the running one, so the user can change their mind mid-task. The user can also ask what is going on or stop the task.
+3. Worker progress is visible step by step in the UI. The talker voices short progress lines and the final result.
+4. The user can choose the worker in settings: Claude Code | Codex | helium.
+5. It runs on Windows 11 and macOS 14+ from one codebase. It stays light enough for weak PCs (see §6).
+
+## 5. Non-goals for v1
+
+- Its own screen-control engine. The hands are DeskDive MCP only.
+- Mobile, cloud sync, multi-user.
+- Wake word. Push-to-talk and always-listening are enough.
+
+## 6. Success metrics
+
+| Metric | Target |
+|---|---|
+| Talker first audio after end of speech | ≤ 1 s |
+| Claude Code worker: first action after delegate (warm) | ≤ 4 s |
+| "Open app X" end to end (fast path) | ≤ 1 s |
+| Idle RAM (core + webview) | < 120 MB |
+| Idle CPU | < 1 % |
+| Installer size | < 15 MB |
+| Simple task ("open Notepad and type hello") succeeds on the first delegation | ≥ 9 of 10 runs |
+
+## 7. Constraints and risks
+
+- DeskDive confirm cards cannot be approved over MCP. Risky actions wait for a click on screen.
+- DeskDive [#161](https://github.com/lymvista/DeskDive/issues/161): on Windows, launched windows can stay behind others (foreground lock).
+- Worker cost comes from the user's Claude Code or Codex subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
+- The talker sends audio to Google, and the worker sends screenshots to the worker's provider. Treat both as a privacy disclosure in onboarding.
+
+Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). UI: [DESIGN.md](DESIGN.md). Plan: [ROADMAP.md](ROADMAP.md).

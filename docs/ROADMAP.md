@@ -1,0 +1,20 @@
+# Manox — roadmap
+
+> v1 ships in six milestones, from an empty Tauri app to a cross-platform voice + hands assistant.
+
+| # | Milestone | Done when |
+|---|---|---|
+| M0 | Skeleton | The Tauri 2 app starts with a tray and a capsule, stores keys in the keychain, and `manox --diagnose` reports mic, keys and DeskDive |
+| M1 | Voice | A Gemini Live talk loop in Rust works with mic, speaker and push-to-talk, and the transcript appears in the panel |
+| M2 | Hands | The orchestrator and the warm Claude Code worker run `delegate_task` / `cancel_task` / `task_status`, with progress in the capsule |
+| M3 | Choice | The Codex adapter, the helium loop and the worker picker work |
+| M4 | macOS | The macOS build runs with mic and accessibility permissions and DeskDive on macOS |
+| M5 | Polish | Fast path `open_app`, themes, and installers for both platforms are done |
+
+Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-voice`, `m2-hands`, `m3-worker-choice`, `m4-macos`, `m5-polish`). Apply and archive them in this order.
+
+## Open questions
+
+- Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
+- Should the talker voice every progress line or only milestones (current choice: milestones, see DESIGN §4)?
+- Should Manox bundle DeskDive, or require the user to install it?
