@@ -143,6 +143,8 @@ impl Shared {
     /// Drops queued talker audio at once (barge-in).
     pub fn flush(&self) {
         self.queue.lock().unwrap().clear();
+        // Nothing is queued now; the output callback would say so too, but there may be no stream.
+        self.playing.store(false, Ordering::Relaxed);
     }
 
     fn error_callback(self: &Arc<Self>) -> impl FnMut(cpal::Error) + Send + 'static {
