@@ -1,6 +1,7 @@
 //! One talker session: connect, setup, pump messages, and reconnect with the resumption handle.
 
-use std::time::Duration;
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
@@ -15,6 +16,10 @@ use super::protocol::{self, ServerEvent, SetupParams};
 pub type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 const CONNECT_LIMIT: Duration = Duration::from_secs(10);
+/// A session that ends sooner than this after setup counts as a failed connect (backoff applies).
+pub const STABLE_SESSION: Duration = Duration::from_secs(5);
+/// Failed connects with a resumption handle before the client gives up on it and starts fresh.
+const HANDLE_RETRIES: u32 = 2;
 
 #[derive(Clone)]
 pub struct Config {
@@ -23,9 +28,23 @@ pub struct Config {
     pub model: String,
     pub voice: String,
     pub push_to_talk: bool,
+    pub stable_after: Duration,
 }
 
-#[derive(Debug)]
+impl Config {
+    pub fn new(url: &str, key: String, model: &str, voice: &str, push_to_talk: bool) -> Self {
+        Self {
+            url: url.into(),
+            key,
+            model: model.into(),
+            voice: voice.into(),
+            push_to_talk,
+            stable_after: STABLE_SESSION,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Cmd {
     Audio(Vec<i16>),
     ActivityStart,
@@ -127,25 +146,75 @@ fn encode(cmd: Cmd) -> Message {
 pub async fn run(cfg: Config, mut cmds: mpsc::Receiver<Cmd>, events: mpsc::UnboundedSender<Event>) {
     let mut handle: Option<String> = None;
     let mut failures = 0;
+    let mut handle_failures = 0;
+    // Control commands that waited while offline; sent first, in order, after the next connect.
+    let mut held: VecDeque<Cmd> = VecDeque::new();
+    // A push-to-talk activity is open on the server (activityStart sent, activityEnd not yet).
+    let mut activity_open = false;
     loop {
-        match connect(&cfg, handle.as_deref()).await {
+        let reason = match connect(&cfg, handle.as_deref()).await {
             Ok(ws) => {
-                failures = 0;
+                let since = Instant::now();
                 let _ = events.send(Event::Connected);
-                if pump(ws, &mut cmds, &events, &mut handle).await.is_ok() {
-                    return;
+                // The new socket does not know about the open activity: open it again.
+                if std::mem::take(&mut activity_open) {
+                    held.push_front(Cmd::ActivityStart);
                 }
-                // Lost or going away: reconnect at once with the latest handle.
+                match pump(
+                    ws,
+                    &mut cmds,
+                    &events,
+                    &mut handle,
+                    &mut held,
+                    &mut activity_open,
+                )
+                .await
+                {
+                    Ok(()) => return,
+                    Err(_) if since.elapsed() >= cfg.stable_after => {
+                        // Lost or going away after a healthy session: reconnect at once.
+                        failures = 0;
+                        handle_failures = 0;
+                        continue;
+                    }
+                    Err(reason) => reason,
+                }
             }
-            Err(reason) => {
-                let _ = events.send(Event::Offline(reason));
-                tokio::time::sleep(backoff(failures)).await;
-                failures += 1;
-                // Audio captured while offline is stale.
-                while let Ok(Cmd::Audio(_)) = cmds.try_recv() {}
+            Err(reason) => reason,
+        };
+        let _ = events.send(Event::Offline(reason));
+        if handle.is_some() {
+            handle_failures += 1;
+            if handle_failures >= HANDLE_RETRIES {
+                // The server keeps refusing this handle: start a fresh session.
+                handle = None;
+                handle_failures = 0;
+            }
+        }
+        tokio::time::sleep(backoff(failures)).await;
+        failures += 1;
+        // Audio captured while offline is stale; control commands are kept.
+        while let Ok(cmd) = cmds.try_recv() {
+            if !matches!(cmd, Cmd::Audio(_)) {
+                held.push_back(cmd);
             }
         }
     }
+}
+
+async fn send_cmd(ws: &mut Ws, cmd: Cmd, activity_open: &mut bool) -> Result<(), (Cmd, String)> {
+    let state = match cmd {
+        Cmd::ActivityStart => Some(true),
+        Cmd::ActivityEnd => Some(false),
+        _ => None,
+    };
+    ws.send(encode(cmd.clone()))
+        .await
+        .map_err(|e| (cmd, e.to_string()))?;
+    if let Some(open) = state {
+        *activity_open = open;
+    }
+    Ok(())
 }
 
 /// `Ok` when the controller closed the command channel; `Err` when the connection ended.
@@ -154,7 +223,15 @@ async fn pump(
     cmds: &mut mpsc::Receiver<Cmd>,
     events: &mpsc::UnboundedSender<Event>,
     handle: &mut Option<String>,
+    held: &mut VecDeque<Cmd>,
+    activity_open: &mut bool,
 ) -> Result<(), String> {
+    while let Some(cmd) = held.pop_front() {
+        if let Err((cmd, e)) = send_cmd(&mut ws, cmd, activity_open).await {
+            held.push_front(cmd);
+            return Err(e);
+        }
+    }
     loop {
         tokio::select! {
             msg = ws.next() => {
@@ -177,7 +254,14 @@ async fn pump(
                 }
             }
             cmd = cmds.recv() => match cmd {
-                Some(cmd) => ws.send(encode(cmd)).await.map_err(|e| e.to_string())?,
+                Some(cmd) => {
+                    if let Err((cmd, e)) = send_cmd(&mut ws, cmd, activity_open).await {
+                        if !matches!(cmd, Cmd::Audio(_)) {
+                            held.push_front(cmd);
+                        }
+                        return Err(e);
+                    }
+                }
                 None => {
                     let _ = ws.close(None).await;
                     return Ok(());
@@ -285,11 +369,8 @@ mod tests {
         });
 
         let cfg = Config {
-            url,
-            key: "test-key".into(),
-            model: "m".into(),
-            voice: String::new(),
-            push_to_talk: false,
+            stable_after: Duration::ZERO,
+            ..Config::new(&url, "test-key".into(), "m", "", false)
         };
         let (cmd_tx, cmd_rx) = mpsc::channel(8);
         let (ev_tx, mut ev_rx) = mpsc::unbounded_channel();
@@ -347,14 +428,181 @@ mod tests {
             .await
             .unwrap();
         });
-        let cfg = Config {
-            url,
-            key: "bad".into(),
-            model: "m".into(),
-            voice: String::new(),
-            push_to_talk: true,
-        };
+        let cfg = Config::new(&url, "bad".into(), "m", "", true);
         let err = connect(&cfg, None).await.err().unwrap();
         assert_eq!(err, "1008 API key not valid");
+    }
+
+    async fn accept(listener: &TcpListener) -> WebSocketStream<TcpStream> {
+        let (tcp, _) = listener.accept().await.unwrap();
+        tokio_tungstenite::accept_async(tcp).await.unwrap()
+    }
+
+    /// Reads the setup, answers `setupComplete`, returns the setup's resumption block.
+    async fn handshake(ws: &mut WebSocketStream<TcpStream>) -> Value {
+        let setup = read_json(ws).await;
+        send(ws, json!({"setupComplete": {}})).await;
+        setup["setup"]["sessionResumption"].clone()
+    }
+
+    async fn reject(ws: &mut WebSocketStream<TcpStream>) {
+        use tokio_tungstenite::tungstenite::protocol::{CloseFrame, frame::coding::CloseCode};
+        read_json(ws).await;
+        let frame = CloseFrame {
+            code: CloseCode::Policy,
+            reason: "bad handle".into(),
+        };
+        let _ = ws.close(Some(frame)).await;
+    }
+
+    struct Client {
+        cmd: mpsc::Sender<Cmd>,
+        ev: mpsc::UnboundedReceiver<Event>,
+        task: tokio::task::JoinHandle<()>,
+    }
+
+    async fn client(listener: &TcpListener, stable_after: Duration) -> Client {
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let cfg = Config {
+            stable_after,
+            ..Config::new(&url, "k".into(), "m", "", true)
+        };
+        let (cmd, cmd_rx) = mpsc::channel(8);
+        let (ev_tx, ev) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(cfg, cmd_rx, ev_tx));
+        Client { cmd, ev, task }
+    }
+
+    impl Client {
+        async fn next(&mut self) -> Event {
+            tokio::time::timeout(Duration::from_secs(10), self.ev.recv())
+                .await
+                .unwrap()
+                .unwrap()
+        }
+    }
+
+    /// Control commands sent while offline survive the drain; stale audio does not.
+    #[tokio::test]
+    async fn talker_offline_keeps_control_commands() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = client(&listener, Duration::ZERO).await;
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        ws.close(None).await.unwrap();
+        drop(ws);
+        // The immediate reconnect fails: TCP accepted, then dropped before the handshake.
+        drop(listener.accept().await.unwrap());
+        assert!(matches!(c.next().await, Event::Offline(_)));
+        c.cmd.send(Cmd::Audio(vec![1, 2])).await.unwrap();
+        c.cmd.send(Cmd::ActivityEnd).await.unwrap();
+        c.cmd.send(Cmd::Audio(vec![3])).await.unwrap();
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        assert_eq!(
+            read_json(&mut ws).await,
+            json!({"realtimeInput": {"activityEnd": {}}})
+        );
+        drop(c.cmd);
+        c.task.await.unwrap();
+    }
+
+    /// Push-to-talk held across a reconnect: the new socket gets activityStart again.
+    #[tokio::test]
+    async fn talker_reopens_activity_after_reconnect() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = client(&listener, Duration::ZERO).await;
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        c.cmd.send(Cmd::ActivityStart).await.unwrap();
+        assert_eq!(
+            read_json(&mut ws).await,
+            json!({"realtimeInput": {"activityStart": {}}})
+        );
+        ws.close(None).await.unwrap();
+        drop(ws);
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        assert_eq!(
+            read_json(&mut ws).await,
+            json!({"realtimeInput": {"activityStart": {}}})
+        );
+        c.cmd.send(Cmd::ActivityEnd).await.unwrap();
+        assert_eq!(
+            read_json(&mut ws).await,
+            json!({"realtimeInput": {"activityEnd": {}}})
+        );
+        // Released before the next loss: nothing is replayed.
+        ws.close(None).await.unwrap();
+        drop(ws);
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        c.cmd.send(Cmd::Text("after".into())).await.unwrap();
+        assert_eq!(
+            read_json(&mut ws).await["clientContent"]["turns"][0]["parts"][0]["text"],
+            "after"
+        );
+        drop(c.cmd);
+        c.task.await.unwrap();
+    }
+
+    /// After two refused connects with a resumption handle the client starts a fresh session.
+    #[tokio::test]
+    async fn talker_drops_refused_resumption_handle() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = client(&listener, Duration::ZERO).await;
+        let mut ws = accept(&listener).await;
+        assert_eq!(handshake(&mut ws).await, json!({}));
+        send(
+            &mut ws,
+            json!({"sessionResumptionUpdate": {"newHandle": "h1", "resumable": true}}),
+        )
+        .await;
+        assert_eq!(c.next().await, Event::Connected);
+        ws.close(None).await.unwrap();
+        drop(ws);
+        for _ in 0..HANDLE_RETRIES {
+            let mut ws = accept(&listener).await;
+            reject(&mut ws).await;
+            assert!(matches!(c.next().await, Event::Offline(r) if r.contains("bad handle")));
+        }
+        let mut ws = accept(&listener).await;
+        assert_eq!(
+            handshake(&mut ws).await,
+            json!({}),
+            "fresh session without the handle"
+        );
+        assert_eq!(c.next().await, Event::Connected);
+        drop(c.cmd);
+        c.task.await.unwrap();
+    }
+
+    /// A session the server ends right after setup is a failure: backoff, not a hot loop.
+    #[tokio::test]
+    async fn talker_short_session_backs_off() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = client(&listener, Duration::from_secs(10)).await;
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        ws.close(None).await.unwrap();
+        drop(ws);
+        let closed = Instant::now();
+        assert!(matches!(c.next().await, Event::Offline(_)));
+        let mut ws = accept(&listener).await;
+        assert!(
+            closed.elapsed() >= Duration::from_millis(900),
+            "reconnected after {:?}",
+            closed.elapsed()
+        );
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        drop(c.cmd);
+        c.task.await.unwrap();
     }
 }

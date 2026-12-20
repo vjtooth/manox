@@ -69,13 +69,7 @@ async fn turn() -> Result<Pass, String> {
     let s = settings::default_path()
         .map(|p| settings::load(&p).0)
         .unwrap_or_default();
-    let cfg = Config {
-        url: protocol::ENDPOINT.into(),
-        key,
-        model: s.model,
-        voice: s.voice,
-        push_to_talk: false,
-    };
+    let cfg = Config::new(protocol::ENDPOINT, key, &s.model, &s.voice, false);
     let start = Instant::now();
     let mut ws = session::connect(&cfg, None)
         .await
