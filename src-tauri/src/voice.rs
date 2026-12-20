@@ -151,9 +151,11 @@ pub fn ptt_apply(held: &mut bool, pressed: bool) -> Option<(Cmd, bool)> {
     })
 }
 
-/// Consent is only raised through the disclosure; a settings change may only withdraw it.
-pub fn next_consent(current: bool, requested: bool) -> bool {
-    current && requested
+/// Consent is only raised through the disclosure. A settings change carries an explicit withdraw
+/// flag; the `voice_consent` value inside the submitted settings is ignored, because the panel's
+/// copy can be stale (consent accepted after it loaded the settings).
+pub fn next_consent(current: bool, withdraw: bool) -> bool {
+    current && !withdraw
 }
 
 fn now_ms() -> u64 {
@@ -173,7 +175,8 @@ enum Msg {
     ConsentAccept(Reply<Outcome>),
     DismissPrompt,
     KeySaved,
-    SetSettings(Box<Settings>, Reply<Outcome>),
+    /// New settings plus the explicit "withdraw consent" flag.
+    SetSettings(Box<Settings>, bool, Reply<Outcome>),
     State(Reply<VoiceState>),
     SettingsView(Reply<SettingsView>),
     Transcript(Reply<Vec<Turn>>),
@@ -222,8 +225,8 @@ impl Voice {
         self.ask(Msg::ConsentAccept).await.unwrap_or(Err("io"))
     }
 
-    pub async fn set_settings(&self, s: Settings) -> Outcome {
-        self.ask(|r| Msg::SetSettings(Box::new(s), r))
+    pub async fn set_settings(&self, s: Settings, withdraw_consent: bool) -> Outcome {
+        self.ask(|r| Msg::SetSettings(Box::new(s), withdraw_consent, r))
             .await
             .unwrap_or(Err("io"))
     }
@@ -389,8 +392,8 @@ impl Actor {
                 }
                 self.refresh();
             }
-            Msg::SetSettings(s, reply) => {
-                let r = self.set_settings(*s);
+            Msg::SetSettings(s, withdraw, reply) => {
+                let r = self.set_settings(*s, withdraw);
                 let _ = reply.send(r);
             }
             Msg::State(reply) => {
@@ -514,24 +517,37 @@ impl Actor {
 
     /// Applies new settings at once. Errors: `hotkey_invalid`, `hotkey_taken`, `io`, and from a
     /// restart `consent` / `no_key`.
-    fn set_settings(&mut self, mut new: Settings) -> Outcome {
-        new.voice_consent = next_consent(self.settings.voice_consent, new.voice_consent);
+    fn set_settings(&mut self, mut new: Settings, withdraw_consent: bool) -> Outcome {
+        new.voice_consent = next_consent(self.settings.voice_consent, withdraw_consent);
         new.hotkey = new.hotkey.trim().to_string();
-        if new.hotkey != self.settings.hotkey || self.hotkey_taken {
+        let gs = self.app.global_shortcut();
+        let hotkey_change = new.hotkey != self.settings.hotkey || self.hotkey_taken;
+        // Register the new hotkey first: on a conflict the old one stays active.
+        let mut registered = None;
+        if hotkey_change {
             let shortcut: Shortcut = new.hotkey.parse().map_err(|_| "hotkey_invalid")?;
-            let gs = self.app.global_shortcut();
             if !gs.is_registered(shortcut) {
-                // Register the new one first: on a conflict the old hotkey stays active.
                 gs.register(shortcut).map_err(|_| "hotkey_taken")?;
-                if !self.hotkey_taken
-                    && let Ok(old) = self.settings.hotkey.parse::<Shortcut>()
-                {
-                    let _ = gs.unregister(old);
-                }
+                registered = Some(shortcut);
+            }
+        }
+        // Save before dropping the old hotkey; on a save error undo the registration, so the
+        // registered hotkey always matches the saved settings.
+        if let Err(e) = self.save_settings(&new) {
+            if let Some(s) = registered {
+                let _ = gs.unregister(s);
+            }
+            return Err(e);
+        }
+        if hotkey_change {
+            if registered.is_some()
+                && !self.hotkey_taken
+                && let Ok(old) = self.settings.hotkey.parse::<Shortcut>()
+            {
+                let _ = gs.unregister(old);
             }
             self.hotkey_taken = false;
         }
-        self.save_settings(&new)?;
         self.audio
             .headphones
             .store(new.headphones, Ordering::Relaxed);
@@ -860,9 +876,12 @@ mod tests {
 
     #[test]
     fn voice_consent_can_only_be_withdrawn() {
-        assert!(next_consent(true, true));
-        assert!(!next_consent(true, false), "withdraw");
-        assert!(!next_consent(false, true), "settings cannot grant consent");
-        assert!(!next_consent(false, false));
+        assert!(
+            next_consent(true, false),
+            "a plain settings change keeps consent"
+        );
+        assert!(!next_consent(true, true), "withdraw");
+        assert!(!next_consent(false, false), "settings cannot grant consent");
+        assert!(!next_consent(false, true));
     }
 }

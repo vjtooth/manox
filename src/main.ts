@@ -229,12 +229,11 @@ function initPanel() {
       hotkey: fields.hotkey.value.trim(),
       listen_mode: mode.value as Settings["listen_mode"],
       headphones: fields.headphones.checked,
-      // The core only ever lowers consent through settings; granting goes through the disclosure.
-      voice_consent: saved.voice_consent && !withdrawConsent,
     };
     let failed = "";
     try {
-      await invoke("settings_set", { settings: next });
+      // Consent travels as an explicit flag: the core ignores `voice_consent` in `settings`.
+      await invoke("settings_set", { settings: next, withdrawConsent });
     } catch (code) {
       failed = errorText(code);
     }
@@ -298,6 +297,7 @@ function initPanel() {
       if (code === "no_key") handlePrompt(code);
       else error.textContent = errorText(code);
     }
+    await loadSettings().catch(() => {});
   });
   byId("consent-cancel").addEventListener("click", () => {
     consent.hidden = true;
@@ -344,6 +344,7 @@ function initPanel() {
     error.textContent = "";
     refreshKeys();
     refreshVoice();
+    loadSettings().catch(() => {});
     if (e.payload) openSettings();
   });
 

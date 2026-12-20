@@ -218,10 +218,18 @@ async fn settings_get(voice: State<'_, Voice>) -> Result<SettingsView, String> {
 }
 
 /// Error codes: `hotkey_invalid`, `hotkey_taken`, `io`, plus `no_key` / `consent` from a restart.
-/// `voice_consent` can only be lowered here (withdraw); it is raised only by `consent_accept`.
+/// `settings.voice_consent` is ignored: `withdraw_consent: true` withdraws it, and only
+/// `consent_accept` grants it.
 #[tauri::command]
-async fn settings_set(voice: State<'_, Voice>, settings: Settings) -> Result<(), String> {
-    voice.set_settings(settings).await.map_err(String::from)
+async fn settings_set(
+    voice: State<'_, Voice>,
+    settings: Settings,
+    withdraw_consent: bool,
+) -> Result<(), String> {
+    voice
+        .set_settings(settings, withdraw_consent)
+        .await
+        .map_err(String::from)
 }
 
 #[tauri::command]
