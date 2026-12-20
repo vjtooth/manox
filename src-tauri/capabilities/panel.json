@@ -1,13 +1,22 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "panel",
-  "description": "Panel: core defaults plus the key commands and panel_hide",
-  "windows": ["panel"],
+  "description": "Panel: core defaults plus the key, settings, voice and transcript commands",
+  "windows": [
+    "panel"
+  ],
   "permissions": [
     "core:default",
     "allow-secret-status",
     "allow-secret-set",
     "allow-secret-delete",
-    "allow-panel-hide"
+    "allow-panel-hide",
+    "allow-settings-get",
+    "allow-settings-set",
+    "allow-voice-state",
+    "allow-listen-set",
+    "allow-consent-accept",
+    "allow-prompt-dismiss",
+    "allow-transcript-get"
   ]
 }

@@ -1,7 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "capsule",
-  "description": "Capsule: display only, core defaults and no app commands",
-  "windows": ["capsule"],
-  "permissions": ["core:default"]
+  "description": "Capsule: display only; core defaults plus panel_show (click in the error phase)",
+  "windows": [
+    "capsule"
+  ],
+  "permissions": [
+    "core:default",
+    "allow-panel-show"
+  ]
 }
