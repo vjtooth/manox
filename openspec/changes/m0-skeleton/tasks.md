@@ -11,8 +11,8 @@ Build and verify on Windows. Keep macOS branches compiling behind `#[cfg]` (they
 ## 2. App shell
 
 - [x] 2.1 Configure the `capsule` window (design decision 2). Position it bottom centre from the primary monitor work area, and make it click-through while idle with `role="status"` and `aria-label="Manox: ожидание"`. Verify with `agent-desktop snapshot --app Manox` that the capsule window exists near the bottom centre, and that the foreground app did not change.
-- [ ] 2.2 Add the `panel` window: hidden at start, close turns into hide, Esc hides it. Verify with `agent-desktop`: open the panel, press Esc, confirm the panel window is gone while the `manox` process still runs.
-- [ ] 2.3 Add the tray icon and the menu "Открыть панель" / "Настройки" / "Выход" with Russian strings from `i18n.rs`. Verify manually once that each item does what the spec says. After "Выход", `Get-Process manox` returns nothing.
+- [x] 2.2 Add the `panel` window: hidden at start, close turns into hide, Esc hides it. Verify with `agent-desktop`: open the panel, press Esc, confirm the panel window is gone while the `manox` process still runs.
+- [x] 2.3 Add the tray icon and the menu "Открыть панель" / "Настройки" / "Выход" with Russian strings from `i18n.rs`. Verify manually once that each item does what the spec says. After "Выход", `Get-Process manox` returns nothing.
 - [x] 2.4 Add the single-instance plugin, so that a second launch shows the panel. Verify: start `manox.exe` twice, then `agent-desktop` shows the panel, and `Get-Process manox` lists one process.
 - [x] 2.5 Add `src/i18n.ts` and route all UI strings through it. Verify with `rg` that there are no Cyrillic literals in `src/` outside `i18n.ts`.
 
@@ -42,7 +42,7 @@ Build and verify on Windows. Keep macOS branches compiling behind `#[cfg]` (they
 
 ## 6. Integration check
 
-- [ ] 6.1 Run a release build (`npm run tauri build -- --no-bundle`), then run an `agent-desktop` walkthrough: start the app, capsule visible, second launch opens the panel, save and delete a key, Esc hides the panel, run `--diagnose --json`, then quit. Verify that all steps pass and record the result in `docs/LOG.md`.
+- [x] 6.1 Run a release build (`npm run tauri build -- --no-bundle`), then run an `agent-desktop` walkthrough: start the app, capsule visible, second launch opens the panel, save and delete a key, Esc hides the panel, run `--diagnose --json`, then quit. Verify that all steps pass and record the result in `docs/LOG.md`.
 
 ## Workflow follow-up
 

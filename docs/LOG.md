@@ -39,5 +39,6 @@
     - panel pre-created and hidden: 8 processes, working set 432.4 MB, private 173.5 MB, CPU 0.003 %;
     - lazy panel (design decision 7, now shipped), capsule only: 7 processes, working set 366.5 MB, private 147.1 MB, CPU 0.02 %.
     The CPU target (< 1 %) is met. The RAM target (< 120 MB) is not met even with the capsule alone; WebView2's shared runtime processes dominate. The target is unchanged and raised for M5.
-- Not yet verified: tray menu items and "Выход" (needs a manual or headed check), Esc in the live panel, and the panel taking focus after a second launch. The headless checks could not take the foreground from the user's active window, so the panel appeared without focus.
+- Headed check (owner approved, `agent-desktop --headed`, release build): the tray context menu shows "Открыть панель", "Настройки", "Выход". "Открыть панель" opens the panel focused; Esc closes it while the process and capsule keep running. "Настройки" opens the panel focused with the "Настройки" heading focused. A second launch with the panel closed opens it focused, one `manox` process. "Выход" with the panel open: `Get-Process manox` returns nothing and no `msedgewebview2` with the `com.manox.app` profile remains (7 before).
+- Note on headless runs: without `--headed`, a panel opened by a second launch from a background shell appears without focus (Windows foreground lock), and Esc cannot be sent.
 - In PowerShell the release binary (GUI subsystem) is not awaited unless its output is piped: use `manox --diagnose | Out-Host` to get `$LASTEXITCODE`.
