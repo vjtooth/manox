@@ -44,7 +44,9 @@ src-tauri/src/
   secrets.rs       keyring wrapper (service `manox`), allowed key names, error codes
   diagnostics.rs   `manox --diagnose [--json]`: microphone, keys, DeskDive MCP probe
   i18n.rs          Russian strings for the tray and CLI
-  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, foreground hand-off
+  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, foreground hand-off, process-tree kill
+  bin/manox-cli.rs console-subsystem `manox-cli --diagnose [--json]`: terminals wait for it and keep its exit code
+src-tauri/capabilities/ capsule.json (core:default only), panel.json (core:default + the four app commands)
 src-tauri/fixtures/ captured `deskdive mcp` output for parser tests
 src/               capsule + panel UI (main.ts, i18n.ts, styles.css), one page that renders by window label
 ```
@@ -66,7 +68,7 @@ Windows (as built in M0):
 | `capsule` | at start (`tauri.conf.json`) | 96×24 borderless, transparent, always on top, no taskbar entry, not focusable. Placed bottom centre of the primary work area, click-through (`set_ignore_cursor_events`) while idle |
 | `panel` | on open (tray, tray left click, second launch) | 420×640. Close or Esc destroys it, the process and capsule keep running. Created lazily because a hidden pre-created panel kept a second WebView2 renderer alive (design decision 7, numbers in LOG) |
 
-IPC commands (UI → core). Key values only travel UI → core:
+IPC commands (UI → core). `build.rs` declares them in an app manifest, so a window may call only what its capability grants: the panel gets all four, the capsule none. The secret commands are `async`, so keychain calls stay off the main thread. Key values only travel UI → core:
 
 | Command | Returns |
 |---|---|

@@ -1,5 +1,6 @@
 //! `manox --diagnose [--json]`: is this machine ready for Manox?
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use serde::Serialize;
@@ -101,8 +102,47 @@ fn key(name: &str, when_missing: Status) -> Outcome {
     }
 }
 
+/// Finds `program` like a shell would. On Windows that includes `.cmd`/`.bat` shims through
+/// PATHEXT, which `Command` alone does not search for.
+fn resolve_program(program: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        search_path(program, &path, &pathext)
+    }
+    #[cfg(not(windows))]
+    {
+        Some(PathBuf::from(program)) // Command searches PATH itself
+    }
+}
+
+#[cfg(windows)]
+fn search_path(program: &str, path: &std::ffi::OsStr, pathext: &str) -> Option<PathBuf> {
+    let given = std::path::Path::new(program);
+    if given.components().count() > 1 {
+        return given.is_file().then(|| given.to_path_buf());
+    }
+    let has_ext = given.extension().is_some();
+    std::env::split_paths(path).find_map(|dir| {
+        let exact = has_ext.then(|| dir.join(program));
+        exact
+            .into_iter()
+            .chain(
+                pathext
+                    .split(';')
+                    .filter(|e| !e.is_empty())
+                    .map(|e| dir.join(format!("{program}{e}"))),
+            )
+            .find(|c| c.is_file())
+    })
+}
+
 /// Starts an MCP server over stdio, asks for its tool list, and kills it afterwards.
 async fn probe_mcp(program: &str, args: &[&str], limit: Duration) -> Outcome {
+    let Some(program) = resolve_program(program) else {
+        return (Status::Fail, i18n::DIAG_DESKDIVE_MISSING.into());
+    };
     let spawned = Command::new(program)
         .args(args)
         .stdin(std::process::Stdio::piped())
@@ -150,6 +190,10 @@ async fn probe_mcp(program: &str, args: &[&str], limit: Duration) -> Outcome {
     };
 
     let result = tokio::time::timeout(limit, talk).await;
+    // A .cmd shim runs DeskDive as a grandchild, so kill the whole tree, then the child itself.
+    if let Some(pid) = child.id() {
+        crate::platform::kill_process_tree(pid);
+    }
     let _ = child.kill().await;
     match result {
         Err(_) => (Status::Fail, i18n::DIAG_TIMEOUT.into()),
@@ -264,6 +308,32 @@ mod tests {
         let (status, detail) = probe_mcp("manox-no-such-program", &[], LIMIT).await;
         assert_eq!(status, Status::Fail);
         assert_eq!(detail, i18n::DIAG_DESKDIVE_MISSING);
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn diagnostics_finds_and_runs_cmd_shim() {
+        let dir = std::env::temp_dir().join(format!("manox-shim-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // cmd reads scripts in the OEM code page, so keep paths inside the script ASCII-free (%~dp0).
+        std::fs::write(dir.join("fixture.jsonl"), FIXTURE).unwrap();
+        // Prints the captured answers, then keeps running like a real server would.
+        let script = "@type \"%~dp0fixture.jsonl\"\r\n@ping -n 30 127.0.0.1 >nul\r\n";
+        std::fs::write(dir.join("fakedd.cmd"), script).unwrap();
+
+        let found = search_path("fakedd", dir.as_os_str(), ".COM;.EXE;.BAT;.CMD").unwrap();
+        // Windows paths are case-insensitive; PATHEXT gives the extension in upper case.
+        assert!(
+            found
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&dir.join("fakedd.cmd").to_string_lossy())
+        );
+        assert_eq!(search_path("nothere", dir.as_os_str(), ".EXE;.CMD"), None);
+
+        let (status, detail) = probe_mcp(found.to_str().unwrap(), &[], LIMIT).await;
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(status, Status::Ok, "{detail}");
+        assert!(detail.contains("0.4.1"), "{detail}");
     }
 
     #[tokio::test]

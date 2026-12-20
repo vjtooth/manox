@@ -58,8 +58,18 @@ impl Secrets {
     }
 
     fn is_set(entry: &Entry) -> Result<bool, SecretError> {
+        // keyring 3 has no portable existence check, so read and drop the value at once.
+        // On macOS this read can show a keychain access prompt for an unsigned or rebuilt app.
         match entry.get_password() {
-            Ok(_) => Ok(true),
+            Ok(value) => {
+                drop(value);
+                Ok(true)
+            }
+            // A stored value that is not UTF-8 still means the key is set.
+            Err(Error::BadEncoding(bytes)) => {
+                drop(bytes);
+                Ok(true)
+            }
             Err(Error::NoEntry) => Ok(false),
             Err(_) => Err(SecretError::Keychain),
         }
@@ -166,6 +176,15 @@ mod tests {
         let s = mock();
         assert_eq!(s.set("gemini", "   "), Err(SecretError::EmptyValue));
         assert!(!s.has("gemini").unwrap());
+    }
+
+    #[test]
+    fn secrets_bad_encoding_counts_as_set() {
+        let s = mock();
+        let cred = s.entry("gemini").unwrap().get_credential();
+        let cred = cred.downcast_ref::<MockCredential>().unwrap();
+        cred.set_error(Error::BadEncoding(vec![0xff, 0xfe]));
+        assert!(s.has("gemini").unwrap());
     }
 
     #[test]

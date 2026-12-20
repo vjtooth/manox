@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capsule",
+  "description": "Capsule: display only, core defaults and no app commands",
+  "windows": ["capsule"],
+  "permissions": ["core:default"]
+}

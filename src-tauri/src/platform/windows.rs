@@ -17,3 +17,13 @@ pub fn allow_foreground_handoff() {
         AllowSetForegroundWindow(ASFW_ANY);
     }
 }
+
+/// Kills `pid` and every process it started (`taskkill /T /F`).
+pub fn kill_process_tree(pid: u32) {
+    use std::process::{Command, Stdio};
+    let _ = Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}

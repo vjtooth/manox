@@ -122,23 +122,24 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 // IPC. Key values only travel UI -> core; nothing here returns or logs them.
+// async: keychain calls run off the main thread, so a slow keychain cannot freeze the UI.
 
 #[tauri::command]
-fn secret_status() -> Result<SecretStatus, String> {
+async fn secret_status() -> Result<SecretStatus, String> {
     Secrets::os()
         .and_then(|s| s.status())
         .map_err(|e| e.code().into())
 }
 
 #[tauri::command]
-fn secret_set(name: String, value: String) -> Result<(), String> {
+async fn secret_set(name: String, value: String) -> Result<(), String> {
     Secrets::os()
         .and_then(|s| s.set(&name, &value))
         .map_err(|e| e.code().into())
 }
 
 #[tauri::command]
-fn secret_delete(name: String) -> Result<(), String> {
+async fn secret_delete(name: String) -> Result<(), String> {
     Secrets::os()
         .and_then(|s| s.delete(&name))
         .map_err(|e| e.code().into())

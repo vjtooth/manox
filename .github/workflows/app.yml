@@ -39,14 +39,19 @@ jobs:
       - name: tests
         working-directory: src-tauri
         run: cargo test
-      - name: diagnose runs and prints JSON
+      - name: diagnose prints JSON and exits 1
         working-directory: src-tauri
-        shell: bash
-        # The runner has no mic, keys or DeskDive, so exit code 1 is expected; the JSON shape is what we check.
+        shell: pwsh
+        # The runner has no mic, keys or DeskDive: exit code 1 and ok=false are expected.
         run: |
-          cargo build
-          ./target/debug/manox.exe --diagnose --json > diag.json || true
-          node -e 'const r=JSON.parse(require("fs").readFileSync("diag.json","utf8")); const ids=r.checks.map(c=>c.id).join(","); if (ids!=="microphone,gemini_key,openrouter_key,deskdive" || r.ok!==false) { console.error(r); process.exit(1) } console.log(r)'
+          cargo build --bin manox-cli
+          $out = ./target/debug/manox-cli.exe --diagnose --json
+          $code = $LASTEXITCODE
+          $r = $out | ConvertFrom-Json
+          $ids = ($r.checks | ForEach-Object id) -join ','
+          if ($code -ne 1 -or $r.ok -or $ids -ne 'microphone,gemini_key,openrouter_key,deskdive') { $out; "exit=$code"; exit 1 }
+          "exit=$code ids=$ids"
+          exit 0
 
   macos-compile:
     # macOS is run and verified in M4; until then it must at least compile and pass tests.

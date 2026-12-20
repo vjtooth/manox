@@ -42,3 +42,20 @@
 - Headed check (owner approved, `agent-desktop --headed`, release build): the tray context menu shows "Открыть панель", "Настройки", "Выход". "Открыть панель" opens the panel focused; Esc closes it while the process and capsule keep running. "Настройки" opens the panel focused with the "Настройки" heading focused. A second launch with the panel closed opens it focused, one `manox` process. "Выход" with the panel open: `Get-Process manox` returns nothing and no `msedgewebview2` with the `com.manox.app` profile remains (7 before).
 - Note on headless runs: without `--headed`, a panel opened by a second launch from a background shell appears without focus (Windows foreground lock), and Esc cannot be sent.
 - In PowerShell the release binary (GUI subsystem) is not awaited unless its output is piped: use `manox --diagnose | Out-Host` to get `$LASTEXITCODE`.
+
+## 2026-12-20 — M0 review and security fixes (PR #2)
+
+- Requested: fix two low security findings and five review comments on PR #2.
+- Shipped:
+  - `build.rs` declares an app manifest (`secret_status`, `secret_set`, `secret_delete`, `panel_hide`), so commands are opt-in per capability. `capabilities/panel.json` grants the four commands to the `panel` window only; `capabilities/capsule.json` gives the capsule `core:default` and nothing else. The old shared `default.json` is gone.
+  - `secrets.rs` `is_set`: the value read to test existence is dropped at once (keyring 3 has no portable existence check), with a note that on macOS this read can show a keychain prompt. A non-UTF-8 stored value (`BadEncoding`) now counts as set, not as an error.
+  - The secret IPC commands are `async`, so keychain calls run off the main thread.
+  - New console-subsystem binary `manox-cli` (`manox-cli --diagnose [--json]`, 0.6 MB), built by the normal `tauri build`. cmd and PowerShell wait for it and keep its exit code; `manox --diagnose` still works but, as a GUI-subsystem exe, is not awaited.
+  - DeskDive lookup on Windows searches PATH × PATHEXT, so `deskdive.cmd` / `.bat` shims are found. After the probe, the whole process tree is killed (`taskkill /T /F`), because a shim runs DeskDive as a grandchild.
+  - CI runs `manox-cli --diagnose --json` in pwsh and asserts exit code 1 and the check ids.
+  - ROADMAP: M4 note on `macOSPrivateApi` plus the `macos-private-api` feature for the transparent capsule.
+- Verified:
+  - `cargo test`: 13 passed (new: `BadEncoding` counts as set; a temporary `fakedd.cmd` shim is found via PATHEXT, probed to `ok` with version 0.4.1, and its `ping` grandchild is gone afterwards). `cargo clippy --all-targets -- -D warnings` clean on both binaries.
+  - Resolved ACL (`gen/schemas/capabilities.json`): capsule `["core:default"]`, panel `core:default` + the four `allow-*` permissions.
+  - Release build, `agent-desktop` headless: the panel saves a dummy Gemini key ("Ключ сохранён", `cmdkey` lists `gemini_api_key.manox`, value absent from the UIA snapshot) and deletes it ("Ключ не задан", entry gone).
+  - Release `manox-cli` in PowerShell without a pipe: `$LASTEXITCODE` 1 without a Gemini key, 0 with one, 1 again after delete.

@@ -3,6 +3,12 @@ name = "manox"
 version = "0.1.0"
 description = "Manox: voice talker plus desktop worker"
 edition = "2024"
+default-run = "manox"
+
+[[bin]]
+name = "manox-cli"
+path = "src/bin/manox-cli.rs"
+test = false # its modules are tested through the `manox` binary
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
