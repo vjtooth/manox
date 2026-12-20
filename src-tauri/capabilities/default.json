@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capsule and panel: core defaults (events, window label) plus the app's own commands",
+  "windows": ["capsule", "panel"],
+  "permissions": ["core:default"]
+}
