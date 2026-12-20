@@ -19,6 +19,7 @@
         <button type="button" id="listen" class="primary"></button>
         <p id="voice-status" class="muted" role="status"></p>
       </div>
+      <p id="latency" class="muted"></p>
 
       <section id="consent" class="consent" role="dialog" aria-labelledby="consent-title" hidden>
         <h2 id="consent-title"></h2>
@@ -57,6 +58,8 @@
             <option value="always"></option></select
         ></label>
         <label class="check"><input type="checkbox" id="set-headphones" /><span id="lbl-headphones"></span></label>
+        <p id="consent-state" class="muted"></p>
+        <div class="row"><button type="button" id="consent-revoke"></button></div>
         <p id="settings-error" class="error" role="alert"></p>
       </section>
     </main>

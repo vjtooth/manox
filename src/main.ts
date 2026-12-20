@@ -9,7 +9,11 @@ type KeyName = "gemini" | "openrouter";
 type SecretStatus = Record<KeyName, boolean>;
 type Phase = "idle" | "listening" | "speaking" | "error";
 type PhaseInfo = { phase: Phase; reason: string | null; detail: string; hotkey: string };
-type VoiceState = PhaseInfo & { listening: boolean; pending: Prompt | null };
+type VoiceState = PhaseInfo & {
+  listening: boolean;
+  pending: Prompt | null;
+  first_audio_ms: number | null;
+};
 type Prompt = "consent" | "no_key";
 type Turn = { who: "user" | "talker"; text: string; at: number };
 type Settings = {
@@ -20,7 +24,12 @@ type Settings = {
   headphones: boolean;
   voice_consent: boolean;
 };
-type SettingsView = { settings: Settings; damaged: boolean; hotkey_taken: boolean };
+type SettingsView = {
+  settings: Settings;
+  damaged: boolean;
+  unreadable: boolean;
+  hotkey_taken: boolean;
+};
 
 const CAPTION_MAX = 60;
 const TURNS_MAX = 500;
@@ -111,6 +120,7 @@ function initPanel() {
     "lbl-hotkey": t("hotkey"),
     "lbl-mode": t("mode"),
     "lbl-headphones": t("headphones"),
+    "consent-revoke": t("consentRevoke"),
   };
   for (const [id, value] of Object.entries(text)) byId(id).textContent = value;
   const mode = byId<HTMLSelectElement>("set-mode");
@@ -188,8 +198,12 @@ function initPanel() {
     headphones: byId<HTMLInputElement>("set-headphones"),
   };
   let saved: Settings | null = null;
+  const consentState = byId("consent-state");
+  const revoke = byId<HTMLButtonElement>("consent-revoke");
   const fill = (s: Settings) => {
     saved = s;
+    consentState.textContent = t(s.voice_consent ? "consentGiven" : "consentNone");
+    revoke.hidden = !s.voice_consent;
     fields.model.value = s.model;
     fields.voice.value = s.voice;
     fields.hotkey.value = s.hotkey;
@@ -199,10 +213,14 @@ function initPanel() {
   async function loadSettings() {
     const view = await invoke<SettingsView>("settings_get");
     fill(view.settings);
-    warning.textContent = view.damaged ? t("settingsDamaged") : "";
+    warning.textContent = view.unreadable
+      ? t("settingsUnreadable")
+      : view.damaged
+        ? t("settingsDamaged")
+        : "";
     settingsError.textContent = view.hotkey_taken ? errorText("hotkey_taken") : "";
   }
-  async function saveSettings() {
+  async function saveSettings(withdrawConsent = false) {
     if (!saved) return;
     const next: Settings = {
       ...saved,
@@ -211,6 +229,8 @@ function initPanel() {
       hotkey: fields.hotkey.value.trim(),
       listen_mode: mode.value as Settings["listen_mode"],
       headphones: fields.headphones.checked,
+      // The core only ever lowers consent through settings; granting goes through the disclosure.
+      voice_consent: saved.voice_consent && !withdrawConsent,
     };
     let failed = "";
     try {
@@ -223,8 +243,9 @@ function initPanel() {
     if (failed) settingsError.textContent = failed;
   }
   for (const el of [fields.model, fields.voice, fields.hotkey, fields.headphones, mode]) {
-    el.addEventListener("change", saveSettings);
+    el.addEventListener("change", () => saveSettings());
   }
+  revoke.addEventListener("click", () => saveSettings(true));
 
   // Listening, phase and prompts
   const renderListening = () => {
@@ -248,8 +269,14 @@ function initPanel() {
       byId("gemini-input").focus();
     }
   };
+  const latency = byId("latency");
+  const renderLatency = (ms: number | null) => {
+    latency.textContent = ms === null ? "" : t("firstAudio", { ms: String(ms) });
+  };
+  listen<number>("talker://latency", (e) => renderLatency(e.payload));
   async function refreshVoice() {
     const s = await invoke<VoiceState>("voice_state");
+    renderLatency(s.first_audio_ms);
     listening = s.listening;
     renderListening();
     renderPhase(s);

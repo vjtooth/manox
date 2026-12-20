@@ -10,8 +10,6 @@ mod settings;
 mod talker;
 mod voice;
 
-use std::sync::Arc;
-
 use secrets::{SecretStatus, Secrets};
 use settings::Settings;
 use tauri::menu::{Menu, MenuItem};
@@ -54,7 +52,7 @@ fn run_app() {
                 .with_handler(|app, _shortcut, event| {
                     // Only one shortcut is ever registered: the push-to-talk hotkey.
                     let pressed = event.state == ShortcutState::Pressed;
-                    app.state::<Arc<Voice>>().inner().clone().ptt(app, pressed);
+                    app.state::<Voice>().ptt(pressed);
                 })
                 .build(),
         )
@@ -73,9 +71,8 @@ fn run_app() {
             transcript_get
         ])
         .setup(|app| {
-            let voice = voice::manage(app.handle());
-            setup_tray(app.handle(), &voice)?;
-            voice.register_hotkey(app.handle());
+            let listen = setup_tray(app.handle())?;
+            voice::manage(app.handle(), listen);
             place_capsule(app.handle(), false, false)?;
             if let Some(capsule) = app.get_webview_window("capsule") {
                 capsule.show()?;
@@ -132,9 +129,9 @@ fn place_capsule(app: &AppHandle, expanded: bool, clickable: bool) -> tauri::Res
     capsule.set_ignore_cursor_events(!clickable)
 }
 
-fn setup_tray(app: &AppHandle, voice: &Voice) -> tauri::Result<()> {
+/// Builds the tray and returns its listening item, whose text the voice controller updates.
+fn setup_tray(app: &AppHandle) -> tauri::Result<MenuItem<tauri::Wry>> {
     let listen = MenuItem::with_id(app, "listen", i18n::TRAY_LISTEN_START, true, None::<&str>)?;
-    voice.set_tray_item(listen.clone());
     let menu = Menu::with_items(
         app,
         &[
@@ -149,7 +146,7 @@ fn setup_tray(app: &AppHandle, voice: &Voice) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "listen" => app.state::<Arc<Voice>>().inner().clone().toggle(app),
+            "listen" => app.state::<Voice>().toggle(),
             "open" => show_panel(app, false),
             "settings" => show_panel(app, true),
             // No child processes in app mode yet, so exiting the process ends everything.
@@ -170,7 +167,7 @@ fn setup_tray(app: &AppHandle, voice: &Voice) -> tauri::Result<()> {
         tray = tray.icon(icon.clone());
     }
     tray.build(app)?;
-    Ok(())
+    Ok(listen)
 }
 
 // IPC. Key values only travel UI -> core; nothing here returns or logs them.
@@ -184,17 +181,12 @@ async fn secret_status() -> Result<SecretStatus, String> {
 }
 
 #[tauri::command]
-async fn secret_set(
-    app: AppHandle,
-    voice: State<'_, Arc<Voice>>,
-    name: String,
-    value: String,
-) -> Result<(), String> {
+async fn secret_set(voice: State<'_, Voice>, name: String, value: String) -> Result<(), String> {
     Secrets::os()
         .and_then(|s| s.set(&name, &value))
         .map_err(|e| e.code().to_string())?;
     if name == "gemini" {
-        voice.key_saved(&app);
+        voice.key_saved();
     }
     Ok(())
 }
@@ -221,57 +213,40 @@ async fn panel_show(app: AppHandle) {
 }
 
 #[tauri::command]
-async fn settings_get(voice: State<'_, Arc<Voice>>) -> Result<SettingsView, String> {
-    Ok(voice.settings_view())
+async fn settings_get(voice: State<'_, Voice>) -> Result<SettingsView, String> {
+    voice.settings_view().await.ok_or_else(|| "io".into())
 }
 
 /// Error codes: `hotkey_invalid`, `hotkey_taken`, `io`, plus `no_key` / `consent` from a restart.
+/// `voice_consent` can only be lowered here (withdraw); it is raised only by `consent_accept`.
 #[tauri::command]
-async fn settings_set(
-    app: AppHandle,
-    voice: State<'_, Arc<Voice>>,
-    settings: Settings,
-) -> Result<(), String> {
-    voice
-        .inner()
-        .clone()
-        .set_settings(&app, settings)
-        .map_err(String::from)
+async fn settings_set(voice: State<'_, Voice>, settings: Settings) -> Result<(), String> {
+    voice.set_settings(settings).await.map_err(String::from)
 }
 
 #[tauri::command]
-async fn voice_state(voice: State<'_, Arc<Voice>>) -> Result<VoiceState, String> {
-    Ok(voice.state())
+async fn voice_state(voice: State<'_, Voice>) -> Result<VoiceState, String> {
+    voice.state().await.ok_or_else(|| "io".into())
 }
 
 /// Error codes: `no_key` (the panel switches to Settings), `consent` (the panel shows the disclosure).
 #[tauri::command]
-async fn listen_set(app: AppHandle, voice: State<'_, Arc<Voice>>, on: bool) -> Result<(), String> {
-    let voice = voice.inner().clone();
-    if on {
-        voice.start(&app).map_err(String::from)
-    } else {
-        voice.stop(&app);
-        Ok(())
-    }
+async fn listen_set(voice: State<'_, Voice>, on: bool) -> Result<(), String> {
+    voice.listen(on).await.map_err(String::from)
 }
 
 #[tauri::command]
-async fn consent_accept(app: AppHandle, voice: State<'_, Arc<Voice>>) -> Result<(), String> {
-    voice
-        .inner()
-        .clone()
-        .consent_accept(&app)
-        .map_err(String::from)
+async fn consent_accept(voice: State<'_, Voice>) -> Result<(), String> {
+    voice.consent_accept().await.map_err(String::from)
 }
 
 #[tauri::command]
-async fn prompt_dismiss(voice: State<'_, Arc<Voice>>) -> Result<(), String> {
+async fn prompt_dismiss(voice: State<'_, Voice>) -> Result<(), String> {
     voice.dismiss_prompt();
     Ok(())
 }
 
 #[tauri::command]
-async fn transcript_get(voice: State<'_, Arc<Voice>>) -> Result<Vec<Turn>, String> {
-    Ok(voice.transcript())
+async fn transcript_get(voice: State<'_, Voice>) -> Result<Vec<Turn>, String> {
+    Ok(voice.transcript().await)
 }
