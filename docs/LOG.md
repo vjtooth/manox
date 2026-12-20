@@ -109,3 +109,17 @@
     - Idle CPU 0.005 % over 30 s.
   - The dummy key and the test settings were removed.
 - Not verified: the tray and hotkey paths that used to deadlock need headed input, and the live voice checks from the previous entry still need a real key.
+
+## 2026-12-20 — M1 second review round (PR #3)
+
+- Requested: fix three findings from the re-review of `ac7c958`.
+- Shipped:
+  - Consent: accepting consent and then changing any setting silently withdrew it, because the panel sent its stale `voice_consent: false`. `settings_set` now ignores `settings.voice_consent` and takes an explicit `withdrawConsent` flag. The panel also reloads settings after `consent_accept` and on `panel-shown`.
+  - Resumption handle: only server refusals count toward dropping it. That means a close or error after the socket opened, an HTTP error on the upgrade, or a session that ends within 5 s. DNS, TCP, TLS and timeout failures keep the handle.
+  - Hotkey: settings are saved before the old hotkey is unregistered. On a save error the newly registered hotkey is unregistered again.
+- Verified:
+  - `cargo test`: 40 passed, including the new mock-server test `talker_network_loss_keeps_resumption_handle`. The existing mock tests `talker_offline_keeps_control_commands` (held-command replay) and `talker_short_session_backs_off` cover `session::run`. Session tests passed 5 runs in a row. clippy clean.
+  - Release build, `agent-desktop` headless, dummy key:
+    - Repro: start listening, accept the disclosure, open Settings, tick Headphones. Result: `settings.json` has `"headphones": true` and `"voice_consent": true`, and listening continues. "Отозвать согласие" still withdraws consent and stops listening.
+    - With `settings.json` made unreadable (a directory), changing the hotkey to Ctrl+Shift+F10 shows "Не удалось сохранить настройки.". A `RegisterHotKey` probe then finds Ctrl+Shift+F10 free and Ctrl+Alt+Space still held by Manox.
+  - The dummy key and test files were removed.
