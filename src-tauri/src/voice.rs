@@ -207,11 +207,19 @@ impl Voice {
         }
     }
 
-    /// Starts listening. Errors: `no_key` (panel opens on Settings), `consent` (panel shows the disclosure).
+    /// Starts listening. Errors: `consent` (panel shows the disclosure, checked first),
+    /// `no_key` (panel opens on Settings; no connection is attempted).
     pub fn start(self: &Arc<Self>, app: &AppHandle) -> Result<(), &'static str> {
         let mut g = self.lock();
         if g.session.is_some() {
             return Ok(());
+        }
+        if !g.settings.voice_consent {
+            g.pending = Some("consent");
+            drop(g);
+            crate::show_panel(app, false);
+            let _ = app.emit_to("panel", "voice://prompt", "consent");
+            return Err("consent");
         }
         let key = match Secrets::os().and_then(|s| s.get("gemini")) {
             Ok(Some(k)) => k,
@@ -225,13 +233,6 @@ impl Voice {
                 return Err("no_key");
             }
         };
-        if !g.settings.voice_consent {
-            g.pending = Some("consent");
-            drop(g);
-            crate::show_panel(app, false);
-            let _ = app.emit_to("panel", "voice://prompt", "consent");
-            return Err("consent");
-        }
         g.no_key = false;
         g.pending = None;
         let cfg = session::Config {
