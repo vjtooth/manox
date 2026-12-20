@@ -1,0 +1,73 @@
+name: app
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Typecheck and build UI
+        run: npm run build
+      - name: No Cyrillic literals outside src/i18n.ts
+        shell: bash
+        run: |
+          if grep -rnP '[\x{0400}-\x{04FF}]' src --exclude=i18n.ts; then exit 1; fi
+      - name: rustfmt
+        working-directory: src-tauri
+        run: cargo fmt --check
+      - name: clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: tests
+        working-directory: src-tauri
+        run: cargo test
+      - name: diagnose runs and prints JSON
+        working-directory: src-tauri
+        shell: bash
+        # The runner has no mic, keys or DeskDive, so exit code 1 is expected; the JSON shape is what we check.
+        run: |
+          cargo build
+          ./target/debug/manox.exe --diagnose --json > diag.json || true
+          node -e 'const r=JSON.parse(require("fs").readFileSync("diag.json","utf8")); const ids=r.checks.map(c=>c.id).join(","); if (ids!=="microphone,gemini_key,openrouter_key,deskdive" || r.ok!==false) { console.error(r); process.exit(1) } console.log(r)'
+
+  macos-compile:
+    # macOS is run and verified in M4; until then it must at least compile and pass tests.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run build
+      - name: clippy
+        working-directory: src-tauri
+        run: cargo clippy --all-targets -- -D warnings
+      - name: tests
+        working-directory: src-tauri
+        run: cargo test
