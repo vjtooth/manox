@@ -70,24 +70,54 @@ pub fn backoff(failures: u32) -> Duration {
     })
 }
 
-/// Opens the WebSocket, sends `setup` and waits for `setupComplete`.
-pub async fn connect(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, String> {
-    tokio::time::timeout(CONNECT_LIMIT, connect_inner(cfg, resume_handle))
-        .await
-        .unwrap_or_else(|_| Err("timeout".into()))
+/// A failed connect. `refused` is true when the server itself said no (an HTTP error status on the
+/// upgrade, or a close or error after the socket opened); false for network trouble such as DNS,
+/// TCP, TLS or a timeout, which says nothing about the resumption handle.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectError {
+    pub reason: String,
+    pub refused: bool,
 }
 
-async fn connect_inner(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, String> {
-    let mut req = cfg
-        .url
-        .as_str()
-        .into_client_request()
-        .map_err(|e| e.to_string())?;
-    let key = HeaderValue::from_str(&cfg.key).map_err(|_| "invalid key format".to_string())?;
+impl std::fmt::Display for ConnectError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.reason)
+    }
+}
+
+fn network(reason: impl ToString) -> ConnectError {
+    ConnectError {
+        reason: reason.to_string(),
+        refused: false,
+    }
+}
+
+fn refused(reason: impl ToString) -> ConnectError {
+    ConnectError {
+        reason: reason.to_string(),
+        refused: true,
+    }
+}
+
+/// Opens the WebSocket, sends `setup` and waits for `setupComplete`.
+pub async fn connect(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, ConnectError> {
+    tokio::time::timeout(CONNECT_LIMIT, connect_inner(cfg, resume_handle))
+        .await
+        .unwrap_or_else(|_| Err(network("timeout")))
+}
+
+async fn connect_inner(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, ConnectError> {
+    use tokio_tungstenite::tungstenite::Error as WsError;
+    let mut req = cfg.url.as_str().into_client_request().map_err(network)?;
+    let key = HeaderValue::from_str(&cfg.key).map_err(|_| network("invalid key format"))?;
     req.headers_mut().insert("x-goog-api-key", key);
     let (mut ws, _) = tokio_tungstenite::connect_async(req)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            WsError::Http(_) => refused(e),
+            e => network(e),
+        })?;
+    // From here the socket is open: any failure is the server refusing this setup.
     let setup = protocol::setup(&SetupParams {
         model: &cfg.model,
         voice: &cfg.voice,
@@ -96,12 +126,12 @@ async fn connect_inner(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, 
     });
     ws.send(Message::text(setup.to_string()))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(refused)?;
     loop {
         match ws.next().await {
             Some(Ok(msg)) => {
                 if let Some(reason) = close_reason(&msg) {
-                    return Err(reason);
+                    return Err(refused(reason));
                 }
                 if text_of(&msg)
                     .is_some_and(|t| protocol::parse(&t).contains(&ServerEvent::SetupComplete))
@@ -109,8 +139,8 @@ async fn connect_inner(cfg: &Config, resume_handle: Option<&str>) -> Result<Ws, 
                     return Ok(ws);
                 }
             }
-            Some(Err(e)) => return Err(e.to_string()),
-            None => return Err("closed".into()),
+            Some(Err(e)) => return Err(refused(e)),
+            None => return Err(refused("closed")),
         }
     }
 }
@@ -152,7 +182,7 @@ pub async fn run(cfg: Config, mut cmds: mpsc::Receiver<Cmd>, events: mpsc::Unbou
     // A push-to-talk activity is open on the server (activityStart sent, activityEnd not yet).
     let mut activity_open = false;
     loop {
-        let reason = match connect(&cfg, handle.as_deref()).await {
+        let failure = match connect(&cfg, handle.as_deref()).await {
             Ok(ws) => {
                 let since = Instant::now();
                 let _ = events.send(Event::Connected);
@@ -177,13 +207,15 @@ pub async fn run(cfg: Config, mut cmds: mpsc::Receiver<Cmd>, events: mpsc::Unbou
                         handle_failures = 0;
                         continue;
                     }
-                    Err(reason) => reason,
+                    // Ended right after setup: the server is not accepting this session.
+                    Err(reason) => refused(reason),
                 }
             }
-            Err(reason) => reason,
+            Err(e) => e,
         };
-        let _ = events.send(Event::Offline(reason));
-        if handle.is_some() {
+        let _ = events.send(Event::Offline(failure.reason));
+        // Only the server refusing counts against the handle; a network outage does not.
+        if handle.is_some() && failure.refused {
             handle_failures += 1;
             if handle_failures >= HANDLE_RETRIES {
                 // The server keeps refusing this handle: start a fresh session.
@@ -430,7 +462,7 @@ mod tests {
         });
         let cfg = Config::new(&url, "bad".into(), "m", "", true);
         let err = connect(&cfg, None).await.err().unwrap();
-        assert_eq!(err, "1008 API key not valid");
+        assert_eq!(err, refused("1008 API key not valid"));
     }
 
     async fn accept(listener: &TcpListener) -> WebSocketStream<TcpStream> {
@@ -601,6 +633,36 @@ mod tests {
             closed.elapsed()
         );
         handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        drop(c.cmd);
+        c.task.await.unwrap();
+    }
+
+    /// Network outages (TCP dropped before the WebSocket opens) never cost the resumption handle.
+    #[tokio::test]
+    async fn talker_network_loss_keeps_resumption_handle() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = client(&listener, Duration::ZERO).await;
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        send(
+            &mut ws,
+            json!({"sessionResumptionUpdate": {"newHandle": "h1", "resumable": true}}),
+        )
+        .await;
+        assert_eq!(c.next().await, Event::Connected);
+        ws.close(None).await.unwrap();
+        drop(ws);
+        for _ in 0..HANDLE_RETRIES {
+            drop(listener.accept().await.unwrap());
+            assert!(matches!(c.next().await, Event::Offline(_)));
+        }
+        let mut ws = accept(&listener).await;
+        assert_eq!(
+            handshake(&mut ws).await["handle"],
+            "h1",
+            "handle kept after network loss"
+        );
         assert_eq!(c.next().await, Event::Connected);
         drop(c.cmd);
         c.task.await.unwrap();
