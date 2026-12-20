@@ -195,6 +195,7 @@ mod tests {
 
     /// wss needs a process-level rustls provider; without one the first connect panics.
     #[test]
+    #[allow(deprecated)] // `builder()` is the crate-features path that panicked; that is what this test covers
     fn talker_tls_provider_available() {
         rustls::ClientConfig::builder()
             .with_root_certificates(rustls::RootCertStore::empty())
