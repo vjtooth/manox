@@ -595,8 +595,12 @@ impl Actor {
             self.user_text.clear();
             self.open_capture();
         } else {
-            self.capture = None;
             self.released_at = Some(Instant::now());
+            // Closing a WASAPI stream joins its thread and can take hundreds of ms; doing it here
+            // would hold back the first answer audio queued behind this message.
+            if let Some(c) = self.capture.take() {
+                std::thread::spawn(move || drop(c));
+            }
         }
         self.refresh();
     }

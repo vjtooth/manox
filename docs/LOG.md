@@ -123,3 +123,24 @@
     - Repro: start listening, accept the disclosure, open Settings, tick Headphones. Result: `settings.json` has `"headphones": true` and `"voice_consent": true`, and listening continues. "Отозвать согласие" still withdraws consent and stops listening.
     - With `settings.json` made unreadable (a directory), changing the hotkey to Ctrl+Shift+F10 shows "Не удалось сохранить настройки.". A `RegisterHotKey` probe then finds Ctrl+Shift+F10 free and Ctrl+Alt+Space still held by Manox.
   - The dummy key and test files were removed.
+
+## 2026-12-21 — M1 live checks with a real key (PR #3)
+
+- Requested: run the remaining M1 checks on the release build with the owner's Gemini key, using Windows TTS through the speakers and headed `agent-desktop` for the tray and the Режим dropdown. Fix what fails.
+- Shipped:
+  - Push-to-talk release: the controller closed the microphone stream before it stamped the release time. Closing a WASAPI stream blocks, and the first answer audio waited behind it. The release time is now taken first, and the stream is closed on a helper thread.
+  - Keep-alive: an idle push-to-talk session sends nothing, so a dead network went unnoticed until the next turn. The session now pings every 5 s. If no frame arrives for 10 s, including the pong, the connection ends and the reconnect and backoff path takes over.
+- Verified:
+  - `manox-cli --selftest voice --json`: 3 of 3 passed with the default model `gemini-live-1`. `connect_ms` 493 / 400 / 405, `first_audio_ms` 340 / 378 / 298, exit 0.
+  - Latency, 10 push-to-talk TTS turns: median 78 ms (45–141) from synthetic key-up to the first answer audio chunk. The app's own measure from the Released event gives median 25 ms (17–84). A temporary trace (removed) showed `activityEnd` sent at release and the first audio frame arriving 15 ms later: the server has the answer ready before release.
+  - Push-to-talk: no answer while the key is held, voice answer after release, and both turns in the Conversation tab with times. Capsule "Manox: слушаю" while held, "Manox: говорю" while answering.
+  - Always-listening, chosen in the Режим dropdown (headed): a TTS question got an answer about 0.7 s after the speech ended. An unprompted second turn followed because other audio reached the open microphone.
+  - Network: a Windows Firewall rule blocked manox.exe for 20 s. Idle: "Нет связи" after 4 s, recovery 14 s after the rule was removed, and the next question was answered. During a turn: "Нет связи" in under 1 s, with the same recovery. The session stayed connected through 45 s idle with pings.
+  - Reduced motion: with client-area animation off, the waveform switched to the static bar at once. The setting was turned back on.
+  - Tray (headed): a left click opens the panel, and "Остановить прослушивание" stops listening.
+  - Idle CPU with listening on in push-to-talk: 0.076 % over 30 s.
+  - `cargo test`: 42 passed, including the new mock-server tests `talker_silent_peer_times_out` and `talker_answered_pings_keep_idle_session`. clippy clean.
+- Not verified:
+  - A manual listen for clicks in playback (2.2).
+  - A headset unplug (2.4): nothing on this machine can be unplugged remotely.
+  - An event counter for level events while idle (2.5).

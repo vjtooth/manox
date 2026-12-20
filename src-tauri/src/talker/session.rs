@@ -20,6 +20,9 @@ const CONNECT_LIMIT: Duration = Duration::from_secs(10);
 pub const STABLE_SESSION: Duration = Duration::from_secs(5);
 /// Failed connects with a resumption handle before the client gives up on it and starts fresh.
 const HANDLE_RETRIES: u32 = 2;
+/// Ping period on an open socket. A push-to-talk session is silent between turns, so without
+/// pings a dead network goes unnoticed until the next turn.
+const PING_EVERY: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct Config {
@@ -29,6 +32,8 @@ pub struct Config {
     pub voice: String,
     pub push_to_talk: bool,
     pub stable_after: Duration,
+    /// No frame for two periods (not even the pong) ends the connection.
+    pub ping_every: Duration,
 }
 
 impl Config {
@@ -40,6 +45,7 @@ impl Config {
             voice: voice.into(),
             push_to_talk,
             stable_after: STABLE_SESSION,
+            ping_every: PING_EVERY,
         }
     }
 }
@@ -192,6 +198,7 @@ pub async fn run(cfg: Config, mut cmds: mpsc::Receiver<Cmd>, events: mpsc::Unbou
                 }
                 match pump(
                     ws,
+                    cfg.ping_every,
                     &mut cmds,
                     &events,
                     &mut handle,
@@ -252,6 +259,7 @@ async fn send_cmd(ws: &mut Ws, cmd: Cmd, activity_open: &mut bool) -> Result<(),
 /// `Ok` when the controller closed the command channel; `Err` when the connection ended.
 async fn pump(
     mut ws: Ws,
+    ping_every: Duration,
     cmds: &mut mpsc::Receiver<Cmd>,
     events: &mpsc::UnboundedSender<Event>,
     handle: &mut Option<String>,
@@ -264,6 +272,8 @@ async fn pump(
             return Err(e);
         }
     }
+    let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + ping_every, ping_every);
+    let mut last_rx = Instant::now();
     loop {
         tokio::select! {
             msg = ws.next() => {
@@ -272,6 +282,7 @@ async fn pump(
                     Some(Err(e)) => return Err(e.to_string()),
                     None => return Err("closed".into()),
                 };
+                last_rx = Instant::now();
                 if let Some(reason) = close_reason(&msg) {
                     return Err(reason);
                 }
@@ -284,6 +295,12 @@ async fn pump(
                         ev => { let _ = events.send(Event::Server(ev)); }
                     }
                 }
+            }
+            _ = ping.tick() => {
+                if last_rx.elapsed() >= ping_every * 2 {
+                    return Err("timeout".into());
+                }
+                ws.send(Message::Ping(Default::default())).await.map_err(|e| e.to_string())?;
             }
             cmd = cmds.recv() => match cmd {
                 Some(cmd) => {
@@ -666,5 +683,56 @@ mod tests {
         assert_eq!(c.next().await, Event::Connected);
         drop(c.cmd);
         c.task.await.unwrap();
+    }
+
+    fn pinging_client(listener: &TcpListener, ping_every: Duration) -> Client {
+        let url = format!("ws://{}", listener.local_addr().unwrap());
+        let cfg = Config {
+            stable_after: Duration::ZERO,
+            ping_every,
+            ..Config::new(&url, "k".into(), "m", "", true)
+        };
+        let (cmd, cmd_rx) = mpsc::channel(8);
+        let (ev_tx, ev) = mpsc::unbounded_channel();
+        let task = tokio::spawn(run(cfg, cmd_rx, ev_tx));
+        Client { cmd, ev, task }
+    }
+
+    /// A peer that stops answering (dead network, TCP still open) is noticed by the missing pong,
+    /// even when no turn is running.
+    #[tokio::test]
+    async fn talker_silent_peer_times_out() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = pinging_client(&listener, Duration::from_millis(100));
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        // `ws` is never polled again, so the client's pings get no pong.
+        let started = Instant::now();
+        let reconnect = tokio::time::timeout(Duration::from_secs(2), listener.accept()).await;
+        assert!(reconnect.is_ok(), "client gave up on the silent socket");
+        assert!(started.elapsed() >= Duration::from_millis(150));
+        drop(reconnect);
+        assert!(matches!(c.next().await, Event::Offline(_)));
+        drop(ws);
+        // Offline, the client only sees the closed channel on its next session; stop it here.
+        c.task.abort();
+    }
+
+    /// A peer that answers pings keeps an idle session open.
+    #[tokio::test]
+    async fn talker_answered_pings_keep_idle_session() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = pinging_client(&listener, Duration::from_millis(100));
+        let mut ws = accept(&listener).await;
+        handshake(&mut ws).await;
+        assert_eq!(c.next().await, Event::Connected);
+        // Polling the socket makes tungstenite answer each ping with a pong.
+        let server = tokio::spawn(async move { while let Some(Ok(_)) = ws.next().await {} });
+        let quiet = tokio::time::timeout(Duration::from_secs(1), c.ev.recv()).await;
+        assert!(quiet.is_err(), "no reconnect while pongs arrive: {quiet:?}");
+        drop(c.cmd);
+        c.task.await.unwrap();
+        server.await.unwrap();
     }
 }
