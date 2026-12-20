@@ -193,6 +193,14 @@ mod tests {
     use serde_json::{Value, json};
     use tokio::net::TcpListener;
 
+    /// wss needs a process-level rustls provider; without one the first connect panics.
+    #[test]
+    fn talker_tls_provider_available() {
+        rustls::ClientConfig::builder()
+            .with_root_certificates(rustls::RootCertStore::empty())
+            .with_no_client_auth();
+    }
+
     #[test]
     fn talker_backoff_schedule() {
         let secs: Vec<u64> = (0..7).map(|n| backoff(n).as_secs()).collect();
