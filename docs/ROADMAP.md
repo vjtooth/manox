@@ -18,3 +18,4 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 - Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
 - Should the talker voice every progress line or only milestones (current choice: milestones, see DESIGN §4)?
 - Should Manox bundle DeskDive, or require the user to install it?
+- Idle RAM (PRD §6, < 120 MB): M0 measured 366.5 MB working set / 147.1 MB private for the capsule alone on WebView2 (LOG 2026-12-20). How to reach the target, or whether to restate it, is decided in M5.
