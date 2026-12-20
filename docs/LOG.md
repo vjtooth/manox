@@ -77,3 +77,35 @@
   - Idle CPU with listening off: 0.010 % over 30 s.
   - Found and fixed during this run: the first `wss://` connect panicked because rustls had no crypto provider; the `ring` feature is now enabled and a test covers it.
 - Not verified yet (no Gemini key on this machine, and no approval for headed `agent-desktop` or audible TTS): the self-test with a real key (`first_audio_ms`, and whether `gemini-live-1` is accepted), a spoken push-to-talk and always-listening turn, the 10-turn latency median, the Conversation tab with real turns, listening and speaking capsule phases and reduced motion, the 20 s network cut, a headset unplug, the playback tone, the tray toggle click, and idle CPU with listening on. Tasks 2.2, 2.4, 2.5, 3.3–3.5, 4.1, 4.2, 5.1, 6.1 and 6.2 stay open in `tasks.md` with these notes.
+
+## 2026-12-20 — M1 review fixes (PR #3)
+
+- Requested: fix the PR #3 review findings (deadlock, reconnect edge cases, missing speaker, main-thread blocking, unreadable settings, stderr logging) and two security findings (consent could not be withdrawn; transcript and captions were broadcast to every window), with tests.
+- Shipped:
+  - `voice.rs` is an actor on its own thread. Tray and hotkey handlers and IPC commands only send messages. The capsule resize can no longer deadlock against a main-thread handler, and keychain reads and audio device opens no longer run on the main thread. Phase choice, push-to-talk steps and consent merging are pure functions with tests.
+  - `talker/session.rs`:
+    - Control commands queued while offline are kept and sent in order after the reconnect (the drain used to drop the first one).
+    - An activity open on the lost socket is reopened with `activityStart`.
+    - A session that ends within 5 s of setup counts as a failure and gets backoff.
+    - After two failed connects with a resumption handle, the client starts a fresh session.
+  - No output device: talker audio is dropped instead of queued, the capsule shows "Нет динамиков", and the device is retried every second like the microphone. `flush` also clears the playing flag.
+  - `settings.rs`: only a missing file means defaults. A file that exists but cannot be read gives `unreadable`; saving is then refused (`io`), and the panel says so.
+  - Consent: `settings_set` may lower `voice_consent` but never raise it. Settings shows the consent state and an "Отозвать согласие" button, and withdrawing stops a running session.
+  - `transcript://turn` goes to the panel only and `talker://caption` to the capsule only.
+  - The stderr latency line is gone. The first-audio time goes to the panel (`talker://latency`, `voice_state.first_audio_ms`).
+- Verified:
+  - `cargo test`: 39 passed. New tests:
+    - phase selection, push-to-talk step and press/release, consent only lowered;
+    - unreadable settings file left untouched;
+    - mock server: offline control commands kept and audio dropped;
+    - mock server: held activity reopened after a reconnect;
+    - mock server: refused handle dropped after two failures;
+    - mock server: a short session backs off at least 1 s.
+  - The session tests passed 5 runs in a row. `cargo clippy --all-targets -- -D warnings` clean.
+  - Release build, `agent-desktop` headless, dummy key, always-listening:
+    - The capsule expands to "Нет связи", the panel shows the server reason, and the microphone is in use.
+    - 10 rapid listen toggles from the panel: the app stays responsive.
+    - "Отозвать согласие" stops listening, releases the microphone, writes `voice_consent: false` and returns the capsule to idle. The next start shows the disclosure again.
+    - Idle CPU 0.005 % over 30 s.
+  - The dummy key and the test settings were removed.
+- Not verified: the tray and hotkey paths that used to deadlock need headed input, and the live voice checks from the previous entry still need a real key.

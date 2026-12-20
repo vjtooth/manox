@@ -47,7 +47,8 @@ src-tauri/src/
   audio/mod.rs     cpal capture (16 kHz PCM16, 40 ms chunks) and playback (queue, flush), resampler, echo gate, levels
   talker/          Gemini Live client without Tauri types: protocol.rs (setup, messages, parser),
                    session.rs (connect, pump, reconnect with resumption handle, backoff), selftest.rs
-  voice.rs         controller: listening on/off, push-to-talk, consent and key checks, phases, transcript, UI events
+  voice.rs         controller on its own actor thread: listening on/off, push-to-talk, consent and key checks,
+                   phases, transcript, UI events. The main thread and IPC commands only send it messages
   i18n.rs          Russian strings for the tray and CLI
   platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, foreground hand-off, process-tree kill
   bin/manox-cli.rs console-subsystem `manox-cli --diagnose|--selftest voice [--json]`: terminals wait for it and keep its exit code
@@ -80,9 +81,9 @@ IPC commands (UI → core). `build.rs` declares them in an app manifest, so a wi
 | `secret_delete(name)` | `()` |
 | `panel_hide()` | `()`; destroys the panel |
 | `panel_show()` | `()`; capsule only, on a click in the error phase |
-| `settings_get()` | `{settings, damaged, hotkey_taken}` |
-| `settings_set(settings)` | `()`; applied at once (hotkey re-registered, session restarted on a model, voice or mode change); `voice_consent` is ignored; error codes `hotkey_invalid`, `hotkey_taken`, `io` |
-| `voice_state()` | `{listening, phase, reason, detail, hotkey, pending}`; `pending` ∈ `consent`, `no_key` |
+| `settings_get()` | `{settings, damaged, unreadable, hotkey_taken}` |
+| `settings_set(settings)` | `()`; applied at once (hotkey re-registered, session restarted on a model, voice or mode change); `voice_consent` can only be lowered (withdraw; a running session stops); error codes `hotkey_invalid`, `hotkey_taken`, `io` (also while `settings.json` is unreadable) |
+| `voice_state()` | `{listening, phase, reason, detail, hotkey, pending, first_audio_ms}`; `pending` ∈ `consent`, `no_key` |
 | `listen_set(on)` | `()`; error codes `consent` (panel shows the disclosure), `no_key` (panel opens on Settings) |
 | `consent_accept()` | `()`; stores `voice_consent` and starts listening |
 | `prompt_dismiss()` | `()`; "Отмена" on the disclosure |
@@ -94,8 +95,9 @@ Core → UI events:
 |---|---|
 | `panel-shown` | `true` when opened as Settings |
 | `talker://phase` | `{phase: idle\|listening\|speaking\|error, reason, detail, hotkey}`, only on change |
-| `talker://caption` | the current answer's output transcript so far |
-| `transcript://turn` | `{who: user\|talker, text, at}` at every `turnComplete` |
+| `talker://caption` | the current answer's output transcript so far, to the capsule only |
+| `transcript://turn` | `{who: user\|talker, text, at}` at every `turnComplete`, to the panel only |
+| `talker://latency` | hotkey release to first talker audio, ms, to the panel only |
 | `audio://level` | `{mic, out}` RMS, to the capsule only, 20 Hz, only in the listening and speaking phases |
 | `voice://listening` | `bool` |
 | `voice://prompt` | `consent` or `no_key` |
@@ -106,9 +108,10 @@ As built in M1 (no tools yet):
 
 - **Setup** (`talker/protocol.rs`): `model: models/<setting>`; `generationConfig.responseModalities: ["AUDIO"]` plus `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName` unless the voice setting is empty; a short Russian `systemInstruction`; `inputAudioTranscription` and `outputAudioTranscription`; `sessionResumption {handle?}`; `contextWindowCompression.slidingWindow`. Push-to-talk sets `realtimeInputConfig.automaticActivityDetection.disabled: true` and sends `activityStart` / `activityEnd`; always-listening uses server VAD. Audio goes up as `realtimeInput.audio` (base64 PCM16, `audio/pcm;rate=16000`, 40 ms chunks).
 - **Session lifetime** (`voice.rs`): listening on opens the session and the output stream; listening off drops both. In push-to-talk the session stays open between presses and the microphone opens only while the hotkey is held; holding the hotkey while listening is off starts listening first. A change of model, voice or listen mode restarts the session. Consent is checked before the key, and no connection is attempted without a key.
-- **Resilience** (`talker/session.rs`): `turnComplete` only ends the turn. On socket close, error or `goAway` the client reconnects at once with the latest `sessionResumptionUpdate.newHandle`; failed connects retry after 1, 2, 4, 8 s, then every 15 s, and the capsule shows "Нет связи" until `setupComplete`. Audio captured while offline is dropped.
+- **Resilience** (`talker/session.rs`): `turnComplete` only ends the turn. On socket close, error or `goAway` after a session of at least 5 s the client reconnects at once with the latest `sessionResumptionUpdate.newHandle`; failed connects, and sessions that end sooner, retry after 1, 2, 4, 8 s, then every 15 s, and the capsule shows "Нет связи" until `setupComplete`. After two failures with a handle the client starts a fresh session without it. Audio captured while offline is dropped; control messages (`activityStart`/`activityEnd`, text) are kept and sent in order, and an activity that was open on the lost socket is opened again.
 - **Echo control** (`audio/`): in speaker mode microphone chunks are dropped while talker audio plays and for 300 ms after; headphones mode never gates, and `serverContent.interrupted` flushes the playback queue.
-- **Devices**: always the OS default devices. A stream error (WASAPI reports a default-device change or a lost device this way) makes the next 50 ms tick rebuild the streams; a missing microphone is retried every second and shows "Нет микрофона".
+- **Devices**: always the OS default devices. A stream error (WASAPI reports a default-device change or a lost device this way) makes the next 50 ms tick rebuild the streams. A missing microphone or speaker is retried every second and shows "Нет микрофона" / "Нет динамиков"; without a speaker talker audio is dropped, not queued.
+- **Threading**: `voice.rs` runs one actor thread that owns every piece of voice state. Tray and hotkey handlers (main thread) and IPC commands send it messages and never wait on it from the main thread, so its window calls (capsule resize, panel) cannot deadlock, and keychain reads and audio device opens never block the UI.
 - **Self-test**: `manox --selftest voice [--json]` (or `manox-cli`) connects with the stored key and the saved model, sends the text turn "Скажи: тест пройден", and passes when audio and a non-empty output transcript arrive within 10 s. It prints `first_audio_ms` and `connect_ms`, plays nothing, and on failure prints the server's close reason (never the key).
 
 Planned (M2 and later):
