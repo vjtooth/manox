@@ -1,0 +1,106 @@
+:root {
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 15px;
+  color: #1d1d1f;
+  background: #f6f6f7;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* Capsule: transparent window, collapsed dim pill while idle. */
+body.capsule {
+  background: transparent;
+  overflow: hidden;
+}
+
+.capsule {
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  border-radius: 999px;
+  background: rgba(20, 20, 24, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+}
+
+/* Panel */
+main {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0;
+}
+
+.error {
+  margin: 0;
+  color: #b3261e;
+}
+
+.error:empty {
+  display: none;
+}
+
+.key {
+  display: grid;
+  gap: 6px;
+}
+
+.key-label {
+  font-weight: 600;
+}
+
+.key-state {
+  margin: 0;
+  font-size: 13px;
+  opacity: 0.75;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+input,
+button {
+  font: inherit;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #b9b9bf;
+}
+
+button {
+  background: #fff;
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid #2f6fed;
+  outline-offset: 2px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color: #ececf0;
+    background: #1e1e22;
+  }
+  input,
+  button {
+    background: #2a2a30;
+    color: inherit;
+    border-color: #4a4a52;
+  }
+  .error {
+    color: #ff8a80;
+  }
+}
