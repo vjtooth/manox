@@ -54,16 +54,31 @@ pub fn default_path() -> Option<PathBuf> {
     base.map(|b| b.join("com.manox.app").join("settings.json"))
 }
 
-/// Loads settings. Returns `true` as the second value when the file was damaged and moved to `.bak`.
-pub fn load(path: &Path) -> (Settings, bool) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return (Settings::default(), false);
+/// What went wrong while loading `settings.json`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadIssue {
+    None,
+    /// Invalid JSON; the file was moved to `settings.json.bak`.
+    Damaged,
+    /// The file exists but could not be read (permissions, a lock, a directory). Saving must be
+    /// refused, or the user's settings would be overwritten with defaults.
+    Unreadable,
+}
+
+/// Loads settings; missing fields and a missing file give defaults.
+pub fn load(path: &Path) -> (Settings, LoadIssue) {
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Settings::default(), LoadIssue::None);
+        }
+        Err(_) => return (Settings::default(), LoadIssue::Unreadable),
     };
     match serde_json::from_str(&text) {
-        Ok(s) => (s, false),
+        Ok(s) => (s, LoadIssue::None),
         Err(_) => {
             let _ = std::fs::rename(path, path.with_extension("json.bak"));
-            (Settings::default(), true)
+            (Settings::default(), LoadIssue::Damaged)
         }
     }
 }
@@ -112,7 +127,7 @@ mod tests {
         let dir = temp_dir("missing");
         assert_eq!(
             load(&dir.join("settings.json")),
-            (Settings::default(), false)
+            (Settings::default(), LoadIssue::None)
         );
         assert!(!dir.exists(), "loading never writes");
     }
@@ -128,7 +143,7 @@ mod tests {
             ..Settings::default()
         };
         save(&path, &s).unwrap();
-        assert_eq!(load(&path), (s, false));
+        assert_eq!(load(&path), (s, LoadIssue::None));
         assert!(!path.with_extension("json.tmp").exists());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"listen_mode\": \"always\""));
@@ -141,12 +156,24 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");
         std::fs::write(&path, "{not json").unwrap();
-        assert_eq!(load(&path), (Settings::default(), true));
+        assert_eq!(load(&path), (Settings::default(), LoadIssue::Damaged));
         assert!(!path.exists());
         assert_eq!(
             std::fs::read_to_string(dir.join("settings.json.bak")).unwrap(),
             "{not json"
         );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn settings_unreadable_file_is_not_replaced() {
+        // A directory where the file should be: exists, but cannot be read as a file.
+        let dir = temp_dir("unreadable");
+        let path = dir.join("settings.json");
+        std::fs::create_dir_all(&path).unwrap();
+        assert_eq!(load(&path), (Settings::default(), LoadIssue::Unreadable));
+        assert!(path.is_dir(), "nothing was moved or replaced");
+        assert!(!dir.join("settings.json.bak").exists());
         let _ = std::fs::remove_dir_all(dir);
     }
 }
