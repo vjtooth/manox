@@ -1,0 +1,84 @@
+# Spec Delta
+
+## Purpose
+
+Run desktop jobs for the talker and the user: one at a time, cancellable at any moment, with visible progress and a clear final result.
+
+## ADDED Requirements
+
+### Requirement: One job at a time
+At most one job SHALL run at any moment. Starting a new job while one runs SHALL cancel the running job first. Jobs SHALL be numbered #1, #2, … per app session.
+
+#### Scenario: New task replaces running task
+- **WHEN** job #1 is running and a new task is delegated
+- **THEN** job #1 ends as `cancelled` before job #2 starts running
+
+### Requirement: Job states and events
+A job SHALL move through `queued → running → done | failed | cancelled`. Every transition SHALL be sent to the UI with a timestamp.
+
+#### Scenario: Successful job
+- **WHEN** a delegated task completes successfully
+- **THEN** the job passes through `queued`, `running` and `done`, and the UI receives each transition
+
+### Requirement: Step log
+Each progress step the worker reports SHALL be appended to the job's step log with its time, in Russian.
+
+#### Scenario: Steps recorded
+- **WHEN** the worker observes the screen and then clicks a button
+- **THEN** the job's step log has at least two entries in that order
+
+### Requirement: Job result
+When a job ends as `done`, its result SHALL be the worker's final 1–3 sentence summary. When it ends as `failed`, it SHALL carry a short Russian reason.
+
+#### Scenario: Result available
+- **WHEN** job #3 finishes
+- **THEN** its status reports `done` and a summary such as "Открыл Блокнот и напечатал hello."
+
+### Requirement: Cancel kills the process tree
+Cancelling a job SHALL terminate the worker process and all of its descendants within 2 s.
+
+#### Scenario: Cancel during a step
+- **WHEN** the user cancels a running Claude Code job
+- **THEN** within 2 s no process from that job's tree (worker, MCP server) remains, and the job is `cancelled`
+
+### Requirement: Job timeout
+A job running longer than 600 s SHALL be killed as on cancel and end as `failed` with reason "Превышено время".
+
+#### Scenario: Stuck job
+- **WHEN** a job has been running for 600 s
+- **THEN** its process tree is killed and the job ends `failed` with reason "Превышено время"
+
+### Requirement: Worker crash
+If the worker process exits unexpectedly, the job SHALL end as `failed` with a reason, and the next job SHALL start normally.
+
+#### Scenario: Worker dies
+- **WHEN** the worker process is killed externally mid-job
+- **THEN** the job ends `failed`, and a new delegated task runs successfully
+
+### Requirement: Waiting for on-screen confirmation
+When the worker reports that DeskDive waits for the user to approve an action on screen, the job SHALL enter a `waiting_confirm` sub-state until the worker reports progress again.
+
+#### Scenario: Confirm card shown
+- **WHEN** DeskDive shows a confirm card during a job
+- **THEN** the job is `running` with sub-state `waiting_confirm` until the user approves on screen
+
+### Requirement: Status query
+The orchestrator SHALL answer a status query with the current or last job: its number, state, last step and elapsed time.
+
+#### Scenario: Ask status while running
+- **WHEN** job #2 is running and status is requested
+- **THEN** the answer contains `#2`, `running`, the latest step text and the seconds elapsed
+
+### Requirement: Jobs end with the app
+Quitting Manox SHALL cancel the running job and kill its process tree.
+
+#### Scenario: Quit mid-job
+- **WHEN** the user quits Manox while a job runs
+- **THEN** no process from the job's tree remains
+
+### Requirement: Worker privacy consent
+Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered.
+
+#### Scenario: First delegation
+- **WHEN** the first task is ever delegated
+- **THEN** the panel shows the worker disclosure, and the job does not start before "Согласен"
