@@ -121,10 +121,14 @@ fn resolve_program(program: &str) -> Option<PathBuf> {
 fn search_path(program: &str, path: &std::ffi::OsStr, pathext: &str) -> Option<PathBuf> {
     let given = std::path::Path::new(program);
     if given.components().count() > 1 {
-        return given.is_file().then(|| given.to_path_buf());
+        return (given.is_absolute() && given.is_file()).then(|| given.to_path_buf());
     }
     let has_ext = given.extension().is_some();
     std::env::split_paths(path).find_map(|dir| {
+        // Empty or relative PATH entries resolve against the current directory: skip them (CWE-427).
+        if !dir.is_absolute() {
+            return None;
+        }
         let exact = has_ext.then(|| dir.join(program));
         exact
             .into_iter()
@@ -329,6 +333,11 @@ mod tests {
                 .eq_ignore_ascii_case(&dir.join("fakedd.cmd").to_string_lossy())
         );
         assert_eq!(search_path("nothere", dir.as_os_str(), ".EXE;.CMD"), None);
+        // Tests run in src-tauri/, which holds Cargo.toml: a relative "." entry must not find it.
+        assert_eq!(
+            search_path("Cargo", std::ffi::OsStr::new("."), ".TOML"),
+            None
+        );
 
         let (status, detail) = probe_mcp(found.to_str().unwrap(), &[], LIMIT).await;
         let _ = std::fs::remove_dir_all(&dir);

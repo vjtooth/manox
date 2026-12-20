@@ -51,7 +51,7 @@
   - `secrets.rs` `is_set`: the value read to test existence is dropped at once (keyring 3 has no portable existence check), with a note that on macOS this read can show a keychain prompt. A non-UTF-8 stored value (`BadEncoding`) now counts as set, not as an error.
   - The secret IPC commands are `async`, so keychain calls run off the main thread.
   - New console-subsystem binary `manox-cli` (`manox-cli --diagnose [--json]`, 0.6 MB), built by the normal `tauri build`. cmd and PowerShell wait for it and keep its exit code; `manox --diagnose` still works but, as a GUI-subsystem exe, is not awaited.
-  - DeskDive lookup on Windows searches PATH × PATHEXT, so `deskdive.cmd` / `.bat` shims are found. After the probe, the whole process tree is killed (`taskkill /T /F`), because a shim runs DeskDive as a grandchild.
+  - DeskDive lookup on Windows searches PATH × PATHEXT, so `deskdive.cmd` / `.bat` shims are found. Empty or relative PATH entries are skipped, so nothing is picked up from the current directory (CWE-427, found by an automated security review). After the probe, the whole process tree is killed (`taskkill /T /F`), because a shim runs DeskDive as a grandchild.
   - CI runs `manox-cli --diagnose --json` in pwsh and asserts exit code 1 and the check ids.
   - ROADMAP: M4 note on `macOSPrivateApi` plus the `macos-private-api` feature for the transparent capsule.
 - Verified:
