@@ -144,3 +144,12 @@
   - A manual listen for clicks in playback (2.2).
   - A headset unplug (2.4): nothing on this machine can be unplugged remotely.
   - An event counter for level events while idle (2.5).
+
+## 2026-12-22 — M1 follow-up checks (PR #3)
+
+- Requested: continue with the open M1 items.
+- Shipped: docs only.
+- Verified with a temporary trace in a debug build (removed), listening on, push-to-talk idle for 40 s:
+  - Gemini answers the keep-alive pings: a pong every 5 s and no reconnect. The 45 s idle check of 2026-12-21 did not prove this, because a reconnect after a stable session does not show in the capsule.
+  - 0 level events (2.5).
+- Not verified: a manual listen for clicks (2.2), and a device change (2.4). This machine has only the built-in speakers and microphone, so 2.4 needs a USB or Bluetooth headset.

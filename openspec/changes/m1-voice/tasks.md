@@ -16,9 +16,9 @@ Requires `m0-skeleton` to be archived. Build and verify on Windows, and keep the
   Pending: implemented (`audio::Playback`). 2026-12-21: 13 live answers played through the speakers; nobody listened for clicks, so the manual listen is still open.
 - [x] 2.3 Add the echo gate state machine and the headphones bypass, unit tested (gate during playback plus 300 ms, open in headphones mode). Verify that `cargo test echo_gate` passes.
 - [ ] 2.4 Handle device changes: rebuild the streams on the default-device change or on a stream error, and show the error "Нет микрофона" when no input exists. Verify manually: unplug or switch the default device while listening, and audio continues.
-  Pending: implemented (stream error → rebuild on the next 50 ms tick, mic retried every 1 s, "Нет микрофона"); the unplug test needs a person (this machine has no removable headset to unplug remotely).
-- [ ] 2.5 Emit levels at 20 Hz or less, only while listening or speaking. Verify that the UI event count is 0 over 10 s idle (temporary debug counter, or `RUST_LOG=debug`).
-  Pending measurement: by construction the level tick runs only while listening is on and emits only in the listening and speaking phases. 2026-12-21: still no event counter; idle CPU with listening on is 0.076 %, which is consistent with no 20 Hz events but does not count them.
+  Pending: implemented (stream error → rebuild on the next 50 ms tick, mic retried every 1 s, "Нет микрофона"); the unplug test needs a person (2026-12-22: this machine has only the built-in speakers and microphone array, so it also needs a USB or Bluetooth headset).
+- [x] 2.5 Emit levels at 20 Hz or less, only while listening or speaking. Verify that the UI event count is 0 over 10 s idle (temporary debug counter, or `RUST_LOG=debug`).
+  Done 2026-12-22 with a temporary counter at the emit call (debug build, listening on, push-to-talk idle): 0 level events over 40 s. The rate limit is the 50 ms tick. By construction the level tick runs only while listening is on and emits only in the listening and speaking phases.
 
 ## 3. Talker session
 
