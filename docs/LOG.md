@@ -153,3 +153,10 @@
   - Gemini answers the keep-alive pings: a pong every 5 s and no reconnect. The 45 s idle check of 2026-12-21 did not prove this, because a reconnect after a stable session does not show in the capsule.
   - 0 level events (2.5).
 - Not verified: a manual listen for clicks (2.2), and a device change (2.4). This machine has only the built-in speakers and microphone, so 2.4 needs a USB or Bluetooth headset.
+
+## 2026-12-23 — M1 archived (OpenSpec `m1-voice`)
+
+- Requested: archive `m1-voice` after PR #3 was merged, with the unchecked tasks kept as open follow-ups.
+- Shipped: `m1-voice` moved to `openspec/changes/archive/2026-12-23-m1-voice`. Its delta specs (29 added requirements) are in `openspec/specs/`: new `audio-io`, `conversation-transcript`, `settings` and `voice-talker`, extended `app-shell` and `diagnostics`.
+- Archived with 2 of 18 tasks open, now listed in ROADMAP: the manual listen for clicks (2.2) and the headset unplug (2.4). The level-event count (2.5) was done on 2026-12-22 and is not open.
+- Verified: `openspec validate --all --strict` passes.
