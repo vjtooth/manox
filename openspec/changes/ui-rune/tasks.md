@@ -23,7 +23,7 @@ Start only after the owner approved this change. Work on Windows and keep the ma
 
 ## 4. Headless check
 
-- [ ] 4.1 Add scenes for every phase, tab, prompt and error, and a test that checks names, cut-off text and window bounds in each. Verify that the test passes, and that it fails when a name is removed or a text is made too long.
+- [ ] 4.1 Add the cargo feature `ui-check` and scenes for every phase, tab, prompt and error, and a test that checks names, cut-off text and window bounds in each. Verify that the test passes, that it fails when a name is removed or a text is made too long, and that a headless run creates no tray icon and a release build ignores the options.
 - [ ] 4.2 Add the CI step that renders all scenes on Windows and uploads the PNGs. Verify that the artifact of the pull request holds one PNG per scene.
 - [ ] 4.3 Describe the check and the edit-render-look loop in AGENTS.md. Verify that the commands work as written.
 

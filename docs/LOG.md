@@ -167,5 +167,5 @@
 - Shipped: OpenSpec change `ui-rune` with proposal, design, delta specs (`app-shell`, new `headless-ui`) and tasks. No application code. Recommendation: do it before M2, with a stop/go gate first.
 - Verified:
   - A throwaway probe outside the repository (Rune `080b6271`, release build, Windows 11, Intel Iris Xe) with a capsule, panel, tray and hold hotkey but no Manox core. Idle capsule: 26.6 MB working set, 5.3 MB private, 0.000 % CPU over 15 s, one process. After opening and closing the panel: 65.5 MB.
-  - Also in the probe: the capsule is click-through, topmost and does not take focus; a taken hotkey returns a conflict; a second launch reaches the first process; UI Automation shows "Manox: ожидание" and "Manox: слушаю". `agent-desktop` 1.4.1 sees the panel but not the capsule.
+  - Also in the probe: the capsule is click-through, topmost and does not take focus; a taken hotkey returns a conflict; a second launch reaches the first process; UI Automation shows "Manox: ожидание" and "Manox: слушаю". `agent-desktop` 1.4.1 sees the panel but not the capsule. With Rune's `tooling` feature the panel renders headless to PNG and an element tree in 0.9 s; without it the options are ignored.
 - Not verified: macOS, a real key hold and release, tray menu clicks, Narrator, NVIDIA or AMD graphics, and the size and RAM with the Manox core linked in.

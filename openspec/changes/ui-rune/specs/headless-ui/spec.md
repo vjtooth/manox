@@ -7,10 +7,10 @@ Let an agent or CI check every visible state of Manox without a display, a micro
 ## ADDED Requirements
 
 ### Requirement: Named UI scenes
-A development build of Manox SHALL provide a named scene for every capsule phase and for every panel tab, prompt and error state. A scene SHALL use fixed sample data and SHALL NOT read the keychain or settings, open an audio device or connect to the network.
+A UI-check build of Manox SHALL provide a named scene for every capsule phase and for every panel tab, prompt and error state. A scene SHALL use fixed sample data and SHALL NOT read the keychain or settings, open an audio device or connect to the network.
 
 #### Scenario: List the scenes
-- **WHEN** a developer asks a development build for its scenes
+- **WHEN** a developer asks a UI-check build for its scenes
 - **THEN** it prints the names of all scenes and exits without opening a window
 
 #### Scenario: Machine with a stored key
@@ -18,7 +18,7 @@ A development build of Manox SHALL provide a named scene for every capsule phase
 - **THEN** the key is not read, and no session, audio stream or tray icon is opened
 
 ### Requirement: Headless image and element tree
-For each scene, a development build SHALL write a PNG image and a JSON element tree with roles, accessible names and rectangles, without opening a window.
+For each scene, a UI-check build SHALL write a PNG image and a JSON element tree with roles, accessible names and rectangles, without opening a window.
 
 #### Scenario: Render the listening capsule
 - **WHEN** the scene for the listening capsule is rendered headless
