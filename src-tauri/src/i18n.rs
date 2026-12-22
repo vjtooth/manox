@@ -17,3 +17,14 @@ pub const DIAG_DESKDIVE_ERROR: &str = "DeskDive завершился без от
 pub const DIAG_TOOLS: &str = "инструментов";
 pub const DIAG_TIMEOUT: &str = "таймаут";
 pub const DIAG_INTERNAL: &str = "внутренняя ошибка проверки";
+
+pub const TRAY_LISTEN_START: &str = "Начать прослушивание";
+pub const TRAY_LISTEN_STOP: &str = "Остановить прослушивание";
+
+pub const SELFTEST_NO_KEY: &str = "ключ Gemini не задан";
+pub const SELFTEST_REJECTED: &str = "сервер отклонил сессию";
+pub const SELFTEST_TIMEOUT: &str = "нет ответа за 10 с";
+pub const SELFTEST_NO_AUDIO: &str = "ответ без звука";
+pub const SELFTEST_NO_TRANSCRIPT: &str = "пустая расшифровка ответа";
+pub const SELFTEST_CONNECT: &str = "подключение";
+pub const SELFTEST_FIRST_AUDIO: &str = "первый звук";

@@ -59,3 +59,97 @@
   - Resolved ACL (`gen/schemas/capabilities.json`): capsule `["core:default"]`, panel `core:default` + the four `allow-*` permissions.
   - Release build, `agent-desktop` headless: the panel saves a dummy Gemini key ("Ключ сохранён", `cmdkey` lists `gemini_api_key.manox`, value absent from the UIA snapshot) and deletes it ("Ключ не задан", entry gone).
   - Release `manox-cli` in PowerShell without a pipe: `$LASTEXITCODE` 1 without a Gemini key, 0 with one, 1 again after delete.
+
+## 2026-12-20 — M0 archived, M1 voice (OpenSpec `m1-voice`, PR #3)
+
+- Requested: archive `m0-skeleton`, then implement milestone M1 through `/opsx:apply m1-voice`, verify it, and open a pull request. M2+ untouched; `m1-voice` is not archived.
+- Shipped:
+  - `m0-skeleton` archived to `openspec/changes/archive/2026-12-20-m0-skeleton`; its delta specs became `openspec/specs/app-shell`, `diagnostics` and `secrets`.
+  - `settings.rs`: `settings.json` in `%APPDATA%\com.manox.app` (macOS `~/Library/Application Support/com.manox.app`) with model (default `gemini-live-1`), voice, hotkey (default Ctrl+Alt+Space), listen mode, headphones mode and `voice_consent`. Atomic write; a damaged file moves to `settings.json.bak` and the panel shows a warning.
+  - `audio/`: cpal capture on the default input (downmix, resample to 16 kHz, 40 ms PCM16 chunks, open only while capturing) and playback on the default output (queue, flush on `interrupted`), echo gate (speaker mode: gated while playing plus 300 ms), levels, rebuild after a stream error. Resampling is a small streaming linear resampler instead of `rubato` (design decision 2 updated).
+  - `talker/`: Gemini Live `v1beta` client over `tokio-tungstenite` + rustls (`ring` provider, OS roots): setup builder, message parser, session loop that survives `turnComplete`, reconnects with the resumption handle at once after a close or `goAway`, and retries failed connects after 1, 2, 4, 8, then every 15 s. `manox --selftest voice [--json]` and `manox-cli --selftest voice [--json]`.
+  - `voice.rs`: listening on/off (tray item "Начать/Остановить прослушивание", panel button), push-to-talk on the global hotkey (`tauri-plugin-global-shortcut`, new hotkey registered before the old one is dropped, "Сочетание занято" on a conflict), always-listening with server VAD, consent before the first session, missing-key flow, phases, transcript (memory only, 500 turns).
+  - UI: capsule phases (idle 96×24; listening, speaking and error 320×44; waveform or a static bar under reduced motion; error is clickable and opens the panel), panel with the listening button, status line, disclosure, Conversation and Settings tabs, talker settings.
+- Verified (Windows 11, release build):
+  - `cargo test`: 30 passed (new: settings defaults, round trip, corrupt file; resampler length for 44.1/48 kHz and continuity across chunks; echo gate; PCM decode; setup and message fixtures; backoff; a local mock WebSocket server that closes after a turn, and the client resumes with handle `h1`; a rejected setup reports the server's close reason; rustls provider present). `cargo clippy --all-targets -- -D warnings` clean. `openspec validate --all --strict` 8/8.
+  - `agent-desktop` headless: consent shows before the first session; "Отмена" leaves the capsule idle and writes nothing; "Согласен" stores `voice_consent` and, with no key, opens Settings with "Добавьте ключ Gemini" and the capsule error "Нет ключа Gemini". Hotkey (Ctrl+Shift+F12) and headphones changed in the panel persist across a restart. With Ctrl+Shift+F11 held by another process, Settings shows "Сочетание занято", the field reverts and the saved hotkey stays.
+  - With a dummy key in always-listening mode: the capsule expands to 560×77 px (320×44 at 175 %), its name is "Нет связи", the panel shows "Нет связи: 1007 API key not valid. Please pass a valid API key.", a click on the capsule opens the closed panel, and the Windows microphone store shows `manox.exe` in use. Stop: capsule idle 168×42 px, microphone released. `manox-cli --selftest voice --json` prints `{"error":"сервер отклонил сессию: 1007 API key not valid. Please pass a valid API key.","ok":false}`, exit 1. The dummy key and the test `settings.json` were removed afterwards.
+  - Idle CPU with listening off: 0.010 % over 30 s.
+  - Found and fixed during this run: the first `wss://` connect panicked because rustls had no crypto provider; the `ring` feature is now enabled and a test covers it.
+- Not verified yet (no Gemini key on this machine, and no approval for headed `agent-desktop` or audible TTS): the self-test with a real key (`first_audio_ms`, and whether `gemini-live-1` is accepted), a spoken push-to-talk and always-listening turn, the 10-turn latency median, the Conversation tab with real turns, listening and speaking capsule phases and reduced motion, the 20 s network cut, a headset unplug, the playback tone, the tray toggle click, and idle CPU with listening on. Tasks 2.2, 2.4, 2.5, 3.3–3.5, 4.1, 4.2, 5.1, 6.1 and 6.2 stay open in `tasks.md` with these notes.
+
+## 2026-12-20 — M1 review fixes (PR #3)
+
+- Requested: fix the PR #3 review findings (deadlock, reconnect edge cases, missing speaker, main-thread blocking, unreadable settings, stderr logging) and two security findings (consent could not be withdrawn; transcript and captions were broadcast to every window), with tests.
+- Shipped:
+  - `voice.rs` is an actor on its own thread. Tray and hotkey handlers and IPC commands only send messages. The capsule resize can no longer deadlock against a main-thread handler, and keychain reads and audio device opens no longer run on the main thread. Phase choice, push-to-talk steps and consent merging are pure functions with tests.
+  - `talker/session.rs`:
+    - Control commands queued while offline are kept and sent in order after the reconnect (the drain used to drop the first one).
+    - An activity open on the lost socket is reopened with `activityStart`.
+    - A session that ends within 5 s of setup counts as a failure and gets backoff.
+    - After two failed connects with a resumption handle, the client starts a fresh session.
+  - No output device: talker audio is dropped instead of queued, the capsule shows "Нет динамиков", and the device is retried every second like the microphone. `flush` also clears the playing flag.
+  - `settings.rs`: only a missing file means defaults. A file that exists but cannot be read gives `unreadable`; saving is then refused (`io`), and the panel says so.
+  - Consent: `settings_set` may lower `voice_consent` but never raise it. Settings shows the consent state and an "Отозвать согласие" button, and withdrawing stops a running session.
+  - `transcript://turn` goes to the panel only and `talker://caption` to the capsule only.
+  - The stderr latency line is gone. The first-audio time goes to the panel (`talker://latency`, `voice_state.first_audio_ms`).
+- Verified:
+  - `cargo test`: 39 passed. New tests:
+    - phase selection, push-to-talk step and press/release, consent only lowered;
+    - unreadable settings file left untouched;
+    - mock server: offline control commands kept and audio dropped;
+    - mock server: held activity reopened after a reconnect;
+    - mock server: refused handle dropped after two failures;
+    - mock server: a short session backs off at least 1 s.
+  - The session tests passed 5 runs in a row. `cargo clippy --all-targets -- -D warnings` clean.
+  - Release build, `agent-desktop` headless, dummy key, always-listening:
+    - The capsule expands to "Нет связи", the panel shows the server reason, and the microphone is in use.
+    - 10 rapid listen toggles from the panel: the app stays responsive.
+    - "Отозвать согласие" stops listening, releases the microphone, writes `voice_consent: false` and returns the capsule to idle. The next start shows the disclosure again.
+    - Idle CPU 0.005 % over 30 s.
+  - The dummy key and the test settings were removed.
+- Not verified: the tray and hotkey paths that used to deadlock need headed input, and the live voice checks from the previous entry still need a real key.
+
+## 2026-12-20 — M1 second review round (PR #3)
+
+- Requested: fix three findings from the re-review of `ac7c958`.
+- Shipped:
+  - Consent: accepting consent and then changing any setting silently withdrew it, because the panel sent its stale `voice_consent: false`. `settings_set` now ignores `settings.voice_consent` and takes an explicit `withdrawConsent` flag. The panel also reloads settings after `consent_accept` and on `panel-shown`.
+  - Resumption handle: only server refusals count toward dropping it. That means a close or error after the socket opened, an HTTP error on the upgrade, or a session that ends within 5 s. DNS, TCP, TLS and timeout failures keep the handle.
+  - Hotkey: settings are saved before the old hotkey is unregistered. On a save error the newly registered hotkey is unregistered again.
+- Verified:
+  - `cargo test`: 40 passed, including the new mock-server test `talker_network_loss_keeps_resumption_handle`. The existing mock tests `talker_offline_keeps_control_commands` (held-command replay) and `talker_short_session_backs_off` cover `session::run`. Session tests passed 5 runs in a row. clippy clean.
+  - Release build, `agent-desktop` headless, dummy key:
+    - Repro: start listening, accept the disclosure, open Settings, tick Headphones. Result: `settings.json` has `"headphones": true` and `"voice_consent": true`, and listening continues. "Отозвать согласие" still withdraws consent and stops listening.
+    - With `settings.json` made unreadable (a directory), changing the hotkey to Ctrl+Shift+F10 shows "Не удалось сохранить настройки.". A `RegisterHotKey` probe then finds Ctrl+Shift+F10 free and Ctrl+Alt+Space still held by Manox.
+  - The dummy key and test files were removed.
+
+## 2026-12-21 — M1 live checks with a real key (PR #3)
+
+- Requested: run the remaining M1 checks on the release build with the owner's Gemini key, using Windows TTS through the speakers and headed `agent-desktop` for the tray and the Режим dropdown. Fix what fails.
+- Shipped:
+  - Push-to-talk release: the controller closed the microphone stream before it stamped the release time. Closing a WASAPI stream blocks, and the first answer audio waited behind it. The release time is now taken first, and the stream is closed on a helper thread.
+  - Keep-alive: an idle push-to-talk session sends nothing, so a dead network went unnoticed until the next turn. The session now pings every 5 s. If no frame arrives for 10 s, including the pong, the connection ends and the reconnect and backoff path takes over.
+- Verified:
+  - `manox-cli --selftest voice --json`: 3 of 3 passed with the default model `gemini-live-1`. `connect_ms` 493 / 400 / 405, `first_audio_ms` 340 / 378 / 298, exit 0.
+  - Latency, 10 push-to-talk TTS turns: median 78 ms (45–141) from synthetic key-up to the first answer audio chunk. The app's own measure from the Released event gives median 25 ms (17–84). A temporary trace (removed) showed `activityEnd` sent at release and the first audio frame arriving 15 ms later: the server has the answer ready before release.
+  - Push-to-talk: no answer while the key is held, voice answer after release, and both turns in the Conversation tab with times. Capsule "Manox: слушаю" while held, "Manox: говорю" while answering.
+  - Always-listening, chosen in the Режим dropdown (headed): a TTS question got an answer about 0.7 s after the speech ended. An unprompted second turn followed because other audio reached the open microphone.
+  - Network: a Windows Firewall rule blocked manox.exe for 20 s. Idle: "Нет связи" after 4 s, recovery 14 s after the rule was removed, and the next question was answered. During a turn: "Нет связи" in under 1 s, with the same recovery. The session stayed connected through 45 s idle with pings.
+  - Reduced motion: with client-area animation off, the waveform switched to the static bar at once. The setting was turned back on.
+  - Tray (headed): a left click opens the panel, and "Остановить прослушивание" stops listening.
+  - Idle CPU with listening on in push-to-talk: 0.076 % over 30 s.
+  - `cargo test`: 42 passed, including the new mock-server tests `talker_silent_peer_times_out` and `talker_answered_pings_keep_idle_session`. clippy clean.
+- Not verified:
+  - A manual listen for clicks in playback (2.2).
+  - A headset unplug (2.4): nothing on this machine can be unplugged remotely.
+  - An event counter for level events while idle (2.5).
+
+## 2026-12-22 — M1 follow-up checks (PR #3)
+
+- Requested: continue with the open M1 items.
+- Shipped: docs only.
+- Verified with a temporary trace in a debug build (removed), listening on, push-to-talk idle for 40 s:
+  - Gemini answers the keep-alive pings: a pong every 5 s and no reconnect. The 45 s idle check of 2026-12-21 did not prove this, because a reconnect after a stable session does not show in the capsule.
+  - 0 level events (2.5).
+- Not verified: a manual listen for clicks (2.2), and a device change (2.4). This machine has only the built-in speakers and microphone, so 2.4 needs a USB or Bluetooth headset.

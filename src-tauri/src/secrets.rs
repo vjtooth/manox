@@ -1,4 +1,5 @@
-//! API keys in the OS keychain (service `manox`). Values go in, never come back out.
+//! API keys in the OS keychain (service `manox`). Values go in over IPC and never come back out;
+//! only the core reads them (`get`) to open its own connections.
 
 use keyring::{Entry, Error};
 use serde::Serialize;
@@ -79,6 +80,15 @@ impl Secrets {
         Self::is_set(self.entry(name)?)
     }
 
+    /// The key value, for the core's own use (the talker connection). Never send it over IPC or log it.
+    pub fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
+        match self.entry(name)?.get_password() {
+            Ok(value) => Ok(Some(value)),
+            Err(Error::NoEntry) => Ok(None),
+            Err(_) => Err(SecretError::Keychain),
+        }
+    }
+
     pub fn status(&self) -> Result<SecretStatus, SecretError> {
         Ok(SecretStatus {
             gemini: self.has("gemini")?,
@@ -140,6 +150,8 @@ mod tests {
             }
         );
         assert_eq!(s.entry("gemini").unwrap().get_password().unwrap(), "g-key");
+        assert_eq!(s.get("gemini").unwrap().as_deref(), Some("g-key"));
+        assert_eq!(s.get("openrouter").unwrap(), None);
     }
 
     #[test]

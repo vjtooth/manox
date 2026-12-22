@@ -52,6 +52,17 @@ jobs:
           if ($code -ne 1 -or $r.ok -or $ids -ne 'microphone,gemini_key,openrouter_key,deskdive') { $out; "exit=$code"; exit 1 }
           "exit=$code ids=$ids"
           exit 0
+      - name: selftest voice prints JSON and exits 1 without a key
+        working-directory: src-tauri
+        shell: pwsh
+        # No Gemini key on the runner: the self-test must fail cleanly, before any connection.
+        run: |
+          $out = ./target/debug/manox-cli.exe --selftest voice --json
+          $code = $LASTEXITCODE
+          $r = $out | ConvertFrom-Json
+          if ($code -ne 1 -or $r.ok -or -not $r.error) { $out; "exit=$code"; exit 1 }
+          "exit=$code error=$($r.error)"
+          exit 0
 
   macos-compile:
     # macOS is run and verified in M4; until then it must at least compile and pass tests.
