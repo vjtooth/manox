@@ -160,3 +160,12 @@
 - Shipped: `m1-voice` moved to `openspec/changes/archive/2026-12-23-m1-voice`. Its delta specs (29 added requirements) are in `openspec/specs/`: new `audio-io`, `conversation-transcript`, `settings` and `voice-talker`, extended `app-shell` and `diagnostics`.
 - Archived with 2 of 18 tasks open, now listed in ROADMAP: the manual listen for clicks (2.2) and the headset unplug (2.4). The level-event count (2.5) was done on 2026-12-22 and is not open.
 - Verified: `openspec validate --all --strict` passes.
+
+## 2026-12-23 — proposal: UI on Rune (OpenSpec `ui-rune`)
+
+- Requested: study Rune and propose, as a spec only, moving the UI from Tauri/WebView to it.
+- Shipped: OpenSpec change `ui-rune` with proposal, design, delta specs (`app-shell`, new `headless-ui`) and tasks. No application code. Recommendation: do it before M2, with a stop/go gate first.
+- Verified:
+  - A throwaway probe outside the repository (Rune `080b6271`, release build, Windows 11, Intel Iris Xe) with a capsule, panel, tray and hold hotkey but no Manox core. Idle capsule: 26.6 MB working set, 5.3 MB private, 0.000 % CPU over 15 s, one process. After opening and closing the panel: 65.5 MB.
+  - Also in the probe: the capsule is click-through, topmost and does not take focus; a taken hotkey returns a conflict; a second launch reaches the first process; UI Automation shows "Manox: ожидание" and "Manox: слушаю". `agent-desktop` 1.4.1 sees the panel but not the capsule.
+- Not verified: macOS, a real key hold and release, tray menu clicks, Narrator, NVIDIA or AMD graphics, and the size and RAM with the Manox core linked in.
