@@ -1,4 +1,4 @@
-//! Russian strings for the tray and the CLI. The UI has its own table in `src/i18n.ts`.
+//! Every user-facing string: UI, tray and CLI. Russian is the only shipped locale in v1.
 
 pub const TRAY_OPEN_PANEL: &str = "Открыть панель";
 pub const TRAY_SETTINGS: &str = "Настройки";
@@ -29,17 +29,73 @@ pub const SELFTEST_NO_TRANSCRIPT: &str = "пустая расшифровка о
 pub const SELFTEST_CONNECT: &str = "подключение";
 pub const SELFTEST_FIRST_AUDIO: &str = "первый звук";
 
-// ui-rune gate binary (`manox-rune`).
 pub const CAPSULE_IDLE: &str = "Manox: ожидание";
 pub const CAPSULE_LISTENING: &str = "Manox: слушаю";
+pub const CAPSULE_SPEAKING: &str = "Manox: говорю";
 pub const LISTENING: &str = "Слушаю…";
-pub const GEMINI_KEY: &str = "Ключ Gemini";
-pub const KEY_SAVED: &str = "Ключ сохранён";
-pub const KEY_MISSING: &str = "Ключ не задан";
-pub const KEY_ERROR: &str = "Хранилище ключей недоступно. Ключ не сохранён.";
-pub const KEY_PLACEHOLDER: &str = "Вставьте ключ";
-pub const SAVE: &str = "Сохранить";
-pub const VOICE_FIELD: &str = "Голос (пусто — по умолчанию)";
+pub const STATUS_IDLE: &str = "Ожидание";
+pub const STATUS_SPEAKING: &str = "Говорю";
+pub const STATUS_OFF: &str = "Прослушивание выключено";
+pub const TABS: &str = "Разделы";
+pub const TAB_CONVERSATION: &str = "Разговор";
+pub const TAB_SETTINGS: &str = "Настройки";
+pub const TURNS_EMPTY: &str = "Здесь появится разговор.";
+pub const WHO_USER: &str = "Вы";
+pub const WHO_TALKER: &str = "Manox";
+pub const CONSENT_TITLE: &str = "Голос уходит в Google";
+pub const CONSENT_TEXT: &str = "Пока прослушивание включено, звук с микрофона отправляется в Google (Gemini Live) для распознавания и ответа. Расшифровка хранится только в памяти до закрытия Manox.";
+pub const CONSENT_ACCEPT: &str = "Согласен";
+pub const CONSENT_CANCEL: &str = "Отмена";
+pub const SETTINGS_DAMAGED: &str = "Файл настроек был повреждён и сохранён как settings.json.bak. Используются настройки по умолчанию.";
+pub const SETTINGS_UNREADABLE: &str =
+    "Файл настроек недоступен для чтения. Изменения не сохраняются, чтобы не затереть его.";
+pub const CONSENT_GIVEN: &str =
+    "Звук с микрофона отправляется в Google, пока включено прослушивание.";
+pub const CONSENT_NONE: &str = "Согласие на отправку голоса в Google не дано.";
+pub const CONSENT_REVOKE: &str = "Отозвать согласие";
+pub const TALKER_TITLE: &str = "Голос";
+pub const MODEL: &str = "Модель";
+pub const VOICE: &str = "Голос (пусто — по умолчанию)";
+pub const HOTKEY: &str = "Сочетание для разговора";
 pub const MODE: &str = "Режим";
 pub const MODE_PTT: &str = "Удерживать сочетание";
 pub const MODE_ALWAYS: &str = "Слушать всегда";
+pub const HEADPHONES: &str = "Наушники (можно перебивать)";
+pub const GEMINI_KEY: &str = "Ключ Gemini";
+pub const OPENROUTER_KEY: &str = "Ключ OpenRouter";
+pub const KEY_SAVED: &str = "Ключ сохранён";
+pub const KEY_MISSING: &str = "Ключ не задан";
+pub const KEY_PLACEHOLDER: &str = "Вставьте ключ";
+pub const SAVE: &str = "Сохранить";
+pub const DELETE: &str = "Удалить";
+pub const UI_FAILED: &str = "Ошибка интерфейса. Голос продолжает работать.";
+pub const UI_RETRY: &str = "Показать панель снова";
+
+pub fn first_audio(ms: u64) -> String {
+    format!("Первый звук ответа: {ms} мс")
+}
+
+/// Capsule and status text for an error phase.
+pub fn reason_text(code: Option<&str>) -> &'static str {
+    match code {
+        Some("no_network") => "Нет связи",
+        Some("no_mic") => "Нет микрофона",
+        Some("no_key") => "Нет ключа Gemini",
+        Some("no_speaker") => "Нет динамиков",
+        _ => error_text(""),
+    }
+}
+
+/// Text for an error code of the core.
+pub fn error_text(code: &str) -> &'static str {
+    match code {
+        "no_key" => "Добавьте ключ Gemini",
+        "hotkey_taken" => "Сочетание занято",
+        "hotkey_invalid" => "Неверное сочетание",
+        "io" => "Не удалось сохранить настройки.",
+        "keychain" => "Хранилище ключей недоступно. Ключ не сохранён.",
+        "empty_value" => "Введите ключ.",
+        "unknown_name" => "Неизвестный ключ.",
+        _ => "Не удалось выполнить действие.",
+    }
+}

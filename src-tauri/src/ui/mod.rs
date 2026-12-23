@@ -1,0 +1,248 @@
+//! The Rune UI: tray, capsule, panel and push-to-talk hotkey. It shows the state the core reports
+//! and sends the user's intents. Rune types stay inside this module.
+
+mod capsule;
+mod panel;
+#[cfg(any(test, feature = "ui-check"))]
+pub mod scenes;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::Duration;
+
+use rune::{
+    App, AppHandle, AppSpec, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
+    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayIcon,
+    TrayItem, TraySpec,
+};
+
+use crate::i18n;
+use crate::voice::{self, Phase, PhaseInfo, Prompt, Turn, UiSink, Voice};
+use capsule::Capsule;
+use panel::{Core, Panel};
+
+const APP_ID: &str = "com.manox.app";
+const PANEL_SIZE: (f32, f32) = (420.0, 640.0);
+
+/// Runs the app until "Выход". A second launch opens the panel of the first one and returns.
+pub fn run() {
+    if !rune::single_instance(APP_ID) {
+        return;
+    }
+    #[cfg(windows)]
+    rune::set_app_icon_resource(1); // manox.rc
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .worker_threads(2)
+        .build()
+        .expect("tokio runtime");
+
+    let mut app = App::new(AppSpec::new(
+        "Manox",
+        PANEL_SIZE,
+        Panel::default,
+        panel::view,
+    ))
+    .args([]) // Rune must not read our command line
+    .windowless()
+    .release_gpu_when_closed()
+    .recover_panics_with(|_, _, cx| panel::failed(cx))
+    .on_reopen(|s, _, _| {
+        if let Some(core) = &s.core {
+            open_panel(&core.app, false);
+        }
+        true
+    });
+    let handle = app.handle();
+    let capsule = app.overlay(
+        OverlaySpec::new("Manox", capsule::IDLE, capsule::view)
+            .edge(ScreenEdge::Bottom)
+            .margin(12.0)
+            .options(OverlayOptions {
+                input: OverlayInput::None,
+                ..Default::default()
+            })
+            // The CPU renderer needs a third of the memory of the GPU one.
+            .renderer(RendererKind::Cpu),
+        Capsule {
+            panel: Some(handle.clone()),
+            ..Default::default()
+        },
+    );
+    let expanded = Arc::new(AtomicBool::new(false));
+    let (shown, size) = (capsule.clone(), expanded.clone());
+    let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), size.clone()));
+
+    let tray = Arc::new(Mutex::new(None));
+    let sink = Sink {
+        panel: handle.clone(),
+        capsule: capsule.clone(),
+        expanded,
+        tray: tray.clone(),
+        voice: None,
+        hotkeys: Vec::new(),
+    };
+    let voice = voice::start(rt.handle().clone(), |voice| {
+        Box::new(Sink {
+            voice: Some(voice),
+            ..sink
+        })
+    });
+    let core = Core {
+        voice: voice.clone(),
+        rt: rt.handle().clone(),
+        app: handle.clone(),
+    };
+    handle.update(move |s, _| s.connect(core));
+
+    let icon = TrayIcon::from_png(include_bytes!("../../icons/32x32.png")).expect("tray icon");
+    let built = Tray::new(
+        TraySpec::new(APP_ID, "Manox", icon)
+            .tooltip("Manox")
+            .menu(tray_menu(false)),
+        move |event| match event {
+            TrayEvent::Activate { .. } => open_panel(&handle, false),
+            TrayEvent::Menu(id) => match id.as_str() {
+                "listen" => voice.toggle(),
+                "open" => open_panel(&handle, false),
+                "settings" => open_panel(&handle, true),
+                "quit" => handle.quit(),
+                _ => {}
+            },
+            _ => {}
+        },
+    );
+    *tray.lock().unwrap() = built.ok();
+    capsule.show();
+    app.run();
+}
+
+fn open_panel(app: &AppHandle<Panel>, settings: bool) {
+    app.open();
+    app.focus();
+    app.update(move |s, tx| s.shown(settings, tx));
+}
+
+fn tray_menu(listening: bool) -> Vec<TrayItem> {
+    let listen = if listening {
+        i18n::TRAY_LISTEN_STOP
+    } else {
+        i18n::TRAY_LISTEN_START
+    };
+    vec![
+        TrayItem::action("listen", listen),
+        TrayItem::action("open", i18n::TRAY_OPEN_PANEL),
+        TrayItem::action("settings", i18n::TRAY_SETTINGS),
+        TrayItem::action("quit", i18n::TRAY_QUIT),
+    ]
+}
+
+fn capsule_size(expanded: &AtomicBool) -> (f32, f32) {
+    if expanded.load(Ordering::Relaxed) {
+        capsule::EXPANDED
+    } else {
+        capsule::IDLE
+    }
+}
+
+/// Puts the capsule back at the bottom centre after a display change. Windows updates the DPI of
+/// an idle overlay only when its size really changes, and Rune places it after that; both resizes
+/// in one frame would cancel out (github.com/anomalyco/rune/issues/11882).
+fn replace_capsule(capsule: OverlayHandle<Capsule>, expanded: Arc<AtomicBool>) {
+    std::thread::spawn(move || {
+        let (w, h) = capsule_size(&expanded);
+        capsule.resize((w + 2.0, h));
+        std::thread::sleep(Duration::from_millis(100));
+        capsule.resize(capsule_size(&expanded));
+    });
+}
+
+/// The voice actor's way to the UI. Every call runs on the actor thread.
+struct Sink {
+    panel: AppHandle<Panel>,
+    capsule: OverlayHandle<Capsule>,
+    expanded: Arc<AtomicBool>,
+    tray: Arc<Mutex<Option<Tray>>>,
+    voice: Option<Voice>,
+    /// At most two while the hotkey changes: the old and the new one.
+    hotkeys: Vec<(Shortcut, ShortcutId)>,
+}
+
+impl UiSink for Sink {
+    fn phase(&mut self, info: &PhaseInfo) {
+        self.expanded
+            .store(info.phase != Phase::Idle, Ordering::Relaxed);
+        self.capsule.resize(capsule_size(&self.expanded));
+        self.capsule.set_input(if info.phase == Phase::Error {
+            OverlayInput::All
+        } else {
+            OverlayInput::None
+        });
+        let (a, b) = (info.clone(), info.clone());
+        self.capsule.update(move |c, _| c.set_phase(a));
+        self.panel.update(move |s, _| s.phase = Some(b));
+    }
+
+    fn caption(&mut self, text: &str) {
+        let text = text.to_owned();
+        self.capsule.update(move |c, _| c.set_caption(&text));
+    }
+
+    fn level(&mut self, mic: f32, out: f32) {
+        self.capsule.update(move |c, _| c.set_level(mic, out));
+    }
+
+    fn turn(&mut self, turn: Turn) {
+        self.panel.update(move |s, _| s.add_turn(turn));
+    }
+
+    fn latency(&mut self, ms: u64) {
+        self.panel.update(move |s, _| s.latency = Some(ms));
+    }
+
+    fn listening(&mut self, on: bool) {
+        if let Some(tray) = &*self.tray.lock().unwrap() {
+            tray.set_menu(tray_menu(on));
+        }
+        self.panel.update(move |s, _| s.listening = on);
+    }
+
+    fn prompt(&mut self, prompt: Prompt) {
+        open_panel(&self.panel, false);
+        self.panel.update(move |s, tx| s.prompt(prompt, tx));
+    }
+
+    fn register_hotkey(&mut self, hotkey: &str) -> Result<bool, &'static str> {
+        let shortcut: Shortcut = hotkey.parse().map_err(|_| "hotkey_invalid")?;
+        if self.hotkeys.iter().any(|(s, _)| *s == shortcut) {
+            return Ok(false);
+        }
+        let voice = self.voice.clone().ok_or("hotkey_taken")?;
+        // Registration needs the running event loop, so it goes through the UI thread.
+        let (tx, rx) = mpsc::channel();
+        let app = self.panel.clone();
+        let wanted = shortcut.clone();
+        self.panel.update(move |_, _| {
+            let _ = tx.send(app.register_hold_shortcut(wanted, move |_, event, _| {
+                voice.ptt(event.phase == ShortcutPhase::Pressed)
+            }));
+        });
+        match rx.recv() {
+            Ok(Ok(id)) => {
+                self.hotkeys.push((shortcut, id));
+                Ok(true)
+            }
+            _ => Err("hotkey_taken"),
+        }
+    }
+
+    fn unregister_hotkey(&mut self, hotkey: &str) {
+        let Ok(shortcut) = hotkey.parse::<Shortcut>() else {
+            return;
+        };
+        if let Some(i) = self.hotkeys.iter().position(|(s, _)| *s == shortcut) {
+            let (_, id) = self.hotkeys.remove(i);
+            let _ = self.panel.unregister_shortcut(id);
+        }
+    }
+}
