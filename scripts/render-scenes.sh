@@ -10,8 +10,20 @@ if [ $# -eq 0 ]; then
   rm -f ui-scenes/*.png ui-scenes/*.json
   set -- $("$manox" --list-scenes | tr -d '\r')
 fi
+render() {
+  "$manox" --scene "$1" --scale 2 --snap "ui-scenes/$1.png" --tree "ui-scenes/$1.json"
+}
 for scene in "$@"; do
-  "$manox" --scene "$scene" --scale 2 --snap "ui-scenes/$scene.png" --tree "ui-scenes/$scene.json"
+  # On GitHub's Intel runners Rune's software renderer rarely crashes with an access violation
+  # (docs/LOG.md, 2026-12-23). Only that gets a second try; any other error, or a second crash, fails.
+  status=0
+  render "$scene" || status=$?
+  if [ "$status" -eq 139 ]; then
+    echo "::warning::$scene crashed while rendering, trying once more"
+    render "$scene"
+  elif [ "$status" -ne 0 ]; then
+    exit "$status"
+  fi
   test -s "ui-scenes/$scene.png" && test -s "ui-scenes/$scene.json"
   echo "$scene"
 done
