@@ -3,6 +3,7 @@
 
 mod audio;
 mod diagnostics;
+#[allow(dead_code)] // the Rune gate binary uses the rest
 mod i18n;
 mod platform;
 mod secrets;

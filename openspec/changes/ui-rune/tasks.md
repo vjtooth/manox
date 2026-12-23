@@ -5,8 +5,8 @@ Start only after the owner approved this change. Work on Windows and keep the ma
 ## 1. Gate (stop or go)
 
 - [ ] 1.1 Pin `rune` to one `dev` commit, create the fork as a fallback, and add a second binary `manox-rune` that links the real core. Verify that `cargo build` passes on Windows and macOS in CI and that the Tauri `manox` still builds and runs.
-- [ ] 1.2 In `manox-rune`, show the capsule (idle and listening), a panel with one key field, the tray, the hold hotkey and the single instance. Verify each by hand once and with a UI Automation script for the names.
-- [ ] 1.3 Run every row of the gate table in design.md on the release build, including unwinding panics. Record the numbers in LOG. **Stop here and report to the owner if a row fails.**
+- [x] 1.2 In `manox-rune`, show the capsule (idle and listening), a panel with one key field, the tray, the hold hotkey and the single instance. Verify each by hand once and with a UI Automation script for the names.
+- [x] 1.3 Run every row of the gate table in design.md on the release build, including unwinding panics. Record the numbers in LOG. **Stop here and report to the owner if a row fails.**
 
 ## 2. Core without Tauri
 

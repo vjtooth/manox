@@ -169,3 +169,25 @@
   - A throwaway probe outside the repository (Rune `080b6271`, release build, Windows 11, Intel Iris Xe) with a capsule, panel, tray and hold hotkey but no Manox core. Idle capsule: 26.6 MB working set, 5.3 MB private, 0.000 % CPU over 15 s, one process. After opening and closing the panel: 65.5 MB.
   - Also in the probe: the capsule is click-through, topmost and does not take focus; a taken hotkey returns a conflict; a second launch reaches the first process; UI Automation shows "Manox: ожидание" and "Manox: слушаю". `agent-desktop` 1.4.1 sees the panel but not the capsule. With Rune's `tooling` feature the panel renders headless to PNG and an element tree in 0.9 s; without it the options are ignored.
 - Not verified: macOS, a real key hold and release, tray menu clicks, Narrator, NVIDIA or AMD graphics, and the size and RAM with the Manox core linked in.
+
+## 2026-12-23 — ui-rune gate: go (PR #6)
+
+- Requested: implement the OpenSpec change `ui-rune`, starting with its stop/go gate. Stop and report if a row fails.
+- Shipped: a second binary `manox-rune` with the capsule, a small panel, the tray, the hold hotkey and the single instance on Rune `080b6271`, with the real core linked in (audio, talker, secrets, settings, diagnostics). Fallback fork: `vjtooth/rune`. The Tauri app is unchanged.
+- Gate, release build with unwinding panics (`release-rune`: `opt-level = "s"`, thin LTO), development machine, 175 % scaling. The owner approved the headed checks and accepted synthetic key input:
+
+| Check | Limit | Result |
+|---|---|---|
+| Idle RAM after start | < 60 MB | 36.6 MB working set, 12.5 MB private, one process |
+| Idle RAM after panel use | < 100 MB | 64.6 MB working set, 18.1 MB private |
+| Idle CPU over 60 s | < 1 % | 0.000 % in both states |
+| Compressed size (LZMA) | < 14 MB | 11.18 MB (36.4 MB raw) |
+| Push-to-talk, 20 times | 20 presses, 20 releases | 20 and 20, no stuck key, in three release orders (`SendInput`) |
+| Tray menu | every item works | all four work, the listening text changes both ways, "Выход" leaves no process |
+| Accessibility | all named | every control and the capsule have names; Narrator reads "Ключ Gemini" but does not announce it as a field |
+| Panel by keyboard | all reachable | Tab, Shift+Tab, Enter, Space and Esc work; Esc closes an open list first, then the panel |
+| Russian input | works | typing, pasting and a switch ru → en → ru |
+| Scaling change | bottom centre | exact position and size at 150, 225 and 175 %, **after a workaround** |
+
+- Scaling: at first the capsule kept its old size and place. Windows updates the DPI of an idle overlay only when its size really changes, so Rune never rescaled it. The capsule now resizes by 2 px and back 100 ms later on `App::on_displays`. Reported upstream as anomalyco/rune#11882.
+- Not checked: a physical key press, a second monitor (none here), a recovered UI panic in the live app.
