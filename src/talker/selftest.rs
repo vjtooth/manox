@@ -12,7 +12,6 @@ use crate::i18n;
 use crate::secrets::Secrets;
 use crate::settings;
 
-const PROMPT: &str = "Скажи: тест пройден";
 const LIMIT: Duration = Duration::from_secs(10);
 
 struct Pass {
@@ -76,9 +75,11 @@ async fn turn() -> Result<Pass, String> {
         .map_err(|e| format!("{}: {e}", i18n::SELFTEST_REJECTED))?;
     let connect_ms = start.elapsed().as_millis();
     let sent = Instant::now();
-    ws.send(Message::text(protocol::text_turn(PROMPT).to_string()))
-        .await
-        .map_err(|e| e.to_string())?;
+    ws.send(Message::text(
+        protocol::text_turn(i18n::SELFTEST_PROMPT).to_string(),
+    ))
+    .await
+    .map_err(|e| e.to_string())?;
     let mut first_audio = None;
     let mut transcript = String::new();
     while let Some(msg) = ws.next().await {

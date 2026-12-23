@@ -1,4 +1,4 @@
-//! Every user-facing string: UI, tray and CLI. Russian is the only shipped locale in v1.
+//! Every text in the user's language: UI, tray, CLI and what the talker is told. Russian is the only shipped locale in v1.
 
 pub const TRAY_OPEN_PANEL: &str = "Открыть панель";
 pub const TRAY_SETTINGS: &str = "Настройки";
@@ -20,6 +20,10 @@ pub const DIAG_INTERNAL: &str = "внутренняя ошибка провер�
 
 pub const TRAY_LISTEN_START: &str = "Начать прослушивание";
 pub const TRAY_LISTEN_STOP: &str = "Остановить прослушивание";
+
+/// System instruction of the talker.
+pub const TALKER_INSTRUCTION: &str = "Ты голосовой помощник Manox. Отвечай по-русски, коротко и разговорно: одна-две фразы, без списков и разметки.";
+pub const SELFTEST_PROMPT: &str = "Скажи: тест пройден";
 
 pub const SELFTEST_NO_KEY: &str = "ключ Gemini не задан";
 pub const SELFTEST_REJECTED: &str = "сервер отклонил сессию";

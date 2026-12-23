@@ -17,10 +17,14 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-      - name: No Cyrillic literals in the UI code
+      - name: No Cyrillic literals outside src/i18n.rs
         shell: bash
+        # Matches UTF-8 bytes, so it does not depend on the locale. Status 1 means "nothing found";
+        # any other status, such as a grep error, fails the step.
         run: |
-          if grep -rnP '[\x{0400}-\x{04FF}]' src/ui src/main.rs; then exit 1; fi
+          status=0
+          LC_ALL=C grep -rnP '[\xD0-\xD3][\x80-\xBF]' src --exclude=i18n.rs || status=$?
+          test "$status" -eq 1
       - name: rustfmt
         run: cargo fmt --check
       # The macOS job builds without `ui-check`, as a release does.
