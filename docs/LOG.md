@@ -239,3 +239,9 @@
 - Verified: `cargo test` 57 passed, clippy clean. A debug build with its own settings folder holds the saved hotkey after start. `cargo tree` for a build without `ui-check` shows no `rune-json` and no `rune-preview`. `rune-devtools` itself stays in the tree, because Rune's `full-runtime` feature always depends on it; its `devtools`, `tooling` and `headless` features are off.
 - Found: the CI step that renders the scenes crashes now and then with an access violation (`c0000005`), each time in another scene. On a temporary branch it crashed only on GitHub's Intel machines (Xeon 8370C) and never in 285 renders on the AMD ones. Another 114 renders on machines of unknown type and 40 local ones were fine. The runner has no GPU, so Rune draws with the Windows software renderer. The cause inside Rune or Windows is unknown, no stack was captured. `render-scenes.sh` now tries a crashed scene once more and shows a warning in CI; a second crash or any other error still fails.
 - Not checked: a real tray failure, a UI thread blocked for more than 2 s, and RAM and size after dropping `json`.
+
+## 2026-12-24 — ui-rune archived (OpenSpec `ui-rune`)
+
+- Requested: archive `ui-rune` after PR #6 was merged, and list the known open issues as follow-ups without fixing them.
+- Shipped: `ui-rune` moved to `openspec/changes/archive/2026-12-24-ui-rune` with all 20 tasks done. Its delta specs are in `openspec/specs/`: new `headless-ui` (4 requirements), and `app-shell` with 2 added requirements and the new idle limits. The open issues are in ROADMAP. No code changed.
+- Verified: `openspec validate --all --strict` passes (12 of 12).
