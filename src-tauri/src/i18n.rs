@@ -28,3 +28,18 @@ pub const SELFTEST_NO_AUDIO: &str = "ответ без звука";
 pub const SELFTEST_NO_TRANSCRIPT: &str = "пустая расшифровка ответа";
 pub const SELFTEST_CONNECT: &str = "подключение";
 pub const SELFTEST_FIRST_AUDIO: &str = "первый звук";
+
+// ui-rune gate binary (`manox-rune`).
+pub const CAPSULE_IDLE: &str = "Manox: ожидание";
+pub const CAPSULE_LISTENING: &str = "Manox: слушаю";
+pub const LISTENING: &str = "Слушаю…";
+pub const GEMINI_KEY: &str = "Ключ Gemini";
+pub const KEY_SAVED: &str = "Ключ сохранён";
+pub const KEY_MISSING: &str = "Ключ не задан";
+pub const KEY_ERROR: &str = "Хранилище ключей недоступно. Ключ не сохранён.";
+pub const KEY_PLACEHOLDER: &str = "Вставьте ключ";
+pub const SAVE: &str = "Сохранить";
+pub const VOICE_FIELD: &str = "Голос (пусто — по умолчанию)";
+pub const MODE: &str = "Режим";
+pub const MODE_PTT: &str = "Удерживать сочетание";
+pub const MODE_ALWAYS: &str = "Слушать всегда";
