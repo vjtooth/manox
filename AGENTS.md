@@ -33,7 +33,7 @@ The cargo feature `ui-check` adds headless scenes: every capsule phase and every
 cargo test ui_                                  # names, cut-off text and window bounds in every scene
 bash scripts/render-scenes.sh                   # every scene to ui-scenes/<scene>.png and .json
 bash scripts/render-scenes.sh settings          # only the named scenes
-target/debug/manox --list-scenes                # names (needs a build with --features ui-check)
+cargo run --features ui-check -- --list-scenes  # names
 ```
 
-The loop for a UI change: edit `src/ui/`, render the affected scene, look at the PNG, repeat, then run `cargo test ui_`. Add a scene for every new state. CI renders all scenes and uploads them as the artifact `ui-scenes`. There is no pixel comparison: a person or agent looks at the images. A release build has no such options.
+The loop for a UI change: edit `src/ui/`, render the affected scene, look at the PNG, repeat, then run `cargo test ui_`. Add a scene for every new state. CI renders all scenes and uploads them as the artifact `ui-scenes`. There is no pixel comparison: a person or agent looks at the images. A build without `ui-check`, such as a release, ignores these options and starts the real app with the real settings.
