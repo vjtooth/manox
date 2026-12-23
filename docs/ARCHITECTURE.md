@@ -55,7 +55,7 @@ src/
   ui/panel.rs      panel state, view and intents (Conversation, Settings, consent)
   ui/scenes.rs     sample states for the headless check (feature `ui-check`)
   i18n.rs          every Russian string: UI, tray, CLI
-  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, foreground hand-off, process-tree kill
+  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, process-tree kill
   bin/manox-cli.rs console-subsystem `manox-cli --diagnose|--selftest voice [--json]`: terminals wait for it and keep its exit code
 fixtures/          captured `deskdive mcp` output for parser tests
 scripts/           render-scenes.sh

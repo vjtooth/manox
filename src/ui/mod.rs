@@ -45,6 +45,7 @@ pub fn run() {
     ))
     .args([]) // Rune must not read our command line
     .windowless()
+    .centered()
     .release_gpu_when_closed()
     .recover_panics_with(|_, _, cx| panel::failed(cx))
     .on_reopen(|s, _, _| {

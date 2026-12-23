@@ -30,7 +30,5 @@ fn main() {
     if ui::scenes::run(&args) {
         return;
     }
-    // A second launch started by the user may pass its foreground right to the running instance.
-    platform::allow_foreground_handoff();
     ui::run();
 }

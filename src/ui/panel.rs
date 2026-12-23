@@ -271,13 +271,13 @@ impl Panel {
     }
 
     fn fill(&mut self, s: Settings) {
-        // Only changed fields: a replaced text would drop the caret of the field in use.
+        // The field in use keeps its text: the user may already be typing the next change.
         for (edit, value) in [
             (&mut self.model, &s.model),
             (&mut self.voice, &s.voice),
             (&mut self.hotkey, &s.hotkey),
         ] {
-            if edit.text != *value {
+            if !edit.focused && edit.text != *value {
                 edit.replace_text(value.as_str());
             }
         }
@@ -661,4 +661,45 @@ fn key_field(f: &KeyField, i: usize, k: &Kit) -> El {
                 .child(button(i18n::DELETE, Panel::delete_key).key("delete"))
                 .child(note(k, state).key("state").role("status")),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_reload_keeps_the_field_in_use() {
+        let mut p = Panel::default();
+        p.hotkey.replace_text("Ctrl+Alt+");
+        p.hotkey.focused = true;
+        p.voice.replace_text("nobody");
+        p.show_settings(SettingsView {
+            settings: Settings {
+                model: "new-model".into(),
+                ..Default::default()
+            },
+            damaged: false,
+            unreadable: false,
+            hotkey_taken: true,
+        });
+        assert_eq!(p.hotkey.text, "Ctrl+Alt+", "the user is still typing");
+        assert_eq!(
+            (p.model.text.as_str(), p.voice.text.as_str()),
+            ("new-model", "")
+        );
+        assert_eq!(p.settings_error, Some(i18n::error_text("hotkey_taken")));
+    }
+
+    #[test]
+    fn panel_keeps_the_last_turns() {
+        let mut p = Panel::default();
+        for i in 0..=TURNS_MAX {
+            p.add_turn(Turn {
+                who: "user",
+                text: i.to_string(),
+                at: 0,
+            });
+        }
+        assert_eq!((p.turns.len(), p.turns[0].text.as_str()), (TURNS_MAX, "1"));
+    }
 }

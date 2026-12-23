@@ -33,7 +33,7 @@ rune-kit = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
 [profile.release]
 codegen-units = 16
