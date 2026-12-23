@@ -346,7 +346,7 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         .h_full()
         .padding(20.0)
         .gap(14.0)
-        .fill(k.c.bg_base)
+        .fill(k.c.bg_deep)
         .on_escape(|_: &mut Panel, tx| tx.close_window())
         .child(
             row()
@@ -420,7 +420,7 @@ pub fn failed(cx: &mut Cx<Panel>) -> El {
         .h_full()
         .padding(20.0)
         .gap(14.0)
-        .fill(k.c.bg_base)
+        .fill(k.c.bg_deep)
         .child(alert(&k, i18n::UI_FAILED))
         .child(
             Button::new(i18n::UI_RETRY)
