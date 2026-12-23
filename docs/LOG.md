@@ -191,3 +191,36 @@
 
 - Scaling: at first the capsule kept its old size and place. Windows updates the DPI of an idle overlay only when its size really changes, so Rune never rescaled it. The capsule now resizes by 2 px and back 100 ms later on `App::on_displays`. Reported upstream as anomalyco/rune#11882.
 - Not checked: a physical key press, a second monitor (none here), a recovered UI panic in the live app.
+
+## 2026-12-23 — ui-rune: Rune UI replaces Tauri (PR #6)
+
+- Requested: finish `ui-rune` after the gate passed. Keep the Rust core, its tests and `manox-cli`, and measure idle RAM.
+- Shipped:
+  - `manox` is one Rust binary with the Rune UI in `src/ui/`. Tauri, the WebView, TypeScript, npm and the IPC commands are gone, and the project moved from `src-tauri/` to the repository root.
+  - The core talks to the UI through the `UiSink` trait and runs on its own tokio runtime. The conversation text now lives only in the panel state, in memory, with the last 500 turns.
+  - Feature `ui-check`: 19 headless scenes, tests for names, cut-off text and window bounds, and a CI step that uploads every scene as an image.
+- Verified on the release build with the owner's key and saved settings. The owner approved the headed, audible and firewall checks. Windows TTS spoke through the speakers and keys were synthetic (`SendInput`):
+
+| Check | Limit | Result |
+|---|---|---|
+| Idle RAM after start | < 60 MB | 50.2 MB working set, 13.6 MB private, one process |
+| Idle RAM after panel use | < 100 MB | 70.6 MB working set, 26.5 MB private |
+| Panel open (information only) | none | 113.6 MB working set, 66.9 MB private, still one process |
+| Idle CPU over 60 s | < 1 % | 0.000 % in both states |
+| Compressed size (LZMA) | < 14 MB | 10.8 MiB (37.1 MB raw) |
+| Push-to-talk, first answer audio | median ≤ 1 s | 395 ms (280–622) in the first run, 430 ms (272–514) in the second |
+
+  - Upgrade: the hotkey, consent and both keys of the Tauri version are kept.
+  - Push-to-talk: 9 of 10 turns were answered in the first run and 14 of 14 in the second. Question and answer appear in the Conversation tab with times.
+  - Always listening, chosen in "Режим": answered. Stop works from the panel and from the tray.
+  - Consent: withdrawing, starting from the tray without it, "Отмена" and "Согласен" all behave as specified.
+  - Network blocked for 20 s: "Нет связи" after 3–4 s. A click on the capsule in this state opens the panel, and the capsule is click-through again after recovery.
+  - Tray: every item and the left click. A second launch brings the panel to the front. Esc closes it. "Выход" leaves no process.
+  - Capsule names read through UI Automation: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", "Нет связи".
+  - Settings, on a debug build with its own keychain service: both keys saved and deleted, the field is empty after saving, and the dummy key is in no file, log or accessibility tree. Every setting survives a restart; a taken and an invalid hotkey show their messages and are not saved.
+  - `cargo tree` for Windows and macOS shows no `tauri`, `wry`, `webview2` or `tao`. The Windows shell returns the Manox icon for the exe.
+- Found:
+  - Recovery from the network cut takes about 44 s after the network is back. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client`, each refusal waits 15 s, and only then does the client start a fresh session, so the context is lost. `talker/session.rs` is unchanged by this change; the fix belongs in its own change.
+  - One push-to-talk turn of 24 at normal volume got neither a transcript nor an answer. The cause is unknown, and the same clip worked in four later turns.
+  - At the machine's usual speaker level the microphone barely heard the TTS, and most turns stayed unanswered. The runs above used a higher level, restored afterwards.
+- Not checked: a run on macOS (CI only compiles it), a physical key press, a second monitor, a device change, damaged and unreadable settings files outside the scenes, a UI panic in the live app.

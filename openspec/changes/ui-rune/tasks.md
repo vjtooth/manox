@@ -16,10 +16,10 @@ Start only after the owner approved this change. Work on Windows and keep the ma
 ## 3. UI on Rune
 
 - [x] 3.1 Move all UI texts to `i18n.rs`. Verify that the CI search finds no Cyrillic in `ui/`.
-- [ ] 3.2 Build the capsule: idle, listening, speaking and error phases, caption, reduced motion, bottom centre, click-through except on error. Verify with scenes, a UI Automation script for the four names, and a click test on the error phase.
-- [ ] 3.3 Build the panel frame and the Conversation tab: listening button, status line, consent, latency, turns with times. Verify with scenes and one spoken question that appears in the tab.
-- [ ] 3.4 Build the Settings tab: keys (hidden input, cleared after saving), model, voice, hotkey, mode, headphones, consent withdrawal, damaged-file warnings. Verify with `agent-desktop`: save and delete a dummy key, change each setting and restart. The dummy key is in no log, file or accessibility snapshot.
-- [ ] 3.5 Connect the tray, hotkey, single instance and quit. Verify headed: every tray item works, a second launch focuses the panel, and "Выход" leaves no Manox process.
+- [x] 3.2 Build the capsule: idle, listening, speaking and error phases, caption, reduced motion, bottom centre, click-through except on error. Verify with scenes, a UI Automation script for the four names, and a click test on the error phase.
+- [x] 3.3 Build the panel frame and the Conversation tab: listening button, status line, consent, latency, turns with times. Verify with scenes and one spoken question that appears in the tab.
+- [x] 3.4 Build the Settings tab: keys (hidden input, cleared after saving), model, voice, hotkey, mode, headphones, consent withdrawal, damaged-file warnings. Verify with `agent-desktop`: save and delete a dummy key, change each setting and restart. The dummy key is in no log, file or accessibility snapshot.
+- [x] 3.5 Connect the tray, hotkey, single instance and quit. Verify headed: every tray item works, a second launch focuses the panel, and "Выход" leaves no Manox process.
 
 ## 4. Headless check
 
@@ -29,16 +29,16 @@ Start only after the owner approved this change. Work on Windows and keep the ma
 
 ## 5. Switch and clean up
 
-- [ ] 5.1 Make the Rune UI the `manox` binary. Delete the TypeScript UI, npm files, Tauri config, capabilities, permissions, IPC commands and `tauri*` crates; embed the icon and manifest in `build.rs`. Verify that `cargo tree` shows no `tauri`, `wry` or `webview2` crate, and that the icon shows in Explorer.
+- [x] 5.1 Make the Rune UI the `manox` binary. Delete the TypeScript UI, npm files, Tauri config, capabilities, permissions, IPC commands and `tauri*` crates; embed the icon and manifest in `build.rs`. Verify that `cargo tree` shows no `tauri`, `wry` or `webview2` crate, and that the icon shows in Explorer.
 - [x] 5.2 Move the project from `src-tauri/` to the repository root and update CI. Verify that both CI jobs pass, including `--diagnose --json` and `--selftest voice --json`.
 - [x] 5.3 Update AGENTS.md (stack rule, paths), PRD §6 (RAM target), ARCHITECTURE §1–2, DESIGN and ROADMAP. Verify that no doc describes the webview as current.
 - [x] 5.4 Update the open changes: `m2-hands` (IPC and event names), `m4-macos` (`macOSPrivateApi`, `ns_window()`, npm and `tauri build` in CI), `m5-polish` (CSS themes, NSIS script instead of the Tauri bundler, no WebView2 step). Verify with `openspec validate --all --strict`.
 
 ## 6. Integration check
 
-- [ ] 6.1 Repeat the M1 walkthrough on the release build with a real key: consent, push-to-talk, always listening, network cut for 20 s, stop listening, median latency of 10 turns at most 1 s. Record the results in LOG.
-- [ ] 6.2 Measure idle RAM and CPU after start and after panel use, and check the process tree with the panel open. Verify against the `app-shell` delta and record the numbers in LOG.
-- [ ] 6.3 Start the new version with the settings and key of the old one. Verify that the hotkey, consent and key are kept.
+- [x] 6.1 Repeat the M1 walkthrough on the release build with a real key: consent, push-to-talk, always listening, network cut for 20 s, stop listening, median latency of 10 turns at most 1 s. Record the results in LOG.
+- [x] 6.2 Measure idle RAM and CPU after start and after panel use, and check the process tree with the panel open. Verify against the `app-shell` delta and record the numbers in LOG.
+- [x] 6.3 Start the new version with the settings and key of the old one. Verify that the hotkey, consent and key are kept.
 
 ## Workflow follow-up
 
