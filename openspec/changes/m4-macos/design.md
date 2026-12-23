@@ -2,7 +2,7 @@
 
 ## Context
 
-All OS-specific code already sits in `platform/` behind `#[cfg]` (M0–M3), and the macOS paths compile but were never run. The dev machine is Windows. A Tauri macOS build cannot be cross-compiled from Windows, so runtime verification needs a Mac (macOS 14+, Apple Silicon or Intel), and compile checks run in CI.
+All OS-specific code already sits in `platform/` behind `#[cfg]` (M0–M3), and the macOS paths compile but were never run. The dev machine is Windows. A macOS build cannot be cross-compiled from Windows, so runtime verification needs a Mac (macOS 14+, Apple Silicon or Intel), and compile checks run in CI.
 
 ## Goals / Non-Goals
 
@@ -16,12 +16,12 @@ All OS-specific code already sits in `platform/` behind `#[cfg]` (M0–M3), and 
 
 ## Decisions
 
-1. **Microphone permission.** Add `NSMicrophoneUsageDescription` to `Info.plist`. Read the status with `AVCaptureDevice.authorizationStatus(for: .audio)` through `objc2-av-foundation`. Opening a `cpal` input stream triggers the prompt. "Denied" maps to the error phase. On Windows, read `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\Value` (`Deny` means denied), plus the `NonPackaged` subkey for desktop apps.
+1. **Microphone permission.** Add `NSMicrophoneUsageDescription` to `Info.plist`. A small script puts the binary, `Info.plist` and `icons/icon.icns` into `Manox.app`. Read the status with `AVCaptureDevice.authorizationStatus(for: .audio)` through `objc2-av-foundation`. Opening a `cpal` input stream triggers the prompt. "Denied" maps to the error phase. On Windows, read `HKCU\Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\Value` (`Deny` means denied), plus the `NonPackaged` subkey for desktop apps.
 2. **DeskDive permissions.** Ask DeskDive itself with `deskdive doctor --json` (or `self-check`), which already checks capture and input on its platform. Parse the accessibility and screen-capture entries. This avoids duplicating TCC logic, and DeskDive's view is the one that counts because it is the process that needs the access. If `doctor --json` does not expose those fields, fall back to `CGPreflightScreenCaptureAccess` and `AXIsProcessTrusted`. Note that those report Manox's own access, not DeskDive's. Task 2.1 decides which source is used.
 3. **Settings deep links.** macOS uses `x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone` / `Privacy_ScreenCapture` / `Privacy_Accessibility` through `open`. Windows uses `ms-settings:privacy-microphone` through `Start-Process`. Both go through `platform::open_url`.
-4. **Menu bar app.** Set `LSUIElement=true` and `ActivationPolicy::Accessory` at runtime. For the capsule, set `NSWindowCollectionBehavior` `canJoinAllSpaces | fullScreenAuxiliary` and a window level above floating, through Tauri's `ns_window()` handle. `macOSPrivateApi: true` is needed for the transparent webview.
+4. **Menu bar app.** Set `LSUIElement=true` and `ActivationPolicy::Accessory` at runtime. For the capsule, set `NSWindowCollectionBehavior` `canJoinAllSpaces | fullScreenAuxiliary` and a window level above floating, through the overlay options of Rune, or its native window handle where no option exists. Rune overlays are transparent without a private API. Measure idle RAM and check the capsule over a full-screen app first: Rune has not run on macOS in Manox yet, and there it draws the capsule on the GPU.
 5. **Hotkey defaults** are per-OS in `settings.rs` defaults: Ctrl+Alt+Space on Windows, Ctrl+Option+Space on macOS (Cmd+Space is Spotlight).
-6. **CI.** A GitHub Actions matrix of `windows-latest` and `macos-latest` runs `npm ci`, `cargo clippy -- -D warnings`, `cargo test` and `npm run tauri build -- --no-bundle`. Tests that need real devices or CLIs stay `#[ignore]`.
+6. **CI.** A GitHub Actions matrix of `windows-latest` and `macos-latest` runs `cargo clippy --all-targets -- -D warnings`, `cargo test` and `cargo build --release`. Tests that need real devices or CLIs stay `#[ignore]`.
 
 ## Risks / Trade-offs
 

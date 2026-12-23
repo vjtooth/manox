@@ -42,7 +42,7 @@ One person, a power user, working at their own Windows or macOS computer. They t
 | Talker first audio after end of speech | ≤ 1 s |
 | Claude Code worker: first action after delegate (warm) | ≤ 4 s |
 | "Open app X" end to end (fast path) | ≤ 1 s |
-| Idle RAM (core + webview) | < 120 MB |
+| Idle RAM, one process | < 60 MB after start, < 100 MB after the panel was used |
 | Idle CPU | < 1 % |
 | Installer size | < 15 MB |
 | Simple task ("open Notepad and type hello") succeeds on the first delegation | ≥ 9 of 10 runs |

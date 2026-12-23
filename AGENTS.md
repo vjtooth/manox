@@ -14,11 +14,26 @@ Manox is a Windows and macOS desktop app. Gemini Live is the voice that talks wi
 
 ## Rules
 
-- Stack: Tauri 2. All logic lives in the Rust core (`src-tauri/`). The UI (`src/`) only displays state and sends user intents. Do not put voice, worker or job logic in TypeScript.
-- Cross-platform: every feature needs a plan for both Windows and macOS. Put platform-specific code behind `#[cfg(target_os = ...)]` in `src-tauri/src/platform/`.
+- Stack: one Rust binary with a [Rune](https://github.com/anomalyco/rune) UI. All logic lives in the core (`src/`). The UI (`src/ui/`) only displays state and sends user intents. Do not put voice, worker or job logic there, and keep Rune types out of the other modules. The core reaches the UI through the `UiSink` trait.
+- The UI thread never waits for the core: UI handlers start work on the runtime and get the result through `AppHandle::update`. The voice actor may wait for the UI thread.
+- Rune is pinned to one commit in `Cargo.toml`. An update is its own pull request that shows the old and new scene images.
+- Cross-platform: every feature needs a plan for both Windows and macOS. Put platform-specific code behind `#[cfg(target_os = ...)]` in `src/platform/`.
 - Secrets live in the OS keychain (`keyring`). Never write them to config files, logs, argv or the UI.
-- Light footprint is a requirement (PRD §6). Do not add a heavy dependency, a frontend framework or a background polling loop without measuring the cost.
+- Light footprint is a requirement (PRD §6). Do not add a heavy dependency, another UI library or a background polling loop without measuring the cost.
 - Run one worker job at a time. Cancelling a job kills the whole process tree.
 - Do not write application code until the user explicitly says to start.
 - Docs after a change: update the affected doc (PRD, ARCHITECTURE, DESIGN or ROADMAP) when behaviour or structure changes. Add a dated entry to `docs/LOG.md` describing what was requested, what shipped and how it was verified, in the same commit or the next one.
 - Use English for code, comments and docs. User-facing strings are localised, with Russian first.
+
+## Checking the UI without a screen
+
+The cargo feature `ui-check` adds headless scenes: every capsule phase and every panel tab, prompt and error with fixed sample data (`src/ui/scenes.rs`). They need no display, microphone, key or network, and they never read the keychain or settings.
+
+```sh
+cargo test ui_                                  # names, cut-off text and window bounds in every scene
+bash scripts/render-scenes.sh                   # every scene to ui-scenes/<scene>.png and .json
+bash scripts/render-scenes.sh settings          # only the named scenes
+target/debug/manox --list-scenes                # names (needs a build with --features ui-check)
+```
+
+The loop for a UI change: edit `src/ui/`, render the affected scene, look at the PNG, repeat, then run `cargo test ui_`. Add a scene for every new state. CI renders all scenes and uploads them as the artifact `ui-scenes`. There is no pixel comparison: a person or agent looks at the images. A release build has no such options.

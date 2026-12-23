@@ -28,7 +28,7 @@ PRD goal 5 requires Windows 11 and macOS 14+ from one codebase. M0–M3 kept the
 
 ## Impact
 
-- Code: `platform/macos.rs` filled in, `Info.plist` keys (`NSMicrophoneUsageDescription`, `LSUIElement`), `tauri.conf.json` macOS section (`macOSPrivateApi` for the transparent capsule).
-- New: `.github/workflows/build.yml` (windows-latest plus macos-latest: `cargo test`, `clippy`, `tauri build --no-bundle`).
+- Code: `platform/macos.rs` filled in, `Info.plist` keys (`NSMicrophoneUsageDescription`, `LSUIElement`), and a script that builds `Manox.app` from the release binary.
+- New: `.github/workflows/build.yml` (windows-latest plus macos-latest: `cargo test`, `clippy`, `cargo build --release`).
 - Verification needs a physical Mac. The Windows dev machine can only run CI.
 - Docs: ARCHITECTURE (macOS notes), LOG.

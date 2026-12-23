@@ -7,7 +7,7 @@ Ship Manox as normal installable packages for Windows and macOS that stay small,
 ## ADDED Requirements
 
 ### Requirement: Windows installer
-Manox SHALL ship as a per-user NSIS installer (`.exe`) for Windows 11 x64 that installs without admin rights. When WebView2 is missing, it SHALL get it through the bootstrapper.
+Manox SHALL ship as a per-user NSIS installer (`.exe`) for Windows 11 x64 that installs without admin rights. It SHALL NOT need or install a web runtime.
 
 #### Scenario: Install without admin
 - **WHEN** a standard user runs the installer

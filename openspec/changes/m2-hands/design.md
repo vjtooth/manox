@@ -18,7 +18,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 
 ## Decisions
 
-1. **Orchestrator as a single tokio task (actor)** that owns all job state. Commands (`Delegate`, `Cancel`, `Status`, `Quit`) arrive on an mpsc channel from the talker and from IPC. Worker events arrive on another channel. Because there are no shared locks, the one-job rule is just a field. It emits `job://update` events to the UI and milestone messages to the talker.
+1. **Orchestrator as a single tokio task (actor)** that owns all job state. Commands (`Delegate`, `Cancel`, `Status`, `Quit`) arrive on an mpsc channel from the talker and from the panel. Worker events arrive on another channel. Because there are no shared locks, the one-job rule is just a field. It reports job updates to the UI through a new `UiSink` method and sends milestone messages to the talker.
 2. **`trait Worker`** has `prepare()`, `start(task, events_tx)`, `cancel()` and `name()`. `prepare()` lets Claude pre-spawn. Codex and helium can make it a no-op in M3.
 3. **Warm Claude process.** The command is:
 
@@ -53,7 +53,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 ## Risks / Trade-offs
 
 - [The talker responds to injected `[WORKER]` turns with long speech] → The system instruction says to answer milestones in one sentence. Tune during the verification tasks.
-- [A pre-spawned Claude process costs RAM (node, around 150 MB) all the time] → This is accepted for the 4 s target, and it is outside the 120 MB idle budget, which covers core plus webview. Document it in LOG. A later setting can turn warm mode off.
+- [A pre-spawned Claude process costs RAM (node, around 150 MB) all the time] → This is accepted for the 4 s target, and it is outside the idle budget (PRD §6), which covers the Manox process only. Document it in LOG. A later setting can turn warm mode off.
 - [`dontAsk` or the allowed-tools syntax may differ between Claude Code versions] → Task 2.1 verifies the exact flags against the installed 2.1 CLI. If they differ, record the working form in ARCHITECTURE §5.
 - [DeskDive foreground lock #161] → Launch apps through `Start-Process` (the prompt rules), as the prototype did.
 
