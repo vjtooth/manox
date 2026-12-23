@@ -65,12 +65,9 @@ fn turns(p: &mut Panel) {
     // 2026-01-01 09:00 UTC; the clock shows it in the local time zone.
     let at = 1_767_258_000_000;
     for (who, text) in [
-        ("user", "Какая сегодня погода в Гамбурге?"),
-        (
-            "talker",
-            "Сейчас плюс четыре, облачно, к вечеру обещают небольшой дождь. Зонт лучше взять с собой.",
-        ),
-        ("user", "Открой почту."),
+        ("user", i18n::sample::QUESTION),
+        ("talker", i18n::sample::ANSWER),
+        ("user", i18n::sample::REQUEST),
     ] {
         p.add_turn(Turn {
             who,
@@ -87,7 +84,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         ticks: 3,
         ..Default::default()
     };
-    speaking.set_caption("Сейчас плюс четыре, облачно, к вечеру обещают небольшой дождь.");
+    speaking.set_caption(i18n::sample::ANSWER);
     vec![
         ("capsule-idle", capsule_scene(phase(Phase::Idle, None))),
         (
@@ -286,10 +283,10 @@ mod tests {
     #[test]
     fn ui_capsule_names() {
         let expected = [
-            ("capsule-idle", "Manox: ожидание"),
-            ("capsule-listening", "Manox: слушаю"),
-            ("capsule-speaking", "Manox: говорю"),
-            ("capsule-no-network", "Нет связи"),
+            ("capsule-idle", i18n::CAPSULE_IDLE),
+            ("capsule-listening", i18n::CAPSULE_LISTENING),
+            ("capsule-speaking", i18n::CAPSULE_SPEAKING),
+            ("capsule-no-network", i18n::reason_text(Some("no_network"))),
         ];
         for (name, scene) in scenes() {
             let Some((_, label)) = expected.iter().find(|(n, _)| *n == name) else {
@@ -328,7 +325,7 @@ mod tests {
         fn long(_: &(), _: &mut Cx<()>) -> El {
             row()
                 .w_full()
-                .child(text("слишком длинная строка ".repeat(5)).key("line"))
+                .child(text("a line that is too long ".repeat(5)).key("line"))
         }
         let size = (200.0, 60.0);
         let run = |view| {

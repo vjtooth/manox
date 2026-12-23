@@ -167,11 +167,11 @@ mod tests {
     #[test]
     fn capsule_caption_keeps_the_end() {
         let mut c = Capsule::default();
-        c.set_caption("Коротко");
-        assert_eq!(c.caption, "Коротко");
-        c.set_caption(&format!("{}конец", "я".repeat(CAPTION_MAX)));
+        c.set_caption("short");
+        assert_eq!(c.caption, "short");
+        c.set_caption(&format!("{}end", "é".repeat(CAPTION_MAX)));
         assert_eq!(c.caption.chars().count(), CAPTION_MAX);
-        assert!(c.caption.starts_with("…я") && c.caption.ends_with("конец"));
+        assert!(c.caption.starts_with("…é") && c.caption.ends_with("end"));
     }
 
     #[test]

@@ -333,7 +333,7 @@ mod tests {
                 .eq_ignore_ascii_case(&dir.join("fakedd.cmd").to_string_lossy())
         );
         assert_eq!(search_path("nothere", dir.as_os_str(), ".EXE;.CMD"), None);
-        // Tests run in src-tauri/, which holds Cargo.toml: a relative "." entry must not find it.
+        // Tests run in the repository root, which holds Cargo.toml: a relative "." entry must not find it.
         assert_eq!(
             search_path("Cargo", std::ffi::OsStr::new("."), ".TOML"),
             None

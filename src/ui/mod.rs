@@ -24,7 +24,7 @@ use panel::{Core, Panel};
 const APP_ID: &str = "com.manox.app";
 const PANEL_SIZE: (f32, f32) = (420.0, 640.0);
 
-/// Runs the app until "Выход". A second launch opens the panel of the first one and returns.
+/// Runs the app until the tray item for quitting. A second launch opens the panel of the first one and returns.
 pub fn run() {
     if !rune::single_instance(APP_ID) {
         return;

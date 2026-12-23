@@ -13,38 +13,27 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
-      - name: Typecheck and build UI
-        run: npm run build
-      - name: No Cyrillic literals outside src/i18n.ts
+      - name: No Cyrillic literals in the UI code
         shell: bash
         run: |
-          if grep -rnP '[\x{0400}-\x{04FF}]' src --exclude=i18n.ts; then exit 1; fi
+          if grep -rnP '[\x{0400}-\x{04FF}]' src/ui src/main.rs; then exit 1; fi
       - name: rustfmt
-        working-directory: src-tauri
         run: cargo fmt --check
+      # The macOS job builds without `ui-check`, as a release does.
       - name: clippy
-        working-directory: src-tauri
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --features ui-check -- -D warnings
       - name: tests
-        working-directory: src-tauri
-        run: cargo test
+        run: cargo test --features ui-check
+      - name: build
+        run: cargo build --features ui-check
       - name: diagnose prints JSON and exits 1
-        working-directory: src-tauri
         shell: pwsh
         # The runner has no mic, keys or DeskDive: exit code 1 and ok=false are expected.
         run: |
-          cargo build --bin manox-cli
           $out = ./target/debug/manox-cli.exe --diagnose --json
           $code = $LASTEXITCODE
           $r = $out | ConvertFrom-Json
@@ -53,7 +42,6 @@ jobs:
           "exit=$code ids=$ids"
           exit 0
       - name: selftest voice prints JSON and exits 1 without a key
-        working-directory: src-tauri
         shell: pwsh
         # No Gemini key on the runner: the self-test must fail cleanly, before any connection.
         run: |
@@ -63,27 +51,26 @@ jobs:
           if ($code -ne 1 -or $r.ok -or -not $r.error) { $out; "exit=$code"; exit 1 }
           "exit=$code error=$($r.error)"
           exit 0
+      - name: render every UI scene
+        shell: bash
+        run: bash scripts/render-scenes.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-scenes
+          path: ui-scenes/
+          if-no-files-found: error
 
   macos-compile:
     # macOS is run and verified in M4; until then it must at least compile and pass tests.
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-      - run: npm ci
-      - run: npm run build
       - name: clippy
-        working-directory: src-tauri
         run: cargo clippy --all-targets -- -D warnings
       - name: tests
-        working-directory: src-tauri
         run: cargo test

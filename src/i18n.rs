@@ -99,3 +99,12 @@ pub fn error_text(code: &str) -> &'static str {
         _ => "Не удалось выполнить действие.",
     }
 }
+
+/// Sample texts of the headless UI scenes, never shown to a user.
+#[cfg(any(test, feature = "ui-check"))]
+pub mod sample {
+    pub const QUESTION: &str = "Какая сегодня погода в Гамбурге?";
+    pub const ANSWER: &str =
+        "Сейчас плюс четыре, облачно, к вечеру обещают небольшой дождь. Зонт лучше взять с собой.";
+    pub const REQUEST: &str = "Открой почту.";
+}
