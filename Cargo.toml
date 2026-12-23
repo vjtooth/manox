@@ -26,9 +26,10 @@ tokio = { version = "1", features = ["rt-multi-thread", "process", "time", "io-u
 base64 = "0.23.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
-# Pinned to one commit; an update is its own pull request. Fallback fork: github.com/vjtooth/rune.
-rune = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "partial-damage", "retained-paint", "text-edit", "desktop-shell", "png", "json"] }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false }
+# Our fork of github.com/anomalyco/rune, pinned to one upstream commit; an update is its own pull
+# request. `png` decodes the tray icon and `cpu-boot` draws the capsule without the GPU.
+rune = { git = "https://github.com/vjtooth/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "partial-damage", "retained-paint", "text-edit", "desktop-shell", "png"] }
+rune-kit = { git = "https://github.com/vjtooth/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false }
 # Exactly one rustls crypto provider (ring), or wss connects panic at runtime.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 

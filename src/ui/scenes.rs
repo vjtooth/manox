@@ -262,7 +262,7 @@ mod tests {
     fn check<S>((app, size): (App<S>, (f32, f32)), dark: bool) -> (Vec<String>, String) {
         let mut rt = app.headless_runtime(size, Env::new(dark, 1.0));
         let found = problems(&mut rt, size);
-        (found, rt.accessibility_json().to_string())
+        (found, format!("{:?}", rt.accessibility_tree()))
     }
 
     #[test]
@@ -307,8 +307,11 @@ mod tests {
             ..Default::default()
         };
         p.keys[0].input.replace_str("dummy-secret");
+        p.model.replace_text("plain-text");
         let (_, tree) = check(panel_app(p), true);
-        assert!(tree.contains(i18n::GEMINI_KEY) && !tree.contains("dummy-secret"));
+        // A plain field does show its text, so the tree would show a leak.
+        assert!(tree.contains(i18n::GEMINI_KEY) && tree.contains("plain-text"));
+        assert!(!tree.contains("dummy-secret"));
     }
 
     /// The check itself must notice a missing name and text that does not fit.
