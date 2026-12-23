@@ -21,13 +21,13 @@ The talker tool plumbing (M2), the settings (M1) and the per-OS launch helpers (
 1. **App index.** It is built lazily on the first `open_app` and cached in memory, and rebuilt when a lookup misses (an app was installed since). On Windows, scan `.lnk` files under `%ProgramData%\Microsoft\Windows\Start Menu\Programs` and `%AppData%\Microsoft\Windows\Start Menu\Programs` (display name = file stem). Store apps are reached by falling back to `shell:AppsFolder` through `Get-StartApps` only when the `.lnk` index misses. On macOS, list the `.app` bundles in the three directories. There is no background scan, which keeps idle CPU low.
 2. **Matching:** normalise (lowercase, trim, drop ".exe"/".app"), then use exact, then prefix, then substring. Ties go to the shortest name. The model is told to pass the app's real (usually English) name. Russian names ("Блокнот") resolve because Windows Start menu entries are localised on a Russian OS. Otherwise the model translates. There is no alias table.
 3. **Launch** through `platform`: on Windows `ShellExecuteW` on the `.lnk` (or `explorer shell:AppsFolder\<AUMID>`); on macOS `open -a <path>`. Shell launch works around the foreground lock (#161). The tool answers `{status:"opened", app}` or `{status:"not_found"}`.
-4. **Themes** are CSS custom properties on `:root[data-theme]`. "System" follows `prefers-color-scheme`. The core pushes the setting through an event, and both windows apply it.
-5. **Capsule position** recomputes from the monitor work area, reusing the M0 placement function with a top or bottom anchor.
+4. **Themes.** The panel already builds its `rune-kit` palette from `cx.system_dark()`; the setting replaces that value. "System" keeps it. The capsule gets a light and a dark set of its few colours. The setting reaches both through `AppHandle::update` and `OverlayHandle::update`.
+5. **Capsule position** recomputes from the monitor work area, which Rune does for `ScreenEdge::Bottom` and `ScreenEdge::Top`.
 6. **Bundles.**
-   - Tauri `bundle.targets: ["nsis","dmg"]`, NSIS `installMode: "currentUser"`, WebView2 `downloadBootstrapper`, and a macOS `universal-apple-darwin` build.
-   - Size levers if the budget is exceeded: `opt-level="s"`, `lto=true`, `codegen-units=1`, `strip=true`, `panic="abort"` in the release profile.
+   - An NSIS script (`RequestExecutionLevel user`, LZMA) for Windows, and for macOS the `Manox.app` of M4, joined from both architectures with `lipo` and packed with `hdiutil`. No web runtime is needed.
+   - Size levers if the budget is exceeded: `lto=true`, `codegen-units=1` and fewer Rune features. The profile already uses `opt-level="s"`, thin LTO and `strip`. Keep `panic="unwind"`: a UI panic must not end voice.
    - Measure first.
-7. **Version.** A single source: `Cargo.toml` version feeds `tauri.conf.json` (`version` from `../src-tauri/Cargo.toml`). `--version` is handled in `main()` like `--diagnose`. v1 is `1.0.0`.
+7. **Version.** A single source: `Cargo.toml`. `build.rs` passes it to `manox.rc`, and the installer script gets it as a define. `--version` is handled in `main()` like `--diagnose`. v1 is `1.0.0`.
 
 ## Risks / Trade-offs
 

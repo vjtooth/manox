@@ -19,7 +19,7 @@ Requires `m1-voice` to be archived. Build and verify on Windows. Use `agent-desk
 ## 3. Orchestrator
 
 - [ ] 3.1 Implement the orchestrator actor: the `Worker` trait, states, step log, results, one-job rule (cancel before start), 600 s timeout, crash means failed, cancel on quit. Unit test it with a fake worker: replace, cancel, timeout (short timeout in test), crash, then the next job runs. Verify that `cargo test orchestrator` passes.
-- [ ] 3.2 Add the `job://update` events and the IPC commands `job_cancel` and `job_list`. Add the worker consent flag and its dialog. Verify with `agent-desktop`: the first delegation shows the consent, and the job does not start before "Согласен".
+- [ ] 3.2 Add the `UiSink` method for job updates, and `cancel` and `list` on the orchestrator handle for the panel. Add a scene for every new job state. Add the worker consent flag and its dialog. Verify with `agent-desktop`: the first delegation shows the consent, and the job does not start before "Согласен".
 - [ ] 3.3 Add `manox --selftest worker [--json]`. Verify on this machine:
   - Notepad shows "hello";
   - the result is `ok`;

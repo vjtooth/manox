@@ -8,16 +8,6 @@ pub fn attach_parent_console() {
     }
 }
 
-/// Let any process (here: the running instance) take the foreground from us. A second launch
-/// started from Explorer holds the foreground right; this hands it on so the panel gets focus.
-pub fn allow_foreground_handoff() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
-    // SAFETY: plain Win32 call without pointers; failure only means focus stays where it is.
-    unsafe {
-        AllowSetForegroundWindow(ASFW_ANY);
-    }
-}
-
 /// Kills `pid` and every process it started (`taskkill /T /F`).
 pub fn kill_process_tree(pid: u32) {
     use std::process::{Command, Stdio};

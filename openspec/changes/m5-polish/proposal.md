@@ -28,6 +28,6 @@ This change closes v1 and re-measures every PRD §6 metric. This is change 6 of 
 
 ## Impact
 
-- Code: `fast_path.rs` (app index plus launch through `platform/`), the talker tool declaration, the CSS themes, and the capsule placement.
-- Build: `tauri.conf.json` bundle config (NSIS, dmg, universal), and the version from `Cargo.toml`.
+- Code: `fast_path.rs` (app index plus launch through `platform/`), the talker tool declaration, the themes, and the capsule placement.
+- Build: installer scripts (NSIS, universal dmg), and the version from `Cargo.toml`.
 - Docs: README (install), ROADMAP (v1 done, open questions resolved), PRD §6 measured values, LOG.

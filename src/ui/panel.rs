@@ -1,0 +1,749 @@
+//! The panel: listening button, consent, conversation and settings. It shows what the core reports
+//! and sends the user's intents. Core calls run on the tokio runtime; results come back through
+//! `AppHandle::update`, so the UI thread never waits.
+
+use std::collections::VecDeque;
+use std::future::Future;
+
+use rune::{
+    AppHandle, Cx, El, LocalTime, ScrollSpec, SecretInput, SecretString, TextEdit, Tx, col, row,
+    text,
+};
+use rune_kit::{
+    Button, ButtonVariant, Checkbox, Field, Kit, SegmentedControl, Select, SelectAppearance,
+    SelectOption, SelectState, TextInput,
+};
+
+use crate::i18n;
+use crate::secrets::{SecretStatus, Secrets};
+use crate::settings::{ListenMode, Settings};
+use crate::voice::{Phase, PhaseInfo, Prompt, SettingsView, Turn, Voice};
+
+const TURNS_MAX: usize = 500;
+const MODE_PTT: &str = "push_to_talk";
+const MODE_ALWAYS: &str = "always";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Tab {
+    Conversation,
+    Settings,
+}
+
+/// What the panel needs to reach the core.
+#[derive(Clone)]
+pub struct Core {
+    pub voice: Voice,
+    pub rt: tokio::runtime::Handle,
+    pub app: AppHandle<Panel>,
+}
+
+pub struct KeyField {
+    /// Name in `secrets.rs`.
+    pub name: &'static str,
+    pub label: &'static str,
+    pub input: SecretInput,
+    pub saved: bool,
+}
+
+impl KeyField {
+    fn new(name: &'static str, label: &'static str) -> Self {
+        Self {
+            name,
+            label,
+            input: SecretInput::empty().single_line(),
+            saved: false,
+        }
+    }
+}
+
+pub struct Panel {
+    /// `None` in scenes: handlers then do nothing.
+    pub core: Option<Core>,
+    pub tab: Tab,
+    pub listening: bool,
+    pub phase: Option<PhaseInfo>,
+    pub latency: Option<u64>,
+    pub consent: bool,
+    pub error: Option<&'static str>,
+    pub turns: VecDeque<Turn>,
+    pub keys: [KeyField; 2],
+    /// The settings as last sent to the core or reported by it. The next change builds on them.
+    pub saved: Settings,
+    /// Changes the core has not answered yet.
+    pub pending: usize,
+    pub warning: Option<&'static str>,
+    pub settings_error: Option<&'static str>,
+    pub model: TextEdit,
+    pub voice: TextEdit,
+    pub hotkey: TextEdit,
+    pub mode_open: SelectState,
+}
+
+impl Default for Panel {
+    fn default() -> Self {
+        let mut panel = Self {
+            core: None,
+            tab: Tab::Conversation,
+            listening: false,
+            phase: None,
+            latency: None,
+            consent: false,
+            error: None,
+            turns: VecDeque::new(),
+            keys: [
+                KeyField::new("gemini", i18n::GEMINI_KEY),
+                KeyField::new("openrouter", i18n::OPENROUTER_KEY),
+            ],
+            saved: Settings::default(),
+            pending: 0,
+            warning: None,
+            settings_error: None,
+            model: TextEdit::new(""),
+            voice: TextEdit::new(""),
+            hotkey: TextEdit::new(""),
+            mode_open: SelectState::default(),
+        };
+        panel.fill(Settings::default());
+        panel
+    }
+}
+
+impl Panel {
+    /// Runs `work` on the runtime and hands its result to `done` on the UI thread.
+    fn spawn<T: Send + 'static, F: Future<Output = T> + Send + 'static>(
+        &self,
+        work: impl FnOnce(Voice) -> F,
+        done: impl FnOnce(&mut Panel, T, &mut Tx) + Send + 'static,
+    ) {
+        let Some(core) = &self.core else { return };
+        let work = work(core.voice.clone());
+        let app = core.app.clone();
+        core.rt.spawn(async move {
+            let result = work.await;
+            app.update(move |s, tx| done(s, result, tx));
+        });
+    }
+
+    /// Connects the core and loads its settings, so no change can be based on the defaults.
+    pub fn connect(&mut self, core: Core) {
+        self.core = Some(core);
+        self.reload_settings(None);
+    }
+
+    /// The panel was opened or asked for again.
+    pub fn shown(&mut self, settings: bool, tx: &mut Tx) {
+        self.error = None;
+        if settings {
+            self.tab = Tab::Settings;
+            tx.focus_when_shown("tab-settings", true);
+        }
+        self.key_action(|_| Ok(()), |_| {});
+        self.reload_settings(None);
+    }
+
+    pub fn prompt(&mut self, prompt: Prompt, tx: &mut Tx) {
+        match prompt {
+            Prompt::Consent => {
+                self.consent = true;
+                tx.focus_when_shown("consent-accept", true);
+            }
+            Prompt::NoKey => {
+                self.tab = Tab::Settings;
+                self.error = Some(i18n::error_text("no_key"));
+                tx.focus_when_shown("gemini", true);
+            }
+        }
+    }
+
+    pub fn add_turn(&mut self, turn: Turn) {
+        if self.turns.len() == TURNS_MAX {
+            self.turns.pop_front();
+        }
+        self.turns.push_back(turn);
+    }
+
+    fn toggle_listening(&mut self) {
+        let on = !self.listening;
+        self.spawn(
+            move |voice| async move { voice.listen(on).await },
+            |s, result, _| s.start_result(result),
+        );
+    }
+
+    /// `consent` and `no_key` arrive as a prompt from the core.
+    fn start_result(&mut self, result: Result<(), &'static str>) {
+        self.error = match result {
+            Err("consent") => None,
+            Err(code) => Some(i18n::error_text(code)),
+            Ok(()) => None,
+        };
+    }
+
+    fn accept_consent(&mut self) {
+        self.consent = false;
+        self.spawn(
+            |voice| async move { voice.consent_accept().await },
+            |s, result, _| {
+                s.start_result(result);
+                s.reload_settings(None);
+            },
+        );
+    }
+
+    /// Runs one keychain call off the UI thread, then shows its result and the stored state.
+    fn key_action(
+        &self,
+        action: impl FnOnce(&Secrets) -> Result<(), crate::secrets::SecretError> + Send + 'static,
+        ok: impl FnOnce(&mut Panel) + Send + 'static,
+    ) {
+        let call = move || {
+            let secrets = Secrets::os();
+            let result = secrets
+                .as_ref()
+                .map_err(|e| e.code())
+                .and_then(|s| action(s).map_err(|e| e.code()));
+            let status = secrets.and_then(|s| s.status()).map_err(|e| e.code());
+            (result, status)
+        };
+        self.spawn(
+            |_| async move { tokio::task::spawn_blocking(call).await },
+            |s, joined, _| {
+                let Ok((result, status)) = joined else {
+                    s.error = Some(i18n::error_text(""));
+                    return;
+                };
+                let failed = result.err().or(status.as_ref().err().copied());
+                if let Some(code) = failed {
+                    s.error = Some(i18n::error_text(code));
+                }
+                if result.is_ok() {
+                    ok(s);
+                }
+                let status = status.unwrap_or(SecretStatus {
+                    gemini: false,
+                    openrouter: false,
+                });
+                s.keys[0].saved = status.gemini;
+                s.keys[1].saved = status.openrouter;
+            },
+        );
+    }
+
+    fn save_key(&mut self, i: usize) {
+        let name = self.keys[i].name;
+        let value = self.keys[i].input.expose_secret(|v| SecretString::new(v)); // wiped on drop
+        self.key_action(
+            move |s| value.expose_secret(|v| s.set(name, v)),
+            move |s| {
+                s.error = None;
+                s.keys[i].input.clear();
+                if let (0, Some(core)) = (i, &s.core) {
+                    core.voice.key_saved();
+                }
+            },
+        );
+    }
+
+    fn delete_key(&mut self, i: usize) {
+        let name = self.keys[i].name;
+        self.key_action(move |s| s.delete(name), |s| s.error = None);
+    }
+
+    /// Shows the settings of the core; `failed` is the error of the change before it.
+    fn reload_settings(&self, failed: Option<&'static str>) {
+        self.spawn(
+            |voice| async move { voice.settings_view().await },
+            move |s, view, _| {
+                if let Some(view) = view {
+                    s.show_settings(view);
+                }
+                if failed.is_some() {
+                    s.settings_error = failed;
+                }
+            },
+        );
+    }
+
+    pub fn show_settings(&mut self, view: SettingsView) {
+        self.warning = if view.unreadable {
+            Some(i18n::SETTINGS_UNREADABLE)
+        } else if view.damaged {
+            Some(i18n::SETTINGS_DAMAGED)
+        } else {
+            None
+        };
+        self.settings_error = view.hotkey_taken.then(|| i18n::error_text("hotkey_taken"));
+        // With a change under way this state is already out of date; its own reload follows.
+        if self.pending == 0 {
+            self.fill(view.settings);
+        }
+    }
+
+    fn fill(&mut self, s: Settings) {
+        // The field in use keeps its text: the user may already be typing the next change.
+        for (edit, value) in [
+            (&mut self.model, &s.model),
+            (&mut self.voice, &s.voice),
+            (&mut self.hotkey, &s.hotkey),
+        ] {
+            if !edit.focused && edit.text != *value {
+                edit.replace_text(value.as_str());
+            }
+        }
+        self.saved = s;
+    }
+
+    /// Applies the text fields when one of them changed.
+    fn commit_fields(&mut self) {
+        self.apply(|_| {}, false);
+    }
+
+    /// Sends the edited settings to the core. It ignores `voice_consent`: consent is only
+    /// withdrawn by the explicit flag.
+    fn apply(&mut self, change: impl FnOnce(&mut Settings), withdraw_consent: bool) {
+        let mut next = self.saved.clone();
+        let model = self.model.text.trim();
+        if !model.is_empty() {
+            next.model = model.into();
+        }
+        next.voice = self.voice.text.trim().into();
+        next.hotkey = self.hotkey.text.trim().into();
+        change(&mut next);
+        if next == self.saved && !withdraw_consent {
+            // Nothing to save, but an emptied model or added spaces go back to the saved text.
+            self.fill(next);
+            return;
+        }
+        self.saved = next.clone();
+        self.pending += 1;
+        self.spawn(
+            // Sent here, not inside the task, so quick changes reach the core in order.
+            move |voice| voice.set_settings(next, withdraw_consent),
+            // Reload either way: a refused change puts the saved values back in the fields.
+            |s, result, _| {
+                s.pending -= 1;
+                s.reload_settings(result.err().map(i18n::error_text));
+            },
+        );
+    }
+
+    fn status(&self) -> String {
+        let phase = self.phase.as_ref();
+        match phase.map(|p| p.phase) {
+            Some(Phase::Error) => {
+                let p = phase.expect("error phase");
+                let reason = i18n::reason_text(p.reason);
+                if p.detail.is_empty() {
+                    reason.into()
+                } else {
+                    format!("{reason}: {}", p.detail)
+                }
+            }
+            _ if !self.listening => i18n::STATUS_OFF.into(),
+            Some(Phase::Listening) => i18n::LISTENING.into(),
+            Some(Phase::Speaking) => i18n::STATUS_SPEAKING.into(),
+            _ => i18n::STATUS_IDLE.into(),
+        }
+    }
+}
+
+pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
+    let k = Kit::neutral(cx.system_dark());
+    let mut layer = Vec::new();
+    let listen = if s.listening {
+        i18n::TRAY_LISTEN_STOP
+    } else {
+        i18n::TRAY_LISTEN_START
+    };
+    let mut root = col()
+        .key("panel")
+        .w_full()
+        .h_full()
+        .padding(20.0)
+        .gap(14.0)
+        .fill(k.c.bg_deep)
+        .on_escape(|_: &mut Panel, tx| tx.close_window())
+        .child(
+            row()
+                .key("top")
+                .gap(10.0)
+                .center_y()
+                .child(
+                    Button::new(listen)
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(|s: &mut Panel| s.toggle_listening())
+                        .build(&k)
+                        .key("listen"),
+                )
+                .child(note(&k, s.status()).key("status").role("status").grow(1.0)),
+        );
+    if let Some(ms) = s.latency {
+        root = root.child(note(&k, i18n::first_audio(ms)).key("latency"));
+    }
+    if s.consent {
+        root = root.child(consent(&k));
+    }
+    if let Some(error) = s.error {
+        root = root.child(alert(&k, error).key("error"));
+    }
+    let tabs = [i18n::TAB_CONVERSATION, i18n::TAB_SETTINGS];
+    root = root.child(
+        SegmentedControl::new(&tabs, Some(s.tab as usize))
+            .label(i18n::TABS)
+            .as_tabs()
+            .segment_key(0, "tab-conversation")
+            .segment_key(1, "tab-settings")
+            .controls(0, "view")
+            .controls(1, "view")
+            .on_pick(|s: &mut Panel, i, _| {
+                s.tab = if i == 0 {
+                    Tab::Conversation
+                } else {
+                    Tab::Settings
+                }
+            })
+            .build(&k)
+            .key("tabs"),
+    );
+    let page = match s.tab {
+        Tab::Conversation => conversation(s, &k)
+            .label(i18n::TAB_CONVERSATION)
+            .scroll(ScrollSpec::stick_bottom()),
+        Tab::Settings => settings(s, &k, &mut layer)
+            .label(i18n::TAB_SETTINGS)
+            .scroll(ScrollSpec::default()),
+    };
+    // The view key changes with the tab, so each tab keeps its own scroll position.
+    root.child(
+        col()
+            .key("view")
+            .role("tabpanel")
+            .label(tabs[s.tab as usize])
+            .grow(1.0)
+            .min_h(0.0)
+            .w_full()
+            .child(page.key(tabs[s.tab as usize]).grow(1.0).min_h(0.0).w_full()),
+    )
+    .children(layer)
+}
+
+/// Shown instead of the panel after a panic in its code.
+pub fn failed(cx: &mut Cx<Panel>) -> El {
+    let k = Kit::neutral(cx.system_dark());
+    col()
+        .w_full()
+        .h_full()
+        .padding(20.0)
+        .gap(14.0)
+        .fill(k.c.bg_deep)
+        .child(alert(&k, i18n::UI_FAILED))
+        .child(
+            Button::new(i18n::UI_RETRY)
+                .on_press(|_: &mut Panel, tx: &mut Tx| tx.recover_panic())
+                .build(&k)
+                .key("retry"),
+        )
+}
+
+fn note(k: &Kit, line: impl Into<String>) -> El {
+    text(line.into()).font(k.ty.ui).color(k.c.text_muted).wrap()
+}
+
+fn alert(k: &Kit, line: &str) -> El {
+    text(line.to_owned())
+        .role("alert")
+        .font(k.ty.ui)
+        .color(k.c.danger.fg)
+        .wrap()
+}
+
+fn heading(k: &Kit, line: &str) -> El {
+    text(line.to_owned())
+        .role("heading")
+        .level(2)
+        .font(k.ty.body_medium)
+        .color(k.c.text_base)
+}
+
+fn consent(k: &Kit) -> El {
+    col()
+        .key("consent")
+        .role("dialog")
+        .label(i18n::CONSENT_TITLE)
+        .w_full()
+        .padding(14.0)
+        .gap(10.0)
+        .radius(8.0)
+        .border(1.0, k.c.border_base)
+        .child(heading(k, i18n::CONSENT_TITLE))
+        .child(note(k, i18n::CONSENT_TEXT).color(k.c.text_base))
+        .child(
+            row()
+                .gap(8.0)
+                .child(
+                    Button::new(i18n::CONSENT_ACCEPT)
+                        .variant(ButtonVariant::Contrast)
+                        .on_press(|s: &mut Panel| s.accept_consent())
+                        .build(k)
+                        .key("consent-accept"),
+                )
+                .child(
+                    Button::new(i18n::CONSENT_CANCEL)
+                        .on_press(|s: &mut Panel| s.consent = false)
+                        .build(k)
+                        .key("consent-cancel"),
+                ),
+        )
+}
+
+fn conversation(s: &Panel, k: &Kit) -> El {
+    if s.turns.is_empty() {
+        return col().child(note(k, i18n::TURNS_EMPTY));
+    }
+    col().gap(12.0).children(s.turns.iter().map(|turn| {
+        let (who, color) = if turn.who == "user" {
+            (i18n::WHO_USER, k.c.text_base)
+        } else {
+            (i18n::WHO_TALKER, k.c.text_accent)
+        };
+        let at = LocalTime::at(turn.at as i64);
+        col()
+            .gap(2.0)
+            .w_full()
+            .child(
+                row()
+                    .gap(6.0)
+                    .center_y()
+                    .child(text(who).font(k.ty.ui_medium).color(color))
+                    .child(
+                        text(format!("{:02}:{:02}", at.hour, at.minute))
+                            .font(k.ty.small)
+                            .color(k.c.text_muted),
+                    ),
+            )
+            .child(
+                text(turn.text.clone())
+                    .font(k.ty.ui)
+                    .color(k.c.text_base)
+                    .wrap_anywhere()
+                    .w_full(),
+            )
+    }))
+}
+
+fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {
+    let mut page = col().gap(16.0);
+    if let Some(warning) = s.warning {
+        page = page.child(
+            note(k, warning)
+                .key("warning")
+                .role("status")
+                .color(k.c.warning.fg),
+        );
+    }
+    page = page
+        .child(key_field(&s.keys[0], 0, k))
+        .child(key_field(&s.keys[1], 1, k))
+        .child(heading(k, i18n::TALKER_TITLE))
+        .child(field("model", i18n::MODEL, &s.model, |s| &mut s.model, k))
+        .child(field("voice", i18n::VOICE, &s.voice, |s| &mut s.voice, k))
+        .child(field(
+            "hotkey",
+            i18n::HOTKEY,
+            &s.hotkey,
+            |s| &mut s.hotkey,
+            k,
+        ));
+    if let Some(error) = s.settings_error {
+        page = page.child(alert(k, error).key("settings-error"));
+    }
+    let mode = match s.saved.listen_mode {
+        ListenMode::PushToTalk => MODE_PTT,
+        ListenMode::Always => MODE_ALWAYS,
+    };
+    let modes = [
+        SelectOption::new(MODE_PTT, i18n::MODE_PTT),
+        SelectOption::new(MODE_ALWAYS, i18n::MODE_ALWAYS),
+    ];
+    let mode = Select::options("mode", modes)
+        .label(i18n::MODE)
+        .appearance(SelectAppearance::Field)
+        .current(Some(mode))
+        .open_state(&s.mode_open, |s: &mut Panel| &mut s.mode_open)
+        .on_choose(|s: &mut Panel, id, _| {
+            let mode = if id == MODE_ALWAYS {
+                ListenMode::Always
+            } else {
+                ListenMode::PushToTalk
+            };
+            s.apply(move |n| n.listen_mode = mode, false);
+        })
+        .build(k, layer);
+    let (consent, given) = if s.saved.voice_consent {
+        (i18n::CONSENT_GIVEN, true)
+    } else {
+        (i18n::CONSENT_NONE, false)
+    };
+    page = page
+        .child(Field::new().label(i18n::MODE).control(mode).build(k))
+        .child(
+            Checkbox::new(s.saved.headphones)
+                .label(i18n::HEADPHONES)
+                .on_toggle(|s: &mut Panel| {
+                    let on = !s.saved.headphones;
+                    s.apply(move |n| n.headphones = on, false);
+                })
+                .build(k)
+                .key("headphones"),
+        )
+        .child(note(k, consent).key("consent-state"));
+    if given {
+        page = page.child(
+            row().child(
+                Button::new(i18n::CONSENT_REVOKE)
+                    .on_press(|s: &mut Panel| s.apply(|_| {}, true))
+                    .build(k)
+                    .key("consent-revoke"),
+            ),
+        );
+    }
+    page
+}
+
+/// A text setting: applied on Enter and when the field loses focus.
+fn field(
+    key: &'static str,
+    label: &'static str,
+    edit: &TextEdit,
+    lens: fn(&mut Panel) -> &mut TextEdit,
+    k: &Kit,
+) -> El {
+    Field::new()
+        .label(label)
+        .control(
+            TextInput::new(edit)
+                .label(label)
+                .width(None)
+                .on_edit(lens)
+                .on_submit(|s: &mut Panel, _| s.commit_fields())
+                .build(k)
+                .key(key),
+        )
+        .build(k)
+        .on_focus_within_change(|s: &mut Panel, focused, _| {
+            if !focused {
+                s.commit_fields();
+            }
+        })
+}
+
+fn key_field(f: &KeyField, i: usize, k: &Kit) -> El {
+    let state = if f.saved {
+        i18n::KEY_SAVED
+    } else {
+        i18n::KEY_MISSING
+    };
+    let button = |label: &str, press: fn(&mut Panel, usize)| {
+        Button::new(label)
+            .on_press(move |s: &mut Panel| press(s, i))
+            .build(k)
+            .label(format!("{label}: {}", f.label))
+    };
+    col()
+        .key(format!("key-{}", f.name))
+        .gap(8.0)
+        .w_full()
+        .child(
+            Field::new()
+                .label(f.label)
+                .control(
+                    TextInput::new(f.input.as_secure_edit())
+                        .label(f.label)
+                        .placeholder(i18n::KEY_PLACEHOLDER)
+                        .width(None)
+                        .on_edit(move |s: &mut Panel| s.keys[i].input.as_secure_edit_mut())
+                        .on_submit(move |s: &mut Panel, _| s.save_key(i))
+                        .build(k)
+                        .key(f.name),
+                )
+                .build(k),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .center_y()
+                .child(button(i18n::SAVE, Panel::save_key).key("save"))
+                .child(button(i18n::DELETE, Panel::delete_key).key("delete"))
+                .child(note(k, state).key("state").role("status")),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn panel_reload_keeps_the_field_in_use() {
+        let mut p = Panel::default();
+        p.hotkey.replace_text("Ctrl+Alt+");
+        p.hotkey.focused = true;
+        p.voice.replace_text("nobody");
+        p.show_settings(SettingsView {
+            settings: Settings {
+                model: "new-model".into(),
+                ..Default::default()
+            },
+            damaged: false,
+            unreadable: false,
+            hotkey_taken: true,
+        });
+        assert_eq!(p.hotkey.text, "Ctrl+Alt+", "the user is still typing");
+        assert_eq!(
+            (p.model.text.as_str(), p.voice.text.as_str()),
+            ("new-model", "")
+        );
+        assert_eq!(p.settings_error, Some(i18n::error_text("hotkey_taken")));
+    }
+
+    #[test]
+    fn panel_quick_changes_build_on_each_other() {
+        let view = |settings| SettingsView {
+            settings,
+            damaged: false,
+            unreadable: false,
+            hotkey_taken: false,
+        };
+        let mut p = Panel::default();
+        p.apply(|n| n.headphones = true, false);
+        p.voice.replace_text("Puck");
+        p.commit_fields();
+        // The answer to an earlier change arrives while later ones are under way.
+        p.show_settings(view(Settings::default()));
+        p.apply(|n| n.listen_mode = ListenMode::Always, false);
+        let all = Settings {
+            headphones: true,
+            voice: "Puck".into(),
+            listen_mode: ListenMode::Always,
+            ..Default::default()
+        };
+        assert_eq!((&p.saved, p.pending), (&all, 3));
+        // Once nothing is under way, the core's settings win.
+        p.pending = 0;
+        p.show_settings(view(Settings::default()));
+        assert_eq!(p.saved, Settings::default());
+        assert_eq!(p.voice.text, "");
+    }
+
+    #[test]
+    fn panel_keeps_the_last_turns() {
+        let mut p = Panel::default();
+        for i in 0..=TURNS_MAX {
+            p.add_turn(Turn {
+                who: "user",
+                text: i.to_string(),
+                at: 0,
+            });
+        }
+        assert_eq!((p.turns.len(), p.turns[0].text.as_str()), (TURNS_MAX, "1"));
+    }
+}

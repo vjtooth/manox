@@ -13,13 +13,13 @@ Requires `m4-macos` to be archived. Implement and verify on Windows. Tasks marke
 
 ## 2. Appearance
 
-- [ ] 2.1 Add the CSS themes (system, light, dark) through `data-theme`, the settings field, and a live apply on both windows. Check the AA contrast of every text and accent pair (a small script or a manual contrast check; record the ratios). Verify with `agent-desktop`: switch the theme in Settings, and screenshot the capsule and the panel in each theme.
+- [ ] 2.1 Add the themes (system, light, dark), the settings field, and a live apply on the capsule and the panel. Render every scene in both themes. Check the AA contrast of every text and accent pair (a small script or a manual contrast check; record the ratios). Verify with `agent-desktop`: switch the theme in Settings, and screenshot the capsule and the panel in each theme.
 - [ ] 2.2 Add the capsule position setting (bottom centre or top centre) with a live move. Verify with `agent-desktop`: after switching, the capsule window bounds are at the top centre of the work area.
 
 ## 3. Distribution
 
-- [ ] 3.1 Configure the bundle (NSIS currentUser, WebView2 bootstrapper, dmg universal, size profile) and the single-source version 1.0.0. Add `manox --version` and the version line in Settings. Verify on Windows:
-  - `npm run tauri build` produces the NSIS `.exe` under 15 MB;
+- [ ] 3.1 Add the installer scripts (NSIS per user, universal dmg) and the single-source version 1.0.0. Add `manox --version` and the version line in Settings. Verify on Windows:
+  - the installer script produces the NSIS `.exe` under 15 MB;
   - `manox --version` prints `1.0.0`;
   - Settings shows it (`agent-desktop`).
 - [ ] 3.2 Add the DeskDive-missing notice with the install link in the panel. Verify by temporarily removing `deskdive` from PATH: the notice is visible through `agent-desktop`.

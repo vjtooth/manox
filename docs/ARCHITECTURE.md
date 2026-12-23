@@ -1,24 +1,25 @@
 # Manox — architecture
 
-> The Rust core does all the work: voice session, job orchestration and worker processes. The Tauri webview only displays state and sends user intents.
+> The Rust core does all the work: voice session, job orchestration and worker processes. The UI only displays state and sends user intents.
 
 Requirements: [PRD.md](PRD.md).
 
 ## 1. Stack
 
-**Tauri 2.** The Rust core and the UI (HTML/CSS/TS) run in the system webview: WebView2 on Windows, WKWebView on macOS. Tauri does not ship its own browser the way Electron does.
+**One Rust process.** The core and the UI are one binary. The UI is drawn by [Rune](https://github.com/anomalyco/rune), a native Rust UI library, so there is no webview, no browser process and no JavaScript.
 
 | Concern | Choice |
 |---|---|
 | Audio in/out | `cpal` (16 kHz mono PCM16 in, 24 kHz out) on the OS default devices; a small streaming linear resampler in `audio/` converts from and to the device rate (`rubato` 5 was dropped: it needs extra adapter crates, and speech into a 16 kHz model does not need a sinc filter) |
 | Gemini Live | `tokio-tungstenite` (rustls with the `ring` provider, OS root certificates) WebSocket to `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`, header `x-goog-api-key` |
-| Hotkey | `tauri-plugin-global-shortcut` |
+| Tray, hotkey, single instance | Rune (`Tray`, `register_hold_shortcut`, `single_instance`) |
 | Secrets | OS keychain via `keyring` (Windows Credential Manager / macOS Keychain); never in config files |
 | Workers | child processes via `tokio::process`, JSON lines over stdio |
 | MCP client (helium loop) | `rmcp` crate, stdio transport to `deskdive mcp` |
-| UI | Vanilla TS + CSS; no framework needed for a capsule and one panel |
+| UI | `rune` and `rune-kit`, pinned to one commit, with only the features Manox needs. The capsule uses the CPU renderer (about a third of the memory of the GPU one); the panel uses the GPU and releases it on close |
+| Exe icon and manifest | `manox.rc`, embedded by `build.rs` (`embed-resource`) |
 
-Because the UI is display only, a stalled webview does not stop a running task.
+Voice and workers run on their own threads, so a slow UI does not stop them. The release profile unwinds, and a panic in the panel code shows an error page with a retry button instead of ending the process.
 
 ## 2. Components
 
@@ -39,68 +40,59 @@ flowchart LR
 Source layout. Built in M0 and M1 (the other modules arrive with their milestones):
 
 ```
-src-tauri/src/
-  main.rs          entry: --diagnose / --selftest before Tauri, then app setup, tray, hotkey plugin, windows, IPC commands
+src/
+  main.rs          entry: --diagnose / --selftest before the UI, then `ui::run`
   secrets.rs       keyring wrapper (service `manox`), allowed key names, error codes; `get` for the core only
   settings.rs      settings.json (non-secret preferences): defaults, atomic write, `.bak` on a parse error
   diagnostics.rs   `manox --diagnose [--json]`: microphone, keys, DeskDive MCP probe
   audio/mod.rs     cpal capture (16 kHz PCM16, 40 ms chunks) and playback (queue, flush), resampler, echo gate, levels
-  talker/          Gemini Live client without Tauri types: protocol.rs (setup, messages, parser),
+  talker/          Gemini Live client: protocol.rs (setup, messages, parser),
                    session.rs (connect, pump, reconnect with resumption handle, backoff), selftest.rs
   voice.rs         controller on its own actor thread: listening on/off, push-to-talk, consent and key checks,
-                   phases, transcript, UI events. The main thread and IPC commands only send it messages
-  i18n.rs          Russian strings for the tray and CLI
-  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, foreground hand-off, process-tree kill
+                   phases. Defines `UiSink`, its only way to the UI, and `Voice`, the UI's only way to it
+  ui/mod.rs        app setup: single instance, tray, capsule overlay, hotkey; `Sink` implements `UiSink`
+  ui/capsule.rs    capsule state and view
+  ui/panel.rs      panel state, view and intents (Conversation, Settings, consent)
+  ui/scenes.rs     sample states for the headless check (feature `ui-check`)
+  i18n.rs          every Russian string: UI, tray, CLI
+  platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, process-tree kill
   bin/manox-cli.rs console-subsystem `manox-cli --diagnose|--selftest voice [--json]`: terminals wait for it and keep its exit code
-src-tauri/capabilities/ capsule.json (core:default + panel_show), panel.json (core:default + key, settings, voice, transcript commands)
-src-tauri/fixtures/ captured `deskdive mcp` output for parser tests
-src/               capsule + panel UI (main.ts, i18n.ts, styles.css), one page that renders by window label
+fixtures/          captured `deskdive mcp` output for parser tests
+scripts/           render-scenes.sh
 ```
 
 Planned for later milestones:
 
 ```
-src-tauri/src/
+src/
   orchestrator/    job state machine, cancel, progress events        (M2)
   workers/         claude.rs, codex.rs, helium.rs (trait Worker)     (M2–M3)
 ```
 
-Windows (as built in M0):
+Surfaces:
 
-| Label | Created | Behaviour |
+| Surface | Created | Behaviour |
 |---|---|---|
-| `capsule` | at start (`tauri.conf.json`) | Borderless, transparent, always on top, no taskbar entry, not focusable. 96×24 while idle, 320×44 in the listening, speaking and error phases; re-placed bottom centre of the primary work area on every phase change. Click-through (`set_ignore_cursor_events`) except in the error phase, where a click opens the panel |
-| `panel` | on open (tray, tray left click, second launch) | 420×640. Close or Esc destroys it, the process and capsule keep running. Created lazily because a hidden pre-created panel kept a second WebView2 renderer alive (design decision 7, numbers in LOG) |
+| Capsule | at start, as a Rune overlay | Borderless, transparent, always on top, no taskbar entry, never takes focus. 96×24 while idle, 320×44 in the listening, speaking and error phases, bottom centre of the primary work area. Click-through except in the error phase, where a click opens the panel. After a display or scaling change it is resized by 2 px and back, because Windows otherwise keeps the old DPI (anomalyco/rune#11882) |
+| Panel | on open (tray, tray left click, second launch, prompt) | 420×640. Close or Esc closes the window and frees its GPU memory; the process and capsule keep running. Its state stays in memory, so it is current when it opens again |
 
-IPC commands (UI → core). `build.rs` declares them in an app manifest, so a window may call only what its capability grants: the panel gets all but `panel_show`, the capsule only `panel_show`. All commands are `async`, so keychain and file calls stay off the main thread. Key values only travel UI → core:
+Core → UI: the methods of `UiSink`, called on the voice actor's thread.
 
-| Command | Returns |
+| Method | Meaning |
 |---|---|
-| `secret_status()` | `{gemini: bool, openrouter: bool}` |
-| `secret_set(name, value)` | `()`; `name` ∈ `gemini`, `openrouter`; error codes `unknown_name`, `empty_value`, `keychain` |
-| `secret_delete(name)` | `()` |
-| `panel_hide()` | `()`; destroys the panel |
-| `panel_show()` | `()`; capsule only, on a click in the error phase |
-| `settings_get()` | `{settings, damaged, unreadable, hotkey_taken}` |
-| `settings_set(settings, withdrawConsent)` | `()`; applied at once (hotkey re-registered, session restarted on a model, voice or mode change). `settings.voice_consent` is ignored; `withdrawConsent: true` withdraws consent and stops a running session. Settings are saved before the old hotkey is dropped, and a failed save keeps the old hotkey; error codes `hotkey_invalid`, `hotkey_taken`, `io` (also while `settings.json` is unreadable) |
-| `voice_state()` | `{listening, phase, reason, detail, hotkey, pending, first_audio_ms}`; `pending` ∈ `consent`, `no_key` |
-| `listen_set(on)` | `()`; error codes `consent` (panel shows the disclosure), `no_key` (panel opens on Settings) |
-| `consent_accept()` | `()`; stores `voice_consent` and starts listening |
-| `prompt_dismiss()` | `()`; "Отмена" on the disclosure |
-| `transcript_get()` | `[{who, text, at}]`, at most 500 turns, memory only |
+| `phase(info)` | idle, listening, speaking or error with reason, detail and hotkey; only on change |
+| `caption(text)` | the current answer's transcript so far, for the capsule |
+| `turn(turn)` | a finished turn; the panel keeps the last 500 in memory only |
+| `latency(ms)` | hotkey release to first talker audio |
+| `level(mic, out)` | RMS levels at 20 Hz, only in the listening and speaking phases |
+| `listening(on)` | switches the panel button and the tray item |
+| `prompt(what)` | opens the panel with the consent disclosure, or on Settings for a missing key |
+| `register_hotkey`, `unregister_hotkey` | the push-to-talk combination; errors `hotkey_invalid`, `hotkey_taken` |
 
-Core → UI events:
+UI → core: the methods of `Voice`. None of them blocks. `toggle`, `ptt` and `key_saved` only send a message. `listen`, `consent_accept`, `set_settings` and `settings_view` are async and run on the tokio runtime.
 
-| Event | Payload |
-|---|---|
-| `panel-shown` | `true` when opened as Settings |
-| `talker://phase` | `{phase: idle\|listening\|speaking\|error, reason, detail, hotkey}`, only on change |
-| `talker://caption` | the current answer's output transcript so far, to the capsule only |
-| `transcript://turn` | `{who: user\|talker, text, at}` at every `turnComplete`, to the panel only |
-| `talker://latency` | hotkey release to first talker audio, ms, to the panel only |
-| `audio://level` | `{mic, out}` RMS, to the capsule only, 20 Hz, only in the listening and speaking phases |
-| `voice://listening` | `bool` |
-| `voice://prompt` | `consent` or `no_key` |
+- `set_settings(settings, withdraw_consent)` applies at once (hotkey re-registered, session restarted on a model, voice or mode change). `settings.voice_consent` is ignored; `withdraw_consent` withdraws consent and stops a running session. Settings are saved before the old hotkey is dropped, and a failed save keeps the old hotkey. Error codes: `hotkey_invalid`, `hotkey_taken`, `io` (also while `settings.json` is unreadable), and `consent` or `no_key` from a restart.
+- Keys go from the panel straight to `secrets.rs` on a blocking worker thread. Values only travel UI → core, and the input is cleared after saving.
 
 ## 3. Talker
 
@@ -111,7 +103,7 @@ As built in M1 (no tools yet):
 - **Resilience** (`talker/session.rs`): `turnComplete` only ends the turn. On socket close, error or `goAway` after a session of at least 5 s the client reconnects at once with the latest `sessionResumptionUpdate.newHandle`; failed connects, and sessions that end sooner, retry after 1, 2, 4, 8 s, then every 15 s, and the capsule shows "Нет связи" until `setupComplete`. After two server refusals with a handle (a close or error once the socket is open, or an HTTP error on the upgrade) the client starts a fresh session without it; network failures (DNS, TCP, TLS, timeout) keep the handle. Audio captured while offline is dropped; control messages (`activityStart`/`activityEnd`, text) are kept and sent in order, and an activity that was open on the lost socket is opened again. An open socket is pinged every 5 s; no frame (not even the pong) for 10 s ends it, so an outage between push-to-talk turns still shows "Нет связи".
 - **Echo control** (`audio/`): in speaker mode microphone chunks are dropped while talker audio plays and for 300 ms after; headphones mode never gates, and `serverContent.interrupted` flushes the playback queue.
 - **Devices**: always the OS default devices. A stream error (WASAPI reports a default-device change or a lost device this way) makes the next 50 ms tick rebuild the streams. A missing microphone or speaker is retried every second and shows "Нет микрофона" / "Нет динамиков"; without a speaker talker audio is dropped, not queued.
-- **Threading**: `voice.rs` runs one actor thread that owns every piece of voice state. Tray and hotkey handlers (main thread) and IPC commands send it messages and never wait on it from the main thread, so its window calls (capsule resize, panel) cannot deadlock, and keychain reads and audio device opens never block the UI.
+- **Threading**: `voice.rs` runs one actor thread that owns every piece of voice state. The tray, the hotkey and the panel send it messages, and the UI thread never waits for it. The actor may wait for the UI thread (hotkey registration needs the event loop), so the two cannot deadlock, and keychain reads and audio device opens never block the UI. Sessions run on a tokio runtime that `ui::run` creates.
 - **Self-test**: `manox --selftest voice [--json]` (or `manox-cli`) connects with the stored key and the saved model, sends the text turn "Скажи: тест пройден", and passes when audio and a non-empty output transcript arrive within 10 s. It prints `first_audio_ms` and `connect_ms`, plays nothing, and on failure prints the server's close reason (never the key).
 
 Planned (M2 and later):

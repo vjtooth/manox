@@ -10,31 +10,35 @@ name = "manox-cli"
 path = "src/bin/manox-cli.rs"
 test = false # its modules are tested through the `manox` binary
 
+[features]
+# Headless scenes (`--list-scenes`, `--scene`), see AGENTS.md. Never in a release build.
+ui-check = ["rune/tooling"]
+
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+embed-resource = "3"
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
-tauri-plugin-single-instance = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 cpal = "0.18"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "process", "time", "io-util", "macros", "net", "sync"] }
 base64 = "0.23.1"
-tauri-plugin-global-shortcut = { version = "2.4.1", default-features = false }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink"] }
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
+# Our fork of github.com/anomalyco/rune, pinned to one upstream commit; an update is its own pull
+# request. `png` decodes the tray icon and `cpu-boot` draws the capsule without the GPU.
+rune = { git = "https://github.com/vjtooth/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false, features = ["accessibility", "cpu-boot", "embedded-fonts", "partial-damage", "retained-paint", "text-edit", "desktop-shell", "png"] }
+rune-kit = { git = "https://github.com/vjtooth/rune", rev = "080b6271e3f0d3e15b2d7c0a718265217a6a8084", default-features = false }
 # Exactly one rustls crypto provider (ring), or wss connects panic at runtime.
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_System_Console", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-codegen-units = 1
-lto = true
-opt-level = 3
-panic = "abort"
+codegen-units = 16
+lto = "thin"
+opt-level = "s"
+panic = "unwind" # a UI panic must not end voice
 strip = true

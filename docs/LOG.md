@@ -169,3 +169,73 @@
   - A throwaway probe outside the repository (Rune `080b6271`, release build, Windows 11, Intel Iris Xe) with a capsule, panel, tray and hold hotkey but no Manox core. Idle capsule: 26.6 MB working set, 5.3 MB private, 0.000 % CPU over 15 s, one process. After opening and closing the panel: 65.5 MB.
   - Also in the probe: the capsule is click-through, topmost and does not take focus; a taken hotkey returns a conflict; a second launch reaches the first process; UI Automation shows "Manox: ожидание" and "Manox: слушаю". `agent-desktop` 1.4.1 sees the panel but not the capsule. With Rune's `tooling` feature the panel renders headless to PNG and an element tree in 0.9 s; without it the options are ignored.
 - Not verified: macOS, a real key hold and release, tray menu clicks, Narrator, NVIDIA or AMD graphics, and the size and RAM with the Manox core linked in.
+
+## 2026-12-23 — ui-rune gate: go (PR #6)
+
+- Requested: implement the OpenSpec change `ui-rune`, starting with its stop/go gate. Stop and report if a row fails.
+- Shipped: a second binary `manox-rune` with the capsule, a small panel, the tray, the hold hotkey and the single instance on Rune `080b6271`, with the real core linked in (audio, talker, secrets, settings, diagnostics). Fallback fork: `vjtooth/rune`. The Tauri app is unchanged.
+- Gate, release build with unwinding panics (`release-rune`: `opt-level = "s"`, thin LTO), development machine, 175 % scaling. The owner approved the headed checks and accepted synthetic key input:
+
+| Check | Limit | Result |
+|---|---|---|
+| Idle RAM after start | < 60 MB | 36.6 MB working set, 12.5 MB private, one process |
+| Idle RAM after panel use | < 100 MB | 64.6 MB working set, 18.1 MB private |
+| Idle CPU over 60 s | < 1 % | 0.000 % in both states |
+| Compressed size (LZMA) | < 14 MB | 11.18 MB (36.4 MB raw) |
+| Push-to-talk, 20 times | 20 presses, 20 releases | 20 and 20, no stuck key, in three release orders (`SendInput`) |
+| Tray menu | every item works | all four work, the listening text changes both ways, "Выход" leaves no process |
+| Accessibility | all named | every control and the capsule have names; Narrator reads "Ключ Gemini" but does not announce it as a field |
+| Panel by keyboard | all reachable | Tab, Shift+Tab, Enter, Space and Esc work; Esc closes an open list first, then the panel |
+| Russian input | works | typing, pasting and a switch ru → en → ru |
+| Scaling change | bottom centre | exact position and size at 150, 225 and 175 %, **after a workaround** |
+
+- Scaling: at first the capsule kept its old size and place. Windows updates the DPI of an idle overlay only when its size really changes, so Rune never rescaled it. The capsule now resizes by 2 px and back 100 ms later on `App::on_displays`. Reported upstream as anomalyco/rune#11882.
+- Not checked: a physical key press, a second monitor (none here), a recovered UI panic in the live app.
+
+## 2026-12-23 — ui-rune: Rune UI replaces Tauri (PR #6)
+
+- Requested: finish `ui-rune` after the gate passed. Keep the Rust core, its tests and `manox-cli`, and measure idle RAM.
+- Shipped:
+  - `manox` is one Rust binary with the Rune UI in `src/ui/`. Tauri, the WebView, TypeScript, npm and the IPC commands are gone, and the project moved from `src-tauri/` to the repository root.
+  - The core talks to the UI through the `UiSink` trait and runs on its own tokio runtime. The conversation text now lives only in the panel state, in memory, with the last 500 turns.
+  - Feature `ui-check`: 19 headless scenes, tests for names, cut-off text and window bounds, and a CI step that uploads every scene as an image.
+- Verified on the release build with the owner's key and saved settings. The owner approved the headed, audible and firewall checks. Windows TTS spoke through the speakers and keys were synthetic (`SendInput`):
+
+| Check | Limit | Result |
+|---|---|---|
+| Idle RAM after start | < 60 MB | 50.2 MB working set, 13.6 MB private, one process |
+| Idle RAM after panel use | < 100 MB | 70.6 MB working set, 26.5 MB private |
+| Panel open (information only) | none | 113.6 MB working set, 66.9 MB private, still one process |
+| Idle CPU over 60 s | < 1 % | 0.000 % in both states |
+| Compressed size (LZMA) | < 14 MB | 10.8 MiB (37.1 MB raw) |
+| Push-to-talk, first answer audio | median ≤ 1 s | 395 ms (280–622) in the first run, 430 ms (272–514) in the second |
+
+  - Upgrade: the hotkey, consent and both keys of the Tauri version are kept.
+  - Push-to-talk: 9 of 10 turns were answered in the first run and 14 of 14 in the second. Question and answer appear in the Conversation tab with times.
+  - Always listening, chosen in "Режим": answered. Stop works from the panel and from the tray.
+  - Consent: withdrawing, starting from the tray without it, "Отмена" and "Согласен" all behave as specified.
+  - Network blocked for 20 s: "Нет связи" after 3–4 s. A click on the capsule in this state opens the panel, and the capsule is click-through again after recovery.
+  - Tray: every item and the left click. A second launch brings the panel to the front. Esc closes it. "Выход" leaves no process.
+  - Capsule names read through UI Automation: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", "Нет связи".
+  - Settings, on a debug build with its own keychain service: both keys saved and deleted, the field is empty after saving, and the dummy key is in no file, log or accessibility tree. Every setting survives a restart; a taken and an invalid hotkey show their messages and are not saved.
+  - `cargo tree` for Windows and macOS shows no `tauri`, `wry`, `webview2` or `tao`. The Windows shell returns the Manox icon for the exe.
+- Found:
+  - Recovery from the network cut takes about 44 s after the network is back. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client`, each refusal waits 15 s, and only then does the client start a fresh session, so the context is lost. `talker/session.rs` is unchanged by this change; the fix belongs in its own change.
+  - One push-to-talk turn of 24 at normal volume got neither a transcript nor an answer. The cause is unknown, and the same clip worked in four later turns.
+  - At the machine's usual speaker level the microphone barely heard the TTS, and most turns stayed unanswered. The runs above used a higher level, restored afterwards.
+- Not checked: a run on macOS (CI only compiles it), a physical key press, a second monitor, a device change, damaged and unreadable settings files outside the scenes, a UI panic in the live app.
+
+## 2026-12-23 — ui-rune review and security fixes (PR #6)
+
+- Requested: fix four low findings of the pull request review and three of the security check.
+- Shipped:
+  - Settings: each change builds on the last one sent, and changes reach the core in the order they were made. Before, two quick changes could undo each other.
+  - Tray: when the icon cannot be created, the error goes to stderr and the panel opens at start.
+  - Hotkey: the voice actor waits at most 2 s for the UI thread, then reports "Сочетание занято". A registration that finishes later is dropped. The saved hotkey is now registered once the UI loop runs, so a slow start does not use up the 2 s.
+  - CI: the Cyrillic check covers all of `src` except `i18n.rs`. The old one never worked on the runner: `grep` stopped with "character code point value … is too large" and the step passed. The new one matches bytes and fails on a `grep` error. The talker instruction and the self-test prompt moved to `i18n.rs`.
+  - Rune comes from the fork `vjtooth/rune` at the same commit `080b6271`.
+  - Saving a key copies it only into a `SecretString`, which is wiped when dropped. `Secrets::set` trims a borrowed slice and makes no copy.
+  - Rune's `json` feature is on only with `ui-check`. `png` (tray icon) and `cpu-boot` (capsule without the GPU) are used at runtime and stay.
+- Verified: `cargo test` 57 passed, clippy clean. A debug build with its own settings folder holds the saved hotkey after start. `cargo tree` for a build without `ui-check` shows no `rune-json` and no `rune-preview`. `rune-devtools` itself stays in the tree, because Rune's `full-runtime` feature always depends on it; its `devtools`, `tooling` and `headless` features are off.
+- Found: the CI step that renders the scenes crashes now and then with an access violation (`c0000005`), each time in another scene. On a temporary branch it crashed only on GitHub's Intel machines (Xeon 8370C) and never in 285 renders on the AMD ones. Another 114 renders on machines of unknown type and 40 local ones were fine. The runner has no GPU, so Rune draws with the Windows software renderer. The cause inside Rune or Windows is unknown, no stack was captured. `render-scenes.sh` now tries a crashed scene once more and shows a warning in CI; a second crash or any other error still fails.
+- Not checked: a real tray failure, a UI thread blocked for more than 2 s, and RAM and size after dropping `json`.

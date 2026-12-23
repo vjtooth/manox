@@ -6,9 +6,9 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub const ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+use crate::i18n;
 
-pub const SYSTEM_INSTRUCTION: &str = "Ты голосовой помощник Manox. Отвечай по-русски, коротко и разговорно: одна-две фразы, без списков и разметки.";
+pub const ENDPOINT: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 pub struct SetupParams<'a> {
     pub model: &'a str,
@@ -37,7 +37,7 @@ pub fn setup(p: &SetupParams) -> Value {
     json!({ "setup": {
         "model": format!("models/{}", p.model),
         "generationConfig": generation,
-        "systemInstruction": { "parts": [{ "text": SYSTEM_INSTRUCTION }] },
+        "systemInstruction": { "parts": [{ "text": i18n::TALKER_INSTRUCTION }] },
         "realtimeInputConfig": realtime,
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},
@@ -203,11 +203,9 @@ mod tests {
             s["contextWindowCompression"],
             json!({ "slidingWindow": {} })
         );
-        assert!(
-            s["systemInstruction"]["parts"][0]["text"]
-                .as_str()
-                .unwrap()
-                .contains("по-русски")
+        assert_eq!(
+            s["systemInstruction"]["parts"][0]["text"],
+            i18n::TALKER_INSTRUCTION
         );
     }
 
@@ -262,15 +260,15 @@ mod tests {
         );
         assert_eq!(parse(&audio), vec![ServerEvent::Audio(vec![1, 2, 3, 4])]);
         assert_eq!(
-            parse(r#"{"serverContent":{"inputTranscription":{"text":"Привет"}}}"#),
-            vec![ServerEvent::InputText("Привет".into())]
+            parse(r#"{"serverContent":{"inputTranscription":{"text":"hello"}}}"#),
+            vec![ServerEvent::InputText("hello".into())]
         );
         assert_eq!(
             parse(
-                r#"{"serverContent":{"outputTranscription":{"text":"Тест"},"turnComplete":true}}"#
+                r#"{"serverContent":{"outputTranscription":{"text":"test"},"turnComplete":true}}"#
             ),
             vec![
-                ServerEvent::OutputText("Тест".into()),
+                ServerEvent::OutputText("test".into()),
                 ServerEvent::TurnComplete
             ]
         );
