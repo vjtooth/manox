@@ -18,5 +18,5 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 - Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
 - Should the talker voice every progress line or only milestones (current choice: milestones, see DESIGN §4)?
 - Should Manox bundle DeskDive, or require the user to install it?
-- Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so its commit is pinned and a fork (`github.com/vjtooth/rune`) stands by. It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.
+- Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.
 - M1 follow-ups, open after archiving `m1-voice`. Both need a person: listen once to talker playback for clicks (task 2.2), and unplug a USB or Bluetooth headset while listening to check that audio moves to the new default device within 2 s (task 2.4).

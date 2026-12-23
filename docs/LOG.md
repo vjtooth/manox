@@ -224,3 +224,17 @@
   - One push-to-talk turn of 24 at normal volume got neither a transcript nor an answer. The cause is unknown, and the same clip worked in four later turns.
   - At the machine's usual speaker level the microphone barely heard the TTS, and most turns stayed unanswered. The runs above used a higher level, restored afterwards.
 - Not checked: a run on macOS (CI only compiles it), a physical key press, a second monitor, a device change, damaged and unreadable settings files outside the scenes, a UI panic in the live app.
+
+## 2026-12-23 — ui-rune review and security fixes (PR #6)
+
+- Requested: fix four low findings of the pull request review and three of the security check.
+- Shipped:
+  - Settings: each change builds on the last one sent, and changes reach the core in the order they were made. Before, two quick changes could undo each other.
+  - Tray: when the icon cannot be created, the error goes to stderr and the panel opens at start.
+  - Hotkey: the voice actor waits at most 2 s for the UI thread, then reports "Сочетание занято". A registration that finishes later is dropped. The saved hotkey is now registered once the UI loop runs, so a slow start does not use up the 2 s.
+  - CI: the Cyrillic check covers all of `src` except `i18n.rs`. The old one never worked on the runner: `grep` stopped with "character code point value … is too large" and the step passed. The new one matches bytes and fails on a `grep` error. The talker instruction and the self-test prompt moved to `i18n.rs`.
+  - Rune comes from the fork `vjtooth/rune` at the same commit `080b6271`.
+  - Saving a key copies it only into a `SecretString`, which is wiped when dropped. `Secrets::set` trims a borrowed slice and makes no copy.
+  - Rune's `json` feature is on only with `ui-check`. `png` (tray icon) and `cpu-boot` (capsule without the GPU) are used at runtime and stay.
+- Verified: `cargo test` 57 passed, clippy clean. A debug build with its own settings folder holds the saved hotkey after start. `cargo tree` for a build without `ui-check` shows no `rune-json` and no `rune-preview`. `rune-devtools` itself stays in the tree, because Rune's `full-runtime` feature always depends on it; its `devtools`, `tooling` and `headless` features are off.
+- Not checked: a real tray failure, a UI thread blocked for more than 2 s, and RAM and size after dropping `json`.
