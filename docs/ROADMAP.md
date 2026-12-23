@@ -20,3 +20,5 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 - Should Manox bundle DeskDive, or require the user to install it?
 - Idle RAM (PRD §6, < 120 MB): M0 measured 366.5 MB working set / 147.1 MB private for the capsule alone on WebView2 (LOG 2026-12-20). How to reach the target, or whether to restate it, is decided in M5.
 - M4 note: the transparent capsule on macOS needs `app.macOSPrivateApi: true` in `tauri.conf.json` plus the `macos-private-api` feature of the `tauri` crate. M0 sets neither, so on macOS the capsule is not transparent yet.
+- M1 follow-ups, open after archiving `m1-voice`. Both need a person: listen once to talker playback for clicks (task 2.2), and unplug a USB or Bluetooth headset while listening to check that audio moves to the new default device within 2 s (task 2.4).
+- Proposed, waiting for the owner's approval: OpenSpec change `ui-rune` replaces the WebView UI with Rune after M1 and before M2, behind a stop/go gate. It would also settle the idle RAM question above.
