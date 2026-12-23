@@ -5,7 +5,10 @@
 use std::collections::VecDeque;
 use std::future::Future;
 
-use rune::{AppHandle, Cx, El, LocalTime, ScrollSpec, SecretInput, TextEdit, Tx, col, row, text};
+use rune::{
+    AppHandle, Cx, El, LocalTime, ScrollSpec, SecretInput, SecretString, TextEdit, Tx, col, row,
+    text,
+};
 use rune_kit::{
     Button, ButtonVariant, Checkbox, Field, Kit, SegmentedControl, Select, SelectAppearance,
     SelectOption, SelectState, TextInput,
@@ -64,8 +67,10 @@ pub struct Panel {
     pub error: Option<&'static str>,
     pub turns: VecDeque<Turn>,
     pub keys: [KeyField; 2],
-    /// The settings as the core has them.
+    /// The settings as last sent to the core or reported by it. The next change builds on them.
     pub saved: Settings,
+    /// Changes the core has not answered yet.
+    pub pending: usize,
     pub warning: Option<&'static str>,
     pub settings_error: Option<&'static str>,
     pub model: TextEdit,
@@ -90,6 +95,7 @@ impl Default for Panel {
                 KeyField::new("openrouter", i18n::OPENROUTER_KEY),
             ],
             saved: Settings::default(),
+            pending: 0,
             warning: None,
             settings_error: None,
             model: TextEdit::new(""),
@@ -225,9 +231,9 @@ impl Panel {
 
     fn save_key(&mut self, i: usize) {
         let name = self.keys[i].name;
-        let value = self.keys[i].input.expose_secret(str::to_owned);
+        let value = self.keys[i].input.expose_secret(|v| SecretString::new(v)); // wiped on drop
         self.key_action(
-            move |s| s.set(name, &value),
+            move |s| value.expose_secret(|v| s.set(name, v)),
             move |s| {
                 s.error = None;
                 s.keys[i].input.clear();
@@ -267,7 +273,10 @@ impl Panel {
             None
         };
         self.settings_error = view.hotkey_taken.then(|| i18n::error_text("hotkey_taken"));
-        self.fill(view.settings);
+        // With a change under way this state is already out of date; its own reload follows.
+        if self.pending == 0 {
+            self.fill(view.settings);
+        }
     }
 
     fn fill(&mut self, s: Settings) {
@@ -305,10 +314,16 @@ impl Panel {
             self.fill(next);
             return;
         }
+        self.saved = next.clone();
+        self.pending += 1;
         self.spawn(
-            move |voice| async move { voice.set_settings(next, withdraw_consent).await },
+            // Sent here, not inside the task, so quick changes reach the core in order.
+            move |voice| voice.set_settings(next, withdraw_consent),
             // Reload either way: a refused change puts the saved values back in the fields.
-            |s, result, _| s.reload_settings(result.err().map(i18n::error_text)),
+            |s, result, _| {
+                s.pending -= 1;
+                s.reload_settings(result.err().map(i18n::error_text));
+            },
         );
     }
 
@@ -688,6 +703,35 @@ mod tests {
             ("new-model", "")
         );
         assert_eq!(p.settings_error, Some(i18n::error_text("hotkey_taken")));
+    }
+
+    #[test]
+    fn panel_quick_changes_build_on_each_other() {
+        let view = |settings| SettingsView {
+            settings,
+            damaged: false,
+            unreadable: false,
+            hotkey_taken: false,
+        };
+        let mut p = Panel::default();
+        p.apply(|n| n.headphones = true, false);
+        p.voice.replace_text("Puck");
+        p.commit_fields();
+        // The answer to an earlier change arrives while later ones are under way.
+        p.show_settings(view(Settings::default()));
+        p.apply(|n| n.listen_mode = ListenMode::Always, false);
+        let all = Settings {
+            headphones: true,
+            voice: "Puck".into(),
+            listen_mode: ListenMode::Always,
+            ..Default::default()
+        };
+        assert_eq!((&p.saved, p.pending), (&all, 3));
+        // Once nothing is under way, the core's settings win.
+        p.pending = 0;
+        p.show_settings(view(Settings::default()));
+        assert_eq!(p.saved, Settings::default());
+        assert_eq!(p.voice.text, "");
     }
 
     #[test]

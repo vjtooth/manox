@@ -22,6 +22,8 @@ use capsule::Capsule;
 use panel::{Core, Panel};
 
 const APP_ID: &str = "com.manox.app";
+/// How long the voice actor waits for the UI thread to register a hotkey.
+const REGISTER_LIMIT: Duration = Duration::from_secs(2);
 const PANEL_SIZE: (f32, f32) = (420.0, 640.0);
 
 /// Runs the app until the tray item for quitting. A second launch opens the panel of the first one and returns.
@@ -94,8 +96,12 @@ pub fn run() {
         rt: rt.handle().clone(),
         app: handle.clone(),
     };
-    handle.update(move |s, _| s.connect(core));
+    handle.update(move |s, _| {
+        core.voice.ui_ready();
+        s.connect(core);
+    });
 
+    let panel = handle.clone();
     let icon = TrayIcon::from_png(include_bytes!("../../icons/32x32.png")).expect("tray icon");
     let built = Tray::new(
         TraySpec::new(APP_ID, "Manox", icon)
@@ -113,7 +119,14 @@ pub fn run() {
             _ => {}
         },
     );
-    *tray.lock().unwrap() = built.ok();
+    match built {
+        Ok(t) => *tray.lock().unwrap() = Some(t),
+        Err(e) => {
+            // Without a tray icon the panel is the only way in.
+            eprintln!("tray icon failed: {e}");
+            open_panel(&panel, false);
+        }
+    }
     capsule.show();
     app.run();
 }
@@ -224,11 +237,15 @@ impl UiSink for Sink {
         let app = self.panel.clone();
         let wanted = shortcut.clone();
         self.panel.update(move |_, _| {
-            let _ = tx.send(app.register_hold_shortcut(wanted, move |_, event, _| {
+            let result = app.register_hold_shortcut(wanted, move |_, event, _| {
                 voice.ptt(event.phase == ShortcutPhase::Pressed)
-            }));
+            });
+            // Nobody waits any more: do not keep a hotkey the core reports as taken.
+            if let Err(mpsc::SendError(Ok(id))) = tx.send(result) {
+                let _ = app.unregister_shortcut(id);
+            }
         });
-        match rx.recv() {
+        match rx.recv_timeout(REGISTER_LIMIT) {
             Ok(Ok(id)) => {
                 self.hotkeys.push((shortcut, id));
                 Ok(true)

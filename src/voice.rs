@@ -180,6 +180,8 @@ type Reply<T> = oneshot::Sender<T>;
 type Outcome = Result<(), &'static str>;
 
 enum Msg {
+    /// The UI loop runs, so the saved hotkey can be registered.
+    UiReady,
     Toggle,
     Listen(bool, Reply<Outcome>),
     Ptt(bool),
@@ -209,6 +211,10 @@ impl Voice {
         rx.await.ok()
     }
 
+    pub fn ui_ready(&self) {
+        self.send(Msg::UiReady);
+    }
+
     pub fn toggle(&self) {
         self.send(Msg::Toggle);
     }
@@ -229,10 +235,15 @@ impl Voice {
         self.ask(Msg::ConsentAccept).await.unwrap_or(Err("io"))
     }
 
-    pub async fn set_settings(&self, s: Settings, withdraw_consent: bool) -> Outcome {
-        self.ask(|r| Msg::SetSettings(Box::new(s), withdraw_consent, r))
-            .await
-            .unwrap_or(Err("io"))
+    /// Sends before it returns, so changes keep the order of the calls.
+    pub fn set_settings(
+        &self,
+        s: Settings,
+        withdraw_consent: bool,
+    ) -> impl Future<Output = Outcome> + use<> {
+        let (tx, rx) = oneshot::channel();
+        self.send(Msg::SetSettings(Box::new(s), withdraw_consent, tx));
+        async move { rx.await.unwrap_or(Err("io")) }
     }
 
     pub async fn settings_view(&self) -> Option<SettingsView> {
@@ -241,18 +252,15 @@ impl Voice {
 }
 
 /// Starts the actor. `make_ui` gets the handle, so the hotkey can reach the actor. The saved hotkey
-/// is registered on the actor thread, once the UI loop runs.
+/// is registered on the actor thread after `Voice::ui_ready`.
 pub fn start(rt: runtime::Handle, make_ui: impl FnOnce(Voice) -> Box<dyn UiSink>) -> Voice {
     let path = settings::default_path().unwrap_or_else(|| PathBuf::from("settings.json"));
     let (tx, rx) = std_mpsc::channel();
     let voice = Voice { tx: tx.clone() };
-    let mut actor = Actor::new(rt, make_ui(voice.clone()), tx, path);
+    let actor = Actor::new(rt, make_ui(voice.clone()), tx, path);
     std::thread::Builder::new()
         .name("voice".into())
-        .spawn(move || {
-            actor.register_saved_hotkey();
-            actor.run(rx)
-        })
+        .spawn(move || actor.run(rx))
         .expect("voice thread");
     voice
 }
@@ -365,6 +373,7 @@ impl Actor {
 
     fn handle(&mut self, msg: Msg) {
         match msg {
+            Msg::UiReady => self.register_saved_hotkey(),
             Msg::Toggle => {
                 if self.session.is_some() {
                     self.stop();
@@ -938,24 +947,32 @@ mod tests {
         assert_eq!(ui.take(), ["phase Error no_key ", "phase Idle - "]);
     }
 
+    /// The panel relies on this to keep quick changes in order.
+    #[test]
+    fn voice_settings_are_sent_before_the_answer_is_awaited() {
+        let (tx, rx) = std_mpsc::channel();
+        let _answer = Voice { tx }.set_settings(Settings::default(), false);
+        assert!(matches!(rx.try_recv(), Ok(Msg::SetSettings(..))));
+    }
+
     #[test]
     fn voice_ui_gets_caption_and_turns() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("caption", &ui);
         a.refresh();
         ui.take();
-        a.on_event(Event::Server(ServerEvent::InputText(" привет ".into())));
-        a.on_event(Event::Server(ServerEvent::OutputText(" Добрый".into())));
-        a.on_event(Event::Server(ServerEvent::OutputText(" день".into())));
+        a.on_event(Event::Server(ServerEvent::InputText(" hello ".into())));
+        a.on_event(Event::Server(ServerEvent::OutputText(" Good".into())));
+        a.on_event(Event::Server(ServerEvent::OutputText(" day".into())));
         a.on_event(Event::Server(ServerEvent::TurnComplete));
         a.on_event(Event::Server(ServerEvent::TurnComplete));
         assert_eq!(
             ui.take(),
             [
-                "caption Добрый",
-                "caption Добрый день",
-                "turn user привет",
-                "turn talker Добрый день"
+                "caption Good",
+                "caption Good day",
+                "turn user hello",
+                "turn talker Good day"
             ],
             "an empty turn is not shown"
         );
@@ -1013,7 +1030,7 @@ mod tests {
             ..Default::default()
         };
         let (mut a, _rt, dir) = actor("taken", &ui);
-        a.register_saved_hotkey();
+        a.handle(Msg::UiReady);
         assert!(a.hotkey_taken);
         // The next change picks a free one; there is no old registration to drop.
         let new = Settings {
