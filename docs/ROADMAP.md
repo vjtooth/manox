@@ -20,3 +20,9 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 - Should Manox bundle DeskDive, or require the user to install it?
 - Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.
 - M1 follow-ups, open after archiving `m1-voice`. Both need a person: listen once to talker playback for clicks (task 2.2), and unplug a USB or Bluetooth headset while listening to check that audio moves to the new default device within 2 s (task 2.4).
+- `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.
+  - Reconnecting after a network cut takes about 44 s. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client` before the client starts a fresh session.
+  - One push-to-talk turn of 24 got neither a transcript nor an answer. The cause is unknown.
+  - Not tested: a run on macOS (M4), a physical key press, a second monitor, a device change (also M1 task 2.4), a failing tray icon, and a UI thread blocked for more than 2 s while a hotkey is registered.
+  - Rendering the scenes in CI sometimes crashes with an access violation, seen only on GitHub's Intel runners. The cause is unknown. `scripts/render-scenes.sh` tries a crashed scene once more and shows a warning.
+  - The GitHub Actions in `.github/workflows/` are pinned to tags or branches, not to commit SHAs.
