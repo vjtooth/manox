@@ -289,3 +289,28 @@
 - Accepted limits: any process in the Windows job could break away from it; in always-listening mode any speech the microphone hears can lift the task block.
 - Verified on Windows: `cargo test --features ui-check` 86 passed, clippy clean with and without `ui-check`, `openspec validate --all --strict` 12 of 12. All 32 scenes rendered; the changed ones (`settings`, `settings-always`, `jobs-paused`) looked at. A copy of npm's `claude.cmd` shim passed every argument to Node, the empty ones included. The pause behaviour comes from the source of DeskDive 0.4.1.
 - Not tested: a real DeskDive pause or confirm card, a real npm installation of Claude Code, the live window, voice, running on macOS outside CI.
+
+## 2026-12-26 — M2: live check of PR 4
+
+- Requested: one live run before the merge, with the speakers and microphone at their current volume. Fix small bugs, no merge.
+- Shipped:
+  - The worker finished while a DeskDive confirm card was open. That closed the card, and the job counted as "Готово". The rules now tell it to wait. A job that ends with an open card, or whose card times out, fails with "Действие не подтверждено".
+  - The talker sent the user to the Manox window for the card. It now gets the right place and the 10 s limit.
+- How the voice was driven: the speakers were at 10 %, and the microphone did not hear Windows TTS at all (-46 dB with and without speech; two phrases lost). A temporary local build, not committed, replaced the microphone samples with the TTS clip. Hotkey, Gemini, tools, Claude Code and DeskDive were real, speech through the air was not tested.
+- Results:
+
+| Check | Result |
+|---|---|
+| `manox-cli --selftest worker`, 10 runs | 10 of 10, each "hello" seen in Notepad. First action 1154–1564 ms, median 1353 ms. Total 11.9–41.7 s, median 21.7 s |
+| Tasks by voice | Notepad 7 s, example.com 4 s; results voiced, steps in the capsule and the Jobs tab |
+| Confirm card | Capsule and panel show "Подтвердите действие на экране". Approval not done: only a person can press the card |
+| Unanswered card | Fails after 10 s, the talker says why |
+| Pause by the mouse | Not done: DeskDive ignores synthetic mouse moves |
+| Cancel by voice, by "Отменить" | "Отменена" within 0.5 s, no process left |
+| "Выход" during a job | All processes gone in 0.2 s |
+| Manox killed during a job | All processes gone in 0.1 s |
+| Apps from `open_app` | Notepad stayed open after finished, cancelled, quit and killed jobs |
+| Worker consent | Asked before the first job, saved, withdrawn in Settings, asked again |
+
+- Not checked: approval of a card, a real pause, the push-to-talk key pressed by hand during a job (DeskDive may take it as the user taking over), replacing a job by voice, "что ты делаешь?", withdrawal during a job.
+- `cargo test --features ui-check` 87 passed, clippy clean with and without `ui-check`.

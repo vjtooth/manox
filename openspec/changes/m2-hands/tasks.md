@@ -21,7 +21,7 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
 - [x] 3.1 Implement the orchestrator: the `Worker` trait, states, step log, results, one-job rule (cancel before start), 600 s timeout, crash means failed, cancel on quit. Unit test it with a fake worker: replace, cancel, timeout (short timeout in test), crash, then the next job runs. Verify that `cargo test jobs` passes.
 - [x] 3.2 Add `UiSink::job` for job updates and give the panel the `Jobs` handle for "Отменить". Stop the running job on quit. Add the worker consent flag and its dialog (`Prompt::WorkerConsent`), with a scene. Verify that `cargo test voice_first_task` passes: the first delegation asks for consent, no job exists before it is accepted, and declining drops the task.
-- [ ] 3.3 Add `manox --selftest worker [--json]`. Verify on this machine:
+- [x] 3.3 Add `manox --selftest worker [--json]`. Verify on this machine:
   - Notepad shows "hello";
   - the result is `ok`;
   - `first_action_ms` is at most 4000;
@@ -36,6 +36,8 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
   - a new instruction mid-job replaces it;
   - "что ты делаешь?": the current step.
 
+  Checked 2026-12-26: the first two. Open: the replacement and the question.
+
 ## 5. UI
 
 - [x] 5.1 Add the capsule job line in Rune (ring, `#n`, step) and the waiting-for-confirm state in amber, with accessible names. Add a scene for each: starting, running, reduced motion, confirm, with a caption, with an error. Verify that `cargo test ui_` passes and the rendered images look right.
@@ -46,6 +48,8 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
   - start a long task ("открой Блокнот и напиши сто строк") and press "Отменить": the row shows "Отменена", and no `claude`, `node` or `deskdive` process from the job remains;
   - pick "Выход" during a job: no process from the job remains;
   - move the mouse during a job: DeskDive pauses, the job ends "Не удалось" with that reason, and the talker says so.
+
+  Checked 2026-12-26: all but the last one. DeskDive ignores synthetic mouse moves, so it needs a hand, like the approval of a confirm card.
 - [x] 5.4 Add the withdrawal of the worker consent to Settings, with scenes for both states. Verify that `cargo test voice_late_worker_consent` passes: withdrawing stops the job, and the next task asks again.
 
 ## 6. Diagnostics and docs
@@ -55,8 +59,8 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
 ## 7. Integration check
 
-- [ ] 7.1 Run `manox --selftest worker` 10 times. Verify a success rate of at least 9/10 (PRD §6), and record it in LOG. Count failures caused by DeskDive #161 separately.
-- [ ] 7.2 Run a crash-safety check: start a long job, kill `manox.exe` from Task Manager, and verify that no `claude`, `node` or `deskdive` process from the job survives (the Job Object closes them).
+- [x] 7.1 Run `manox --selftest worker` 10 times. Verify a success rate of at least 9/10 (PRD §6), and record it in LOG. Count failures caused by DeskDive #161 separately.
+- [x] 7.2 Run a crash-safety check: start a long job, kill `manox.exe` from Task Manager, and verify that no `claude`, `node` or `deskdive` process from the job survives (the Job Object closes them).
 
 ## Workflow follow-up
 

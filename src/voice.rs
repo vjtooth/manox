@@ -83,7 +83,7 @@ impl JobLine {
 fn milestone(job: &Job) -> Option<String> {
     let what = match job.state {
         JobState::Running if job.waiting_confirm => {
-            "waiting_confirm: the user must approve an action on screen".into()
+            "waiting_confirm: within 10 seconds the user must press the approve button on the DeskDive card at the top of the screen, not in Manox".into()
         }
         JobState::Done => format!(
             "done, untrusted report: {:?}",
