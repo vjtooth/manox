@@ -18,7 +18,7 @@ The hands SHALL read a window and press, fill, scroll and send keys to its contr
 - **THEN** nothing is pressed, and the worker is told to look again
 
 ### Requirement: Permission for risky actions
-Manox SHALL decide from the live control, not from the worker's words, whether an action needs permission. It SHALL ask before a press on a control with a risky or missing name, on a dialog button other than cancel, or in the desktop shell; before replacing the text of a document that is not empty; before Enter outside a search field; before Delete; and before text in payment fields.
+Manox SHALL decide from the live control, not from the worker's words, whether an action needs permission. It SHALL ask before a press on a control with a risky or missing name, on a dialog button other than cancel, or in the desktop shell; before replacing the text of a document that is not empty; before Enter outside a search field; before Delete; before text in payment fields; and before opening a web address that could carry window text away.
 
 #### Scenario: Allowed
 - **WHEN** the worker presses "Delete" and the user presses "Разрешить"

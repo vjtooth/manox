@@ -132,6 +132,8 @@ pub fn launch_detached(args: &[&str]) -> bool {
     let run = |flags| {
         Command::new(&exe)
             .args(args)
+            // The app gets this environment, and the right to ask the user is not for it.
+            .env_remove(crate::workers::ask::ENV)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .creation_flags(flags)

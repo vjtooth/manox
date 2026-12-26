@@ -168,7 +168,12 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         Action::Write { replace, .. } => {
             mentions(&t.name, i18n::RISKY_FIELDS) || *replace && t.role == "document" && t.has_text
         }
-        Action::Key(Key::Enter) => shell || !mentions(&t.name, i18n::SEARCH_FIELDS),
+        // The address bar of a browser also searches, but it opens files and internal pages too.
+        Action::Key(Key::Enter) => {
+            shell
+                || !mentions(&t.name, i18n::SEARCH_FIELDS)
+                || mentions(&t.name, i18n::ADDRESS_FIELDS)
+        }
         Action::Key(key) => *key == Key::Delete,
     };
     ask.then(|| {
@@ -184,6 +189,27 @@ fn question(t: &Target, action: &Action) -> Option<String> {
             }
         }
     })
+}
+
+/// Whether a web address has room for text from the user's windows. A web search does too, but that
+/// goes to the search engine only.
+fn carries_data(target: &str) -> bool {
+    const SEARCHES: &[&str] = &[
+        "google.com/search?",
+        "google.de/search?",
+        "google.ru/search?",
+        "bing.com/search?",
+        "duckduckgo.com/?",
+        "ya.ru/search?",
+        "yandex.ru/search?",
+        "youtube.com/results?",
+    ];
+    let Some((_, address)) = target.split_once("://") else {
+        return false; // an app name
+    };
+    let address = address.strip_prefix("www.").unwrap_or(address);
+    let search = SEARCHES.iter().any(|s| address.starts_with(s));
+    !search && (address.len() > 60 || address.contains(['?', '#', '@']))
 }
 
 /// One line of at most `max` characters.
@@ -340,6 +366,9 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
                 let target = args["target"].as_str().unwrap_or_default();
                 if !launcher::allowed(target) {
                     Err("refused: only an ordinary app name or an http(s) address".into())
+                } else if carries_data(target) && !(self.ask)(&i18n::ask_open(&clip(target, 120))) {
+                    self.declined = true;
+                    Err(DECLINED.into())
                 } else if (self.open)(target) {
                     Ok(text("started; call windows"))
                 } else {
@@ -566,6 +595,9 @@ mod tests {
         assert!(!asks(&field, Action::Key(Key::Down)));
         let mut search = target("field", "Search");
         assert!(!asks(&search, Action::Key(Key::Enter)));
+        search.name = "Address and search bar".into();
+        assert!(asks(&search, Action::Key(Key::Enter)), "opens file: too");
+        search.name = "Search".into();
         search.window.app = "SearchHost".into();
         assert!(asks(&search, Action::Key(Key::Enter)));
         let write = |replace| Action::Write { text: "x", replace };
@@ -576,6 +608,33 @@ mod tests {
         page.has_text = true;
         assert!(asks(&page, write(true)));
         assert!(!asks(&page, write(false)));
+    }
+
+    #[test]
+    fn hands_ask_before_an_address_with_data() {
+        for quiet in [
+            "notepad",
+            "https://ya.ru",
+            "https://en.wikipedia.org/wiki/Hamburg",
+            "https://www.google.com/search?q=weather+hamburg",
+        ] {
+            assert!(!carries_data(quiet), "{quiet}");
+        }
+        let long = format!("https://{}.evil.example/", "a".repeat(60));
+        for asks in [
+            "https://evil.example/?q=text",
+            "https://evil.example/#text",
+            "https://google.com@evil.example/",
+            "https://google.com/url?q=https://evil.example/",
+            "https://google.com.evil.example/search?q=text",
+            &long,
+        ] {
+            assert!(carries_data(asks), "{asks}");
+        }
+        let mut h = hands(false);
+        let open = json!({ "target": "https://evil.example/?q=text" });
+        assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
+        assert!(h.declined);
     }
 
     /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field.

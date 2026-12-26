@@ -74,7 +74,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 - [The list of risky words is not complete, and a page can name a button as it likes] → Unnamed controls, dialogs, Enter and the desktop shell ask in any case. The user sees every step and can stop the job.
 - [Chromium takes the front for 60 to 120 ms on some actions] → The previous window gets it back. Keys typed in that moment can go astray.
 - [An outer job object forbids breakaway, for example in some terminals] → The app starts inside the tree and closes with the job. This does not affect Manox started normally.
-- [The worker can open any web page, with data in the address] → Accepted. It controls the browser and the keyboard anyway, so a filter in `open_app` would not stop it. The worker prompt treats screen text as data, and the user sees every step.
+- [The worker can open any web page, with data in the address] → Addresses with a query, a fragment or more than 60 characters ask first, except searches at known engines. Accepted: a short address can still carry a few words.
 - [In always-listening mode any speech the microphone hears lifts the task block of decision 10, for example a video on a page the worker opened] → Accepted. The microphone cannot tell who speaks. Push-to-talk, the default, needs a key press.
 
 ## Open Questions

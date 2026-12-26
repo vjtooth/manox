@@ -259,6 +259,8 @@ pub const RISKY_FIELDS: &[&str] = &[
 ];
 /// Enter in such a field only searches.
 pub const SEARCH_FIELDS: &[&str] = &["search", "find", "поиск", "найти", "искать", "such"];
+/// A field that is one of these is no mere search field.
+pub const ADDRESS_FIELDS: &[&str] = &["address", "url", "адрес", "adress"];
 
 pub fn ask_press(name: &str, window: &str) -> String {
     if name.is_empty() {
@@ -266,6 +268,10 @@ pub fn ask_press(name: &str, window: &str) -> String {
     } else {
         format!("Нажать «{name}» в окне «{window}»?")
     }
+}
+
+pub fn ask_open(address: &str) -> String {
+    format!("Открыть страницу {address}?")
 }
 
 pub fn ask_replace(window: &str) -> String {

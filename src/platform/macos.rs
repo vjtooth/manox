@@ -49,6 +49,8 @@ pub fn shell_open(target: &str) -> bool {
     if !(target.starts_with("https://") || target.starts_with("http://")) {
         cmd.arg("-a");
     }
+    // The right to ask the user is not for other programs.
+    cmd.env_remove(crate::workers::ask::ENV);
     cmd.arg(target).status().is_ok_and(|s| s.success())
 }
 
