@@ -157,7 +157,9 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         Action::Press => {
             // Opening a list, choosing a tab and entering a field change nothing by themselves.
             let harmless = matches!(t.role, "tab" | "field" | "combobox" | "document");
-            let leaves = t.dialog && mentions(&t.name, i18n::SAFE_IN_DIALOG);
+            // The whole name: "Cancel subscription" is no way out.
+            let name = t.name.trim().to_lowercase();
+            let leaves = t.dialog && i18n::SAFE_IN_DIALOG.contains(&name.as_str());
             !leaves
                 && (mentions(&t.name, i18n::RISKY)
                     || !harmless
@@ -171,6 +173,9 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         // The address bar of a browser also searches, but it opens files and internal pages too.
         Action::Key(Key::Enter) => {
             shell
+                || t.dialog
+                || !matches!(t.role, "field" | "combobox")
+                || mentions(&t.name, i18n::RISKY)
                 || !mentions(&t.name, i18n::SEARCH_FIELDS)
                 || mentions(&t.name, i18n::ADDRESS_FIELDS)
         }
@@ -191,8 +196,8 @@ fn question(t: &Target, action: &Action) -> Option<String> {
     })
 }
 
-/// Whether a web address has room for text from the user's windows. A web search does too, but that
-/// goes to the search engine only.
+/// Whether a web address could carry text from the user's windows: all but a short bare domain and a
+/// search, which goes to the search engine only.
 fn carries_data(target: &str) -> bool {
     const SEARCHES: &[&str] = &[
         "google.com/search?",
@@ -209,7 +214,10 @@ fn carries_data(target: &str) -> bool {
     };
     let address = address.strip_prefix("www.").unwrap_or(address);
     let search = SEARCHES.iter().any(|s| address.starts_with(s));
-    !search && (address.len() > 60 || address.contains(['?', '#', '@']))
+    let host = address.strip_suffix('/').unwrap_or(address);
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
+    let bare = host.len() <= 30 && host.chars().all(plain) && host.matches('.').count() == 1;
+    !search && !bare
 }
 
 /// One line of at most `max` characters.
@@ -580,6 +588,10 @@ mod tests {
         assert!(asks(&t, Action::Press));
         t.name = "Cancel".into();
         assert!(!asks(&t, Action::Press));
+        for name in ["Cancel subscription", "Buy now, cancel anytime"] {
+            t.name = name.into();
+            assert!(asks(&t, Action::Press), "{name}");
+        }
         // In the shell a press can start a program.
         let mut t = target("row", "setup");
         assert!(!asks(&t, Action::Press));
@@ -595,6 +607,16 @@ mod tests {
         assert!(!asks(&field, Action::Key(Key::Down)));
         let mut search = target("field", "Search");
         assert!(!asks(&search, Action::Key(Key::Enter)));
+        for (role, name) in [
+            ("button", "Delete search history"),
+            ("field", "Delete search history"),
+            ("document", "Search"),
+        ] {
+            assert!(
+                asks(&target(role, name), Action::Key(Key::Enter)),
+                "{role} {name}"
+            );
+        }
         search.name = "Address and search bar".into();
         assert!(asks(&search, Action::Key(Key::Enter)), "opens file: too");
         search.name = "Search".into();
@@ -615,7 +637,7 @@ mod tests {
         for quiet in [
             "notepad",
             "https://ya.ru",
-            "https://en.wikipedia.org/wiki/Hamburg",
+            "https://www.wikipedia.org/",
             "https://www.google.com/search?q=weather+hamburg",
         ] {
             assert!(!carries_data(quiet), "{quiet}");
@@ -624,6 +646,8 @@ mod tests {
         for asks in [
             "https://evil.example/?q=text",
             "https://evil.example/#text",
+            "https://evil.example/text",
+            "https://text.evil.example",
             "https://google.com@evil.example/",
             "https://google.com/url?q=https://evil.example/",
             "https://google.com.evil.example/search?q=text",

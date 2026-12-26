@@ -243,8 +243,8 @@ pub const RISKY: &[&str] = &[
     "zurücksetz",
     "zustimm",
 ];
-/// Leaves a dialog without doing what it asks.
-pub const SAFE_IN_DIALOG: &[&str] = &["cancel$", "отмена$", "abbrechen$"];
+/// Whole names that leave a dialog without doing what it asks.
+pub const SAFE_IN_DIALOG: &[&str] = &["cancel", "отмена", "abbrechen"];
 /// Fields for data that must not be filled in unasked.
 pub const RISKY_FIELDS: &[&str] = &[
     "card",
