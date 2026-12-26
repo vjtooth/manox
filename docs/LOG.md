@@ -356,3 +356,10 @@
 - Found and fixed on the way: Edge came to the front on `write`, `key` and `scroll`. The address bar of a browser counted as a search field, so Enter there could have opened local files without a question. An automated security review found that `open_app` could send window text away in a web address without a question, and that opened apps inherited the question token; both are closed. A second one found that Enter on a button and names such as "Cancel subscription" got past the rules; closed with tests.
 - Release build of `1b5bdf9`, measured before this change: ready in 1.9 s, 34 MB, 0 % CPU over 30 s when idle. A debug build used 25 to 30 % of one core during a conversation.
 - Not checked: a press on the real capsule with a mouse, a job started by voice with the new hands, other apps (Explorer, Office, mail, messengers), a second monitor, macOS (compiles in CI only), and the success rate over 10 runs.
+
+## 2026-12-27 — M3 plan revised for Manox's own hands
+
+- Requested: rewrite the plan of `m3-worker-choice` for what M2 really built. No code.
+- Shipped: new proposal, design, specs and tasks. The goal stays: Claude Code, Codex or helium, chosen in Settings. New against the old plan: `open_app` starts apps from the core, consent per worker, Codex's own tools switched off, helium only with providers that do not collect data.
+- Verified: `openspec validate m3-worker-choice --strict`. Codex CLI 0.180.0 was probed with a fake MCP server: flags, events, pictures, sign-in errors, and 5.9 to 7.9 s to the first tool call (4 runs). It kills the children of its MCP servers at the end and refuses breakaway, so an app opened the M2 way would close with the job. The results are in the design. OpenRouter facts come from its docs and public model list.
+- Not checked: Codex with the real hands, a question that stays open during a Codex job, any request to OpenRouter with a key, and macOS.
