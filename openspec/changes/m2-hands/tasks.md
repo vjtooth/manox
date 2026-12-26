@@ -44,7 +44,9 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
   - the first delegation shows the worker consent, and the job does not start before "Согласен";
   - during a job the capsule name contains "задача #" and the step;
   - start a long task ("открой Блокнот и напиши сто строк") and press "Отменить": the row shows "Отменена", and no `claude`, `node` or `deskdive` process from the job remains;
-  - pick "Выход" during a job: no process from the job remains.
+  - pick "Выход" during a job: no process from the job remains;
+  - move the mouse during a job: DeskDive pauses, the job ends "Не удалось" with that reason, and the talker says so.
+- [x] 5.4 Add the withdrawal of the worker consent to Settings, with scenes for both states. Verify that `cargo test voice_late_worker_consent` passes: withdrawing stops the job, and the next task asks again.
 
 ## 6. Diagnostics and docs
 

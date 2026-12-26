@@ -60,7 +60,7 @@ If the worker process exits unexpectedly, the job SHALL end as `failed` with a r
 - **THEN** the job ends `failed`, and a new delegated task runs successfully
 
 ### Requirement: Waiting for on-screen confirmation
-When the worker reports that DeskDive waits for the user to approve an action on screen, the job SHALL enter a `waiting_confirm` sub-state until the worker reports progress again.
+When the worker reports that DeskDive waits for the user to approve an action on screen, the job SHALL enter a `waiting_confirm` sub-state until the worker acts again or DeskDive no longer reports the wait. Looking at the screen SHALL NOT end it.
 
 #### Scenario: Confirm card shown
 - **WHEN** DeskDive shows a confirm card during a job
@@ -81,8 +81,16 @@ Quitting Manox SHALL cancel the running job and kill its process tree.
 - **THEN** no process from the job's tree remains
 
 ### Requirement: Worker privacy consent
-Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered. Cancelling by voice, declining, or turning listening off while the task waits SHALL drop it.
+Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered. Cancelling by voice, declining, or turning listening off while the task waits SHALL drop it. A new task SHALL replace the waiting one. A task that has waited for 2 minutes SHALL NOT start. The user SHALL be able to withdraw the consent in the panel, which also cancels the running job.
 
 #### Scenario: First delegation
 - **WHEN** the first task is ever delegated
 - **THEN** the panel shows the worker disclosure, and the job does not start before "Согласен"
+
+#### Scenario: Late acceptance
+- **WHEN** the user accepts the disclosure more than 2 minutes after the task was delegated
+- **THEN** the consent is remembered, the task does not start, and the talker is told
+
+#### Scenario: Consent withdrawn
+- **WHEN** the user presses "Отозвать согласие на снимки экрана" while a job runs
+- **THEN** the job ends `cancelled`, and the next task shows the disclosure again

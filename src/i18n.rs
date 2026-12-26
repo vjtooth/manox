@@ -53,6 +53,7 @@ pub const WORKER_START: &str = "Claude Code не запускается";
 pub const WORKER_CRASHED: &str = "Claude Code завершился без результата";
 pub const WORKER_FAILED: &str = "Не удалось выполнить задачу";
 pub const WORKER_TIMEOUT: &str = "Превышено время";
+pub const WORKER_PAUSED: &str = "Задача остановлена: DeskDive на паузе, обычно из-за вашей мыши или клавиатуры. Повторите её, когда будете готовы";
 
 pub const STEP_OBSERVE: &str = "Смотрю на экран";
 pub const STEP_ACT: &str = "Действую";
@@ -100,6 +101,10 @@ pub const CONSENT_GIVEN: &str =
     "Звук с микрофона отправляется в Google, пока включено прослушивание.";
 pub const CONSENT_NONE: &str = "Согласие на отправку голоса в Google не дано.";
 pub const CONSENT_REVOKE: &str = "Отозвать согласие";
+pub const WORKER_CONSENT_GIVEN: &str =
+    "Во время задач снимки экрана отправляются в Anthropic (Claude Code).";
+pub const WORKER_CONSENT_NONE: &str = "Согласие на отправку снимков экрана в Anthropic не дано.";
+pub const WORKER_CONSENT_REVOKE: &str = "Отозвать согласие на снимки экрана";
 pub const TALKER_TITLE: &str = "Голос";
 pub const MODEL: &str = "Модель";
 pub const VOICE: &str = "Голос (пусто — по умолчанию)";

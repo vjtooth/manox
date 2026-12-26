@@ -29,7 +29,7 @@ As built: the capsule is 96×24 while idle, 320×44 with one line (a voice phase
 
 ## 3. Panel
 
-- **Conversation**: user and talker turns from the transcripts, with timestamps. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена"). Settings shows whether consent is given and has "Отозвать согласие", which also stops listening.
+- **Conversation**: user and talker turns from the transcripts, with timestamps. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена"). Settings shows whether consent is given and has "Отозвать согласие", which also stops listening. It shows the same for screenshots sent to Anthropic, with "Отозвать согласие на снимки экрана", which also stops the running job. When both disclosures are open, the newer one is shown first.
 - **Jobs**: one row per job, newest first, with its status, elapsed time, result and expandable step log. A bar on the left repeats the state as a colour. The active job has "Отменить". Before the first job the panel shows a second disclosure: screenshots go to Anthropic.
 - **Settings**:
   - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;
@@ -42,6 +42,7 @@ As built: the capsule is 96×24 while idle, 320×44 with one line (a voice phase
 
 - The talker confirms a delegation in one short phrase and keeps talking. It never says "done" before the worker result arrives.
 - Progress is voiced only at milestones (started, waiting for confirm, finished, failed), not every step. The capsule shows every step.
+- When the user takes the mouse or keyboard back during a job, the job ends as "Не удалось" with that reason. The user repeats the task when ready.
 - "Стоп", "отмена" and "хватит" cancel the job. A new instruction replaces the current job.
 - Russian first. Other locales come later.
 

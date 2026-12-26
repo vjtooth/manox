@@ -93,6 +93,7 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
     let mut view = SettingsView {
         settings: Settings {
             voice_consent: true,
+            worker_consent: true,
             ..Default::default()
         },
         damaged: false,
@@ -202,11 +203,11 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         ),
         (
             "panel-consent",
-            panel_scene(|p| p.consent = Some(Prompt::Consent)),
+            panel_scene(|p| p.consent = vec![Prompt::Consent]),
         ),
         (
             "panel-worker-consent",
-            panel_scene(|p| p.consent = Some(Prompt::WorkerConsent)),
+            panel_scene(|p| p.consent = vec![Prompt::WorkerConsent]),
         ),
         ("jobs-empty", jobs_scene([])),
         (
@@ -242,6 +243,10 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
             ]),
         ),
         (
+            "jobs-paused",
+            jobs_scene([job(1, JobState::Failed, i18n::WORKER_PAUSED)]),
+        ),
+        (
             "panel-offline",
             panel_scene(|p| {
                 p.listening = true;
@@ -261,6 +266,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                     v.settings.headphones = true;
                     v.settings.voice = "Puck".into();
                     v.settings.voice_consent = false;
+                    v.settings.worker_consent = false;
                 },
                 |_| {},
             ),

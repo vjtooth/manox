@@ -1,5 +1,7 @@
 //! The orchestrator: one desktop job at a time, cancellable at any moment.
 //! Dropping a worker's future kills its process tree, so cancel, replace and timeout are all "drop".
+//! The drop blocks until the processes are gone, so each job has its own thread: the runtime's
+//! threads also carry the audio and the connection of the talker.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -8,7 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::task::AbortHandle;
+use tokio::sync::oneshot;
 
 use crate::i18n;
 use crate::workers::{Progress, Worker};
@@ -59,7 +61,8 @@ type Sink = Box<dyn Fn(&Job) + Send + Sync>;
 struct State {
     jobs: VecDeque<Job>,
     last: u32,
-    running: Option<AbortHandle>,
+    /// Dropping it cancels the running job.
+    running: Option<oneshot::Sender<()>>,
 }
 
 struct Inner {
@@ -119,14 +122,32 @@ impl Jobs {
             state.jobs.pop_front();
         }
         state.jobs.push_back(job);
-        let run = self.inner.clone().run(n, task);
-        state.running = Some(self.rt.spawn(run).abort_handle());
+        let (cancel, cancelled) = oneshot::channel::<()>();
+        state.running = Some(cancel);
+        let (inner, rt) = (self.inner.clone(), self.rt.clone());
+        std::thread::spawn(move || {
+            rt.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = cancelled => {}
+                    () = inner.run(n, task) => {}
+                }
+            });
+        });
         n
     }
 
     /// Cancels the active job and returns its number.
     pub fn cancel(&self) -> Option<u32> {
         self.inner.cancel(&mut self.inner.lock())
+    }
+
+    /// Cancels job `n`, or nothing if it is no longer the active one.
+    pub fn cancel_job(&self, n: u32) {
+        let mut state = self.inner.lock();
+        if state.last == n {
+            self.inner.cancel(&mut state);
+        }
     }
 
     #[cfg(test)]
@@ -164,9 +185,7 @@ impl Inner {
     }
 
     fn cancel(&self, state: &mut State) -> Option<u32> {
-        if let Some(task) = state.running.take() {
-            task.abort();
-        }
+        state.running = None;
         let job = state.jobs.back_mut().filter(|j| j.state.active())?;
         job.end(JobState::Cancelled, String::new());
         (self.sink)(job);
@@ -189,7 +208,7 @@ impl Inner {
     }
 
     async fn run(self: Arc<Self>, n: u32, task: String) {
-        // Taken first, so on abort it is released after the worker's processes are dead.
+        // Taken first, so on cancel it is released after the worker's processes are dead.
         let _desktop = self.desktop.lock().await;
         if !self.update(n, |j| j.state = JobState::Running) {
             return;
@@ -200,10 +219,9 @@ impl Inner {
             while let Some(progress) = rx.recv().await {
                 self.update(n, |j| match progress {
                     Progress::Step { text, .. } => {
-                        j.waiting_confirm = false;
                         j.steps.push(Step { at: now_ms(), text });
                     }
-                    Progress::WaitingConfirm => j.waiting_confirm = true,
+                    Progress::WaitingConfirm(waiting) => j.waiting_confirm = waiting,
                 });
             }
         };
@@ -257,6 +275,13 @@ mod tests {
         }
     }
 
+    struct SlowEnd;
+    impl Drop for SlowEnd {
+        fn drop(&mut self) {
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    }
+
     impl Worker for Fake {
         fn run(
             &self,
@@ -278,10 +303,15 @@ mod tests {
                 let _ = progress.send(step("one"));
                 match task.as_str() {
                     "hang" => std::future::pending().await,
+                    "slow end" => {
+                        let _slow = SlowEnd;
+                        std::future::pending().await
+                    }
                     "crash" => Err("crashed".into()),
                     "confirm" => {
-                        let _ = progress.send(Progress::WaitingConfirm);
+                        let _ = progress.send(Progress::WaitingConfirm(true));
                         let _ = progress.send(step("two"));
+                        let _ = progress.send(Progress::WaitingConfirm(false));
                         Ok("ok".into())
                     }
                     _ => Ok("ok".into()),
@@ -345,6 +375,7 @@ mod tests {
                 (Running, false),
                 (Running, false),
                 (Running, true),
+                (Running, true),
                 (Running, false),
                 (Done, false)
             ]
@@ -372,6 +403,30 @@ mod tests {
             states,
             [JobState::Cancelled, JobState::Cancelled, JobState::Done]
         );
+    }
+
+    /// The runtime of this test has one thread: were the wait on it, nothing else would run.
+    #[tokio::test]
+    async fn jobs_waiting_for_dead_processes_does_not_block_the_runtime() {
+        let (jobs, mut rx, alive) = jobs(LIMIT);
+        jobs.delegate("slow end".into());
+        until(&mut rx, 1, JobState::Running).await;
+        jobs.delegate("fine".into());
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(alive.load(Ordering::SeqCst), 1, "still ending");
+        until(&mut rx, 2, JobState::Done).await;
+    }
+
+    #[tokio::test]
+    async fn jobs_cancel_by_number_spares_other_jobs() {
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        jobs.delegate("hang".into());
+        jobs.delegate("hang".into());
+        until(&mut rx, 2, JobState::Running).await;
+        jobs.cancel_job(1);
+        assert_eq!(jobs.list()[1].state, JobState::Running);
+        jobs.cancel_job(2);
+        assert_eq!(jobs.list()[1].state, JobState::Cancelled);
     }
 
     #[tokio::test]

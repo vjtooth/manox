@@ -11,8 +11,8 @@ pub mod selftest;
 pub enum Progress {
     /// A Russian step line. `action`: the worker called a tool, not just said something.
     Step { text: String, action: bool },
-    /// DeskDive waits for the user to approve an action on screen, until the next `Step`.
-    WaitingConfirm,
+    /// Whether DeskDive waits for the user to approve an action on screen.
+    WaitingConfirm(bool),
 }
 
 /// `Ok`: the 1-3 sentence result. `Err`: a short Russian reason.

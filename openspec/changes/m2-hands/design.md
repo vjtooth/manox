@@ -34,32 +34,32 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 4. **Stream to steps.** Each `assistant` content block is mapped:
    - `tool_use mcp__deskdive__desktop_observe` → "Смотрю на экран";
    - `desktop_act` → "Действую: <action from input>";
-   - `session_resume` → "Возобновляю сессию";
    - `open_app X` → "Запускаю X";
    - typed text is never repeated in a step;
    - a short assistant `text` → the step text itself, truncated to 80 characters.
 
-   A tool result containing `reviewing` or a confirm-card marker sets `waiting_confirm`. The final `result.result` becomes the job result. `is_error` or a non-success subtype means `failed`. This is a pure mapping function with fixture tests from a recorded stream.
+   A tool result that reports `reviewing` sets `waiting_confirm`. Only `desktop_act`, `open_app` or a result that no longer reports it ends the wait; looking at the screen does not. A result that reports `paused`, `terminated` or `editing` ends the job (decision 11). The final `result.result` becomes the job result. `is_error` or a non-success subtype means `failed`. This is a pure mapping function with fixture tests from a recorded stream.
 5. **Process-tree kill.**
-   - **Windows:** every worker process is started suspended, put into a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumed. `open_app` starts apps with `CREATE_BREAKAWAY_FROM_JOB`, so they survive the job. Cancel calls `TerminateJobObject`. If Manox itself dies, the OS closes the handle and the tree dies. Alternative considered: `taskkill /T /F` (ARCHITECTURE §4), which misses descendants re-parented after their parent died.
-   - **macOS:** spawn with `process_group(0)`, then `kill(-pgid, SIGTERM)`, and `SIGKILL` after 1.5 s.
+   - **Windows:** every worker process is started suspended, put into a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumed. `open_app` starts apps with `CREATE_BREAKAWAY_FROM_JOB`, so they survive the job. That needs `JOB_OBJECT_LIMIT_BREAKAWAY_OK`, which Windows grants to the whole job, not to one process. Accepted: only claude, deskdive and Manox run in the job, and the worker has no shell. Cancel calls `TerminateJobObject`. If Manox itself dies, the OS closes the handle and the tree dies. Alternative considered: `taskkill /T /F` (ARCHITECTURE §4), which misses descendants re-parented after their parent died.
+   - **macOS:** spawn with `process_group(0)`, then `kill(-pgid, SIGTERM)`, and `SIGKILL` after 1.5 s. The leader is reaped while waiting; as a zombie it would keep the group alive for the whole 1.5 s.
 
-   This lives in `platform/`.
+   This lives in `platform/`. The wait blocks, so each job runs on its own thread and not on the two runtime threads that also carry audio and the WebSocket.
 6. **Talker integration.**
    - The tool declarations are added to the `setup`.
    - On a `toolCall`, the core answers with a `toolResponse` at once: `{status: started, job}` for `delegate_task`; the status snapshot for `task_status`; `{status: cancelled|no_job}` for `cancel_task`.
    - Milestones are sent as `clientContent` user turns with text `[WORKER #n] <state>: <text>` and `turnComplete: true`. If the talker is speaking, they are queued until its `turnComplete`, so the answer is not cut.
    - The system instruction explains the tools, the stop words, "never claim done early" and milestone-only voicing.
-7. **Consent and settings.** A `worker_consent: bool` field is added to settings. The disclosure is `Prompt::WorkerConsent`, shown in the panel in the same dialog as the M1 consent. "Отмена" drops the waiting task and tells the talker.
+7. **Consent and settings.** A `worker_consent: bool` field is added to settings. The disclosure is `Prompt::WorkerConsent`, shown in the panel in the same dialog as the M1 consent. "Отмена" or Esc drops the waiting task and tells the talker. A task that has waited for 2 minutes no longer starts, because the user may have moved on. The panel keeps both disclosures when both are open. The consent is withdrawn in Settings, like the voice consent; that also stops the running job.
 8. **Timeout** uses `tokio::time::timeout` around the job, with the cancel path on expiry.
 
 9. **UI in Rune** (`src/ui/`, after `ui-rune`).
    - **Capsule:** the voice phase and the job are one text line each, so it is 96×24, 320×44 or 320×68. The ring is the `Loader` of `rune-kit`, limited to 15 fps because the CPU draws the capsule; it stands still under reduced motion.
    - **Jobs tab:** the panel state keeps the last 50 jobs, as it keeps the transcript, so the core needs no list call. The step log is a `Collapsible`. Elapsed seconds come from the panel's `poll` hook, which asks for a wake-up once a second only while the Jobs tab is selected and a job is active.
-   - **"Отменить"** calls `Jobs::cancel` on the runtime, not through the voice actor, so it works while the actor waits for an audio device.
+   - **"Отменить"** calls `Jobs::cancel_job(n)` on the runtime, not through the voice actor, so it works while the actor waits for an audio device.
    - **Quit:** Rune ends the process without returning from `run`, so `Jobs::stop` runs in Rune's `fast_exit` callback (3 s at most, windows already hidden).
    - Every job state has a headless scene.
-10. **Worker text and task starts.** Worker text can carry instructions from the screen. After a report or a `task_status` answer the core refuses `delegate_task` until the user speaks. A hotkey press during that turn lifts the block only when the server has ended the turn, because its tool calls can still arrive. A lost connection does not lift it: the report can be delivered after the reconnect.
+10. **Worker text and task starts.** Worker text can carry instructions from the screen. After a report or a `task_status` answer the core refuses `delegate_task` until the user speaks. A hotkey press during that turn lifts the block only when the server has ended the turn with `turnComplete` (`interrupted` is not enough), because its tool calls can still arrive. A lost connection does not lift it: the report can be delivered after the reconnect.
+11. **A pause ends the job.** DeskDive 0.4.1 pauses when the user touches the mouse or keyboard, stops on a double Esc, and can only be resumed by the user on the desktop. Its MCP tool `session_resume` only reads the state. It can also pause for a technical reason, and MCP does not tell the two apart. So the worker gets no rule about it: Manox ends the job as `failed`, and the talker is told. Holding the job was considered, but then a running worker would wait next to a user who has taken over.
 
 ## Risks / Trade-offs
 
@@ -68,6 +68,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 - [DeskDive foreground lock #161] → Launch apps through `open_app` (ShellExecute).
 - [An outer job object forbids breakaway, for example in some terminals] → The app starts inside the tree and closes with the job. This does not affect Manox started normally.
 - [The worker can open any web page, with data in the address] → Accepted. It controls the browser and the keyboard anyway, so a filter in `open_app` would not stop it. The worker prompt treats screen text as data, and the user sees every step.
+- [In always-listening mode any speech the microphone hears lifts the task block of decision 10, for example a video on a page the worker opened] → Accepted. The microphone cannot tell who speaks. Push-to-talk, the default, needs a key press.
 
 ## Open Questions
 

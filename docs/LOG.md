@@ -275,3 +275,17 @@
   - Security review: a hotkey press during a worker report no longer lets a late tool call of that report start a task, and the last step in `task_status` is cleaned and marked as untrusted like the result. A second round: the block also survives a lost connection, because a report can be delivered after the reconnect, and "стоп" or listening off drops a task that still waits for the consent. Not changed: `open_app` checks names that are not on PATH only against its refuse list, and it still opens any http(s) address, because the worker controls the browser and the keyboard anyway.
 - Verified headless on Windows: `cargo test` 78 passed, `cargo fmt --check` and clippy with and without `ui-check` clean, `openspec validate --all --strict` 12 of 12. All 31 scenes render, and the new images were looked at. That showed cut tab names, which the automatic check does not report; the tabs now fill the width. The launcher answers over MCP and refuses `cmd`.
 - Not verified: everything that needs the desktop, audio, a key or a person. That is `--selftest worker` and its success rate, tasks by voice, a real confirm card, the live capsule and Jobs tab, "Отменить" and "Выход" during a real job, the crash check, and a run on macOS (CI compiles it and runs the tests).
+
+## 2026-12-26 — M2: fixes from the security check and the review of PR 4
+
+- Requested: fix 7 security findings and 9 review findings on `feat/m2-hands`. Headless only, no merge.
+- Shipped:
+  - A DeskDive pause ends the job, and the talker is told. The rule to call `session_resume` is gone: the user causes the pause, and MCP cannot lift it.
+  - Each job runs on its own thread, so waiting for dead processes does not hold the audio and WebSocket threads. On macOS the leader is reaped while waiting.
+  - The worker consent can be withdrawn in Settings; that stops the running job. A task that waited 2 minutes for the consent does not start. The talker hears about a late start. Both disclosures can be open.
+  - The confirm-card wait ends on an action or another DeskDive state, not on a look at the screen. The state is now also read from DeskDive's errors and from the answer of the action that opened the card.
+  - A report that could not be sent is kept. `interrupted` no longer lifts the task block. Several jobs replaced by voice stay unreported. A lost tool answer is logged by tool name.
+  - "Отменить" cancels only the job of its row. Elapsed time is right as soon as the Jobs tab opens. `open` on macOS checks for `http://` and `https://`.
+- Accepted limits: any process in the Windows job could break away from it; in always-listening mode any speech the microphone hears can lift the task block.
+- Verified on Windows: `cargo test --features ui-check` 86 passed, clippy clean with and without `ui-check`, `openspec validate --all --strict` 12 of 12. All 32 scenes rendered; the changed ones (`settings`, `settings-always`, `jobs-paused`) looked at. A copy of npm's `claude.cmd` shim passed every argument to Node, the empty ones included. The pause behaviour comes from the source of DeskDive 0.4.1.
+- Not tested: a real DeskDive pause or confirm card, a real npm installation of Claude Code, the live window, voice, running on macOS outside CI.

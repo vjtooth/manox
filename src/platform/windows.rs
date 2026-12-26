@@ -20,11 +20,16 @@ pub fn kill_process_tree(pid: u32) {
 
 /// A child and everything it starts, held in a Job Object. Dropping it kills them all; if Manox
 /// dies, the OS closes the handle and does the same.
-pub struct ProcessTree(windows_sys::Win32::Foundation::HANDLE);
+pub struct ProcessTree {
+    pub child: tokio::process::Child,
+    _job: Job,
+}
+
+struct Job(windows_sys::Win32::Foundation::HANDLE);
 
 // SAFETY: a job handle is a kernel object reference, usable from any thread.
-unsafe impl Send for ProcessTree {}
-unsafe impl Sync for ProcessTree {}
+unsafe impl Send for Job {}
+unsafe impl Sync for Job {}
 
 #[link(name = "ntdll")]
 unsafe extern "system" {
@@ -32,19 +37,19 @@ unsafe extern "system" {
 }
 
 /// Spawns `cmd` inside a new process tree, without a console window.
-pub fn spawn_tree(
-    cmd: &mut tokio::process::Command,
-) -> std::io::Result<(tokio::process::Child, ProcessTree)> {
+pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessTree> {
     use std::io::Error;
     use windows_sys::Win32::System::JobObjects::*;
     use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
-    // SAFETY: null attributes and name are allowed; the handle is owned by `tree` from here on.
+    // SAFETY: null attributes and name are allowed; the handle is owned by `tree_job` from here on.
     let job = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
     if job.is_null() {
         return Err(Error::last_os_error());
     }
-    let tree = ProcessTree(job);
-    // BREAKAWAY_OK lets only `open_app` start programs outside the tree (see `launch_detached`).
+    let tree_job = Job(job);
+    // BREAKAWAY_OK lets `launch_detached` start the user's apps outside the tree. Windows has no
+    // such right for one process only: anything in the job could ask for it. The worker has no
+    // shell, so only claude, deskdive and Manox run in here, and only Manox asks.
     // SAFETY: the struct is plain data, and the pointer and size match it.
     let ok = unsafe {
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -66,7 +71,7 @@ pub fn spawn_tree(
         .kill_on_drop(true)
         .spawn()?;
     let process = child.raw_handle().ok_or(std::io::ErrorKind::NotFound)?;
-    // SAFETY: both handles are valid: `child` and `tree` are alive.
+    // SAFETY: both handles are valid: `child` and `tree_job` are alive.
     if unsafe { AssignProcessToJobObject(job, process) } == 0 {
         let e = Error::last_os_error();
         let _ = child.start_kill();
@@ -76,11 +81,15 @@ pub fn spawn_tree(
     if unsafe { NtResumeProcess(process) } < 0 {
         return Err(Error::other("NtResumeProcess"));
     }
-    Ok((child, tree))
+    Ok(ProcessTree {
+        child,
+        _job: tree_job,
+    })
 }
 
-impl Drop for ProcessTree {
+impl Drop for Job {
     /// Returns once every process is gone (at most 2 s), so the next job finds DeskDive free.
+    /// Blocks: not for a runtime thread.
     fn drop(&mut self) {
         use windows_sys::Win32::Foundation::CloseHandle;
         use windows_sys::Win32::System::JobObjects::*;
@@ -169,8 +178,8 @@ mod tests {
         let mut cmd = tokio::process::Command::new("powershell");
         cmd.args(["-NoProfile", "-Command", script])
             .stdout(std::process::Stdio::piped());
-        let (mut child, tree) = spawn_tree(&mut cmd).unwrap();
-        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let mut tree = spawn_tree(&mut cmd).unwrap();
+        let mut lines = BufReader::new(tree.child.stdout.take().unwrap()).lines();
         let pid = tokio::time::timeout(Duration::from_secs(20), lines.next_line())
             .await
             .unwrap()

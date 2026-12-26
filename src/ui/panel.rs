@@ -78,8 +78,9 @@ pub struct Panel {
     pub listening: bool,
     pub phase: Option<PhaseInfo>,
     pub latency: Option<u64>,
-    /// The open disclosure: `Prompt::Consent` or `Prompt::WorkerConsent`.
-    pub consent: Option<Prompt>,
+    /// The open disclosures, `Prompt::Consent` and `Prompt::WorkerConsent`. The last one is shown,
+    /// and the one below comes back after its answer.
+    pub consent: Vec<Prompt>,
     pub error: Option<&'static str>,
     pub turns: VecDeque<Turn>,
     /// Newest first.
@@ -109,7 +110,7 @@ impl Default for Panel {
             listening: false,
             phase: None,
             latency: None,
-            consent: None,
+            consent: Vec::new(),
             error: None,
             turns: VecDeque::new(),
             jobs: VecDeque::new(),
@@ -158,6 +159,7 @@ impl Panel {
     /// The panel was opened or asked for again.
     pub fn shown(&mut self, settings: bool, tx: &mut Tx) {
         self.error = None;
+        self.now = now_ms(tx);
         if settings {
             self.tab = Tab::Settings;
             tx.focus_when_shown("tab-settings", true);
@@ -169,7 +171,8 @@ impl Panel {
     pub fn prompt(&mut self, prompt: Prompt, tx: &mut Tx) {
         match prompt {
             Prompt::Consent | Prompt::WorkerConsent => {
-                self.consent = Some(prompt);
+                self.consent.retain(|open| *open != prompt);
+                self.consent.push(prompt);
                 tx.focus_when_shown("consent-accept", true);
             }
             Prompt::NoKey => {
@@ -201,10 +204,10 @@ impl Panel {
         self.jobs.push_front(job);
     }
 
-    fn cancel_job(&mut self) {
+    fn cancel_job(&mut self, n: u32) {
         if let Some(core) = &self.core {
             let jobs = core.jobs.clone();
-            core.rt.spawn(async move { jobs.cancel() });
+            core.rt.spawn(async move { jobs.cancel_job(n) });
         }
     }
 
@@ -226,10 +229,13 @@ impl Panel {
     }
 
     fn accept_consent(&mut self) {
-        match self.consent.take() {
+        match self.consent.pop() {
             Some(Prompt::WorkerConsent) => self.spawn(
                 |voice| async move { voice.worker_consent_accept().await },
-                |s, result, _| s.start_result(result),
+                |s, result, _| {
+                    s.start_result(result);
+                    s.reload_settings(None);
+                },
             ),
             _ => self.spawn(
                 |voice| async move { voice.consent_accept().await },
@@ -242,7 +248,7 @@ impl Panel {
     }
 
     fn decline_consent(&mut self) {
-        if let (Some(Prompt::WorkerConsent), Some(core)) = (self.consent.take(), &self.core) {
+        if let (Some(Prompt::WorkerConsent), Some(core)) = (self.consent.pop(), &self.core) {
             core.voice.worker_consent_decline();
         }
     }
@@ -352,12 +358,12 @@ impl Panel {
 
     /// Applies the text fields when one of them changed.
     fn commit_fields(&mut self) {
-        self.apply(|_| {}, false);
+        self.apply(|_| {}, None);
     }
 
-    /// Sends the edited settings to the core. It ignores `voice_consent`: consent is only
-    /// withdrawn by the explicit flag.
-    fn apply(&mut self, change: impl FnOnce(&mut Settings), withdraw_consent: bool) {
+    /// Sends the edited settings to the core. It ignores the consents in them: one is only
+    /// withdrawn by naming it in `withdraw`.
+    fn apply(&mut self, change: impl FnOnce(&mut Settings), withdraw: Option<Prompt>) {
         let mut next = self.saved.clone();
         let model = self.model.text.trim();
         if !model.is_empty() {
@@ -366,7 +372,7 @@ impl Panel {
         next.voice = self.voice.text.trim().into();
         next.hotkey = self.hotkey.text.trim().into();
         change(&mut next);
-        if next == self.saved && !withdraw_consent {
+        if next == self.saved && withdraw.is_none() {
             // Nothing to save, but an emptied model or added spaces go back to the saved text.
             self.fill(next);
             return;
@@ -375,7 +381,7 @@ impl Panel {
         self.pending += 1;
         self.spawn(
             // Sent here, not inside the task, so quick changes reach the core in order.
-            move |voice| voice.set_settings(next, withdraw_consent),
+            move |voice| voice.set_settings(next, withdraw),
             // Reload either way: a refused change puts the saved values back in the fields.
             |s, result, _| {
                 s.pending -= 1;
@@ -404,13 +410,17 @@ impl Panel {
     }
 }
 
+fn now_ms(tx: &mut Tx) -> u64 {
+    let now = tx.wall_time().duration_since(UNIX_EPOCH);
+    now.map_or(0, |d| d.as_millis() as u64)
+}
+
 /// Counts the seconds of the active job while its row can be seen.
 pub fn poll(s: &mut Panel, _: f64, tx: &mut Tx) -> bool {
     if s.tab != Tab::Jobs || !s.jobs.front().is_some_and(|j| j.state.active()) {
         return false;
     }
-    let now = tx.wall_time().duration_since(UNIX_EPOCH);
-    let now = now.map_or(0, |d| d.as_millis() as u64);
+    let now = now_ms(tx);
     tx.wake_after(Duration::from_secs(1));
     let changed = s.now / 1000 != now / 1000;
     if changed {
@@ -434,7 +444,12 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         .padding(20.0)
         .gap(14.0)
         .fill(k.c.bg_deep)
-        .on_escape(|_: &mut Panel, tx| tx.close_window())
+        .on_escape(|s: &mut Panel, tx| {
+            if s.consent.last() == Some(&Prompt::WorkerConsent) {
+                s.decline_consent();
+            }
+            tx.close_window();
+        })
         .child(
             row()
                 .key("top")
@@ -452,7 +467,7 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
     if let Some(ms) = s.latency {
         root = root.child(note(&k, i18n::first_audio(ms)).key("latency"));
     }
-    if let Some(prompt) = s.consent {
+    if let Some(&prompt) = s.consent.last() {
         root = root.child(consent(prompt, &k));
     }
     if let Some(error) = s.error {
@@ -466,9 +481,12 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         tabs = tabs.segment_key(i, key).controls(i, "view");
     }
     root = root.child(
-        tabs.on_pick(|s: &mut Panel, i, _| s.tab = TABS[i].0)
-            .build(&k)
-            .key("tabs"),
+        tabs.on_pick(|s: &mut Panel, i, tx| {
+            s.tab = TABS[i].0;
+            s.now = now_ms(tx);
+        })
+        .build(&k)
+        .key("tabs"),
     );
     let page = match s.tab {
         Tab::Conversation => conversation(s, &k)
@@ -675,7 +693,7 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
         row = row.child(
             rune::row().child(
                 Button::new(i18n::JOB_CANCEL)
-                    .on_press(|s: &mut Panel| s.cancel_job())
+                    .on_press(move |s: &mut Panel| s.cancel_job(n))
                     .build(k)
                     .label(i18n::job_cancel_of(n))
                     .key("cancel"),
@@ -730,14 +748,9 @@ fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {
             } else {
                 ListenMode::PushToTalk
             };
-            s.apply(move |n| n.listen_mode = mode, false);
+            s.apply(move |n| n.listen_mode = mode, None);
         })
         .build(k, layer);
-    let (consent, given) = if s.saved.voice_consent {
-        (i18n::CONSENT_GIVEN, true)
-    } else {
-        (i18n::CONSENT_NONE, false)
-    };
     page = page
         .child(Field::new().label(i18n::MODE).control(mode).build(k))
         .child(
@@ -745,23 +758,49 @@ fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {
                 .label(i18n::HEADPHONES)
                 .on_toggle(|s: &mut Panel| {
                     let on = !s.saved.headphones;
-                    s.apply(move |n| n.headphones = on, false);
+                    s.apply(move |n| n.headphones = on, None);
                 })
                 .build(k)
                 .key("headphones"),
-        )
-        .child(note(k, consent).key("consent-state"));
-    if given {
-        page = page.child(
-            row().child(
-                Button::new(i18n::CONSENT_REVOKE)
-                    .on_press(|s: &mut Panel| s.apply(|_| {}, true))
-                    .build(k)
-                    .key("consent-revoke"),
-            ),
         );
+    let voice = if s.saved.voice_consent {
+        i18n::CONSENT_GIVEN
+    } else {
+        i18n::CONSENT_NONE
+    };
+    page = page.child(note(k, voice).key("consent-state"));
+    if s.saved.voice_consent {
+        page = page.child(revoke(
+            "consent-revoke",
+            i18n::CONSENT_REVOKE,
+            Prompt::Consent,
+            k,
+        ));
+    }
+    let worker = if s.saved.worker_consent {
+        i18n::WORKER_CONSENT_GIVEN
+    } else {
+        i18n::WORKER_CONSENT_NONE
+    };
+    page = page.child(note(k, worker).key("worker-consent-state"));
+    if s.saved.worker_consent {
+        page = page.child(revoke(
+            "worker-consent-revoke",
+            i18n::WORKER_CONSENT_REVOKE,
+            Prompt::WorkerConsent,
+            k,
+        ));
     }
     page
+}
+
+fn revoke(key: &'static str, label: &str, consent: Prompt, k: &Kit) -> El {
+    row().child(
+        Button::new(label)
+            .on_press(move |s: &mut Panel| s.apply(|_| {}, Some(consent)))
+            .build(k)
+            .key(key),
+    )
 }
 
 /// A text setting: applied on Enter and when the field loses focus.
@@ -868,12 +907,12 @@ mod tests {
             hotkey_taken: false,
         };
         let mut p = Panel::default();
-        p.apply(|n| n.headphones = true, false);
+        p.apply(|n| n.headphones = true, None);
         p.voice.replace_text("Puck");
         p.commit_fields();
         // The answer to an earlier change arrives while later ones are under way.
         p.show_settings(view(Settings::default()));
-        p.apply(|n| n.listen_mode = ListenMode::Always, false);
+        p.apply(|n| n.listen_mode = ListenMode::Always, None);
         let all = Settings {
             headphones: true,
             voice: "Puck".into(),
@@ -886,6 +925,18 @@ mod tests {
         p.show_settings(view(Settings::default()));
         assert_eq!(p.saved, Settings::default());
         assert_eq!(p.voice.text, "");
+    }
+
+    #[test]
+    fn panel_voice_consent_does_not_replace_the_worker_one() {
+        let mut p = Panel {
+            consent: vec![Prompt::Consent, Prompt::WorkerConsent],
+            ..Default::default()
+        };
+        p.accept_consent();
+        assert_eq!(p.consent, [Prompt::Consent]);
+        p.decline_consent();
+        assert!(p.consent.is_empty());
     }
 
     #[test]

@@ -5,30 +5,33 @@ pub fn attach_parent_console() {}
 pub fn kill_process_tree(_pid: u32) {}
 
 /// A child and everything it starts, as one process group. Dropping it kills the group.
-pub struct ProcessTree(i32);
+pub struct ProcessTree {
+    pub child: tokio::process::Child,
+    group: i32,
+}
 
 /// Spawns `cmd` as the leader of a new process group.
-pub fn spawn_tree(
-    cmd: &mut tokio::process::Command,
-) -> std::io::Result<(tokio::process::Child, ProcessTree)> {
+pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessTree> {
     let child = cmd.process_group(0).kill_on_drop(true).spawn()?;
-    let pid = child.id().ok_or(std::io::ErrorKind::NotFound)?;
-    Ok((child, ProcessTree(pid as i32)))
+    let group = child.id().ok_or(std::io::ErrorKind::NotFound)? as i32;
+    Ok(ProcessTree { child, group })
 }
 
 impl Drop for ProcessTree {
-    /// SIGTERM, then SIGKILL after 1.5 s for whatever is left.
+    /// SIGTERM, then SIGKILL after 1.5 s for whatever is left. Blocks: not for a runtime thread.
     fn drop(&mut self) {
         // SAFETY: plain signals to our own process group; signal 0 only checks that it exists.
         unsafe {
-            libc::kill(-self.0, libc::SIGTERM);
+            libc::kill(-self.group, libc::SIGTERM);
             for _ in 0..150 {
-                if libc::kill(-self.0, 0) != 0 {
+                // Reaps the leader: as a zombie it would keep the group alive.
+                let _ = self.child.try_wait();
+                if libc::kill(-self.group, 0) != 0 {
                     return;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(10));
             }
-            libc::kill(-self.0, libc::SIGKILL);
+            libc::kill(-self.group, libc::SIGKILL);
         }
     }
 }
@@ -41,8 +44,35 @@ pub fn launch_detached(args: &[&str]) -> bool {
 /// Opens an app by name or a web page. Never passes arguments.
 pub fn shell_open(target: &str) -> bool {
     let mut cmd = std::process::Command::new("open");
-    if !target.starts_with("http") {
+    if !(target.starts_with("https://") || target.starts_with("http://")) {
         cmd.arg("-a");
     }
     cmd.arg(target).status().is_ok_and(|s| s.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[tokio::test]
+    async fn process_tree_dies_on_drop() {
+        use tokio::io::{AsyncBufReadExt, BufReader};
+        let mut cmd = tokio::process::Command::new("sh");
+        cmd.args(["-c", "sleep 60 & echo $!; wait"])
+            .stdout(std::process::Stdio::piped());
+        let mut tree = spawn_tree(&mut cmd).unwrap();
+        let mut lines = BufReader::new(tree.child.stdout.take().unwrap()).lines();
+        let pid: i32 = lines.next_line().await.unwrap().unwrap().parse().unwrap();
+        let start = Instant::now();
+        drop(tree);
+        // Well under the 1.5 s limit: the reaped leader does not hold the group.
+        assert!(start.elapsed() < Duration::from_secs(1));
+        // SAFETY: signal 0 only checks that the process exists.
+        assert_ne!(
+            unsafe { libc::kill(pid, 0) },
+            0,
+            "grandchild {pid} survived"
+        );
+    }
 }
