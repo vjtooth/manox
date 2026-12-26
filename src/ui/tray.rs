@@ -33,11 +33,11 @@ pub enum Face {
 }
 
 impl Face {
-    /// What the user must know first wins: an error, then an open confirm card.
+    /// What the user must know first wins: an error, then an open question.
     pub fn of(info: &PhaseInfo) -> Self {
         match (info.phase, &info.job) {
             (Phase::Error, _) => Self::Error,
-            (_, Some(job)) if job.waiting_confirm => Self::Confirm,
+            (_, Some(job)) if job.confirm.is_some() => Self::Confirm,
             (Phase::Listening, _) => Self::Listen,
             (Phase::Speaking, _) => Self::Speak,
             (Phase::Idle, Some(_)) => Self::Work,
@@ -146,10 +146,10 @@ mod tests {
                 reason: None,
                 detail: String::new(),
                 hotkey: String::new(),
-                job: waiting.map(|waiting_confirm| JobLine {
+                job: waiting.map(|waiting| JobLine {
                     n: 1,
                     step: String::new(),
-                    waiting_confirm,
+                    confirm: waiting.then(String::new),
                 }),
             })
         };

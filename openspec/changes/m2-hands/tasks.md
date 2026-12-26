@@ -9,13 +9,13 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 ## 2. Claude Code worker
 
 - [x] 2.1 Probe the exact CLI flags on the installed Claude Code 2.1. Run the worker command from design decision 3 by hand with a one-line task, and confirm all of these. Record the working command in ARCHITECTURE §5.
-  - `system/init` lists only the deskdive MCP tools;
+  - `system/init` lists only our MCP tools;
   - `Read` and `Write` are unavailable;
   - nothing prompts.
 
   Done 2026-12-22: see design decision 3. No warm process, and `open_app` instead of PowerShell.
 - [ ] 2.2 Implement `workers/claude.rs`: generate `mcp.json` and the work dir, start one process per job, write the task line, read events until the result. Show "Claude Code не найден" when the CLI is missing. Verify with a test that uses a fake `claude` script emitting a recorded stream.
-- [ ] 2.3 Implement the stream-to-steps mapping (design decision 4) as a pure function, with fixtures recorded from a real run (observe, act, resume, `Start-Process`, result success and error). Verify that `cargo test claude_stream` passes.
+- [ ] 2.3 Implement the stream-to-steps mapping (design decision 4) as a pure function, with messages in the form of a real run (look, write, open_app, result success and error). Verify that `cargo test claude_stream` passes.
 
 ## 3. Orchestrator
 
@@ -45,11 +45,11 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [ ] 5.3 Check the live UI with `agent-desktop`:
   - the first delegation shows the worker consent, and the job does not start before "Согласен";
   - during a job the capsule name contains "задача #" and the step;
-  - start a long task ("открой Блокнот и напиши сто строк") and press "Отменить": the row shows "Отменена", and no `claude`, `node` or `deskdive` process from the job remains;
+  - start a long task ("открой Блокнот и напиши сто строк") and press "Отменить": the row shows "Отменена", and no `claude`, `node` or `manox --mcp-hands` process from the job remains;
   - pick "Выход" during a job: no process from the job remains;
-  - move the mouse during a job: DeskDive pauses, the job ends "Не удалось" with that reason, and the talker says so.
+  - move the mouse and type during a job: the job goes on.
 
-  Checked 2026-12-26: all but the last one. DeskDive ignores synthetic mouse moves, so it needs a hand, like the approval of a confirm card.
+  Checked 2026-12-26, still with DeskDive: all but the last one.
 - [x] 5.4 Add the withdrawal of the worker consent to Settings, with scenes for both states. Verify that `cargo test voice_late_worker_consent` passes: withdrawing stops the job, and the next task asks again.
 - [x] 5.5 Hide the capsule while there is no voice phase and no job. Verify with `cargo test capsule_` and `cargo test ui_`.
 - [x] 5.6 Tap to talk: a short press keeps listening until silence. Verify with `cargo test voice_tap`.
@@ -64,8 +64,16 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
 ## 7. Integration check
 
-- [x] 7.1 Run `manox --selftest worker` 10 times. Verify a success rate of at least 9/10 (PRD §6), and record it in LOG. Count failures caused by DeskDive #161 separately.
-- [x] 7.2 Run a crash-safety check: start a long job, kill `manox.exe` from Task Manager, and verify that no `claude`, `node` or `deskdive` process from the job survives (the Job Object closes them).
+- [x] 7.1 Run `manox --selftest worker` 10 times. Verify a success rate of at least 9/10 (PRD §6), and record it in LOG. Done with DeskDive; see 8.5.
+- [x] 7.2 Run a crash-safety check: start a long job, kill `manox.exe` from Task Manager, and verify that no process from the job survives (the Job Object closes them).
+
+## 8. Own hands instead of DeskDive
+
+- [x] 8.1 `hands.rs` and `platform/windows/hands.rs`: tools, private windows, background work. Verify with `cargo test hands_` and by hand on Notepad and a page in Edge behind another window.
+- [x] 8.2 The question: rules, `workers/ask.rs`, `Jobs::answer`, capsule and Jobs tab, with scenes. Verify with `cargo test hands_ask`, `ask_`, `jobs_`, `ui_`, and with the real Claude Code for a yes and a no.
+- [x] 8.3 Remove DeskDive from the code, the texts, `--diagnose` and CI.
+- [ ] 8.4 Check by hand: a voice task with a question, "Разрешить" and "Нет" in the real capsule, typing in another window meanwhile.
+- [ ] 8.5 Run `manox --selftest worker` 10 times with the new hands: at least 9 pass.
 
 ## Workflow follow-up
 

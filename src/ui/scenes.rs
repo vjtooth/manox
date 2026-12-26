@@ -32,11 +32,11 @@ fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
     }
 }
 
-fn with_job(mut info: PhaseInfo, step: &str, waiting_confirm: bool) -> PhaseInfo {
+fn with_job(mut info: PhaseInfo, step: &str, asks: bool) -> PhaseInfo {
     info.job = Some(JobLine {
         n: 2,
         step: step.into(),
-        waiting_confirm,
+        confirm: asks.then(|| i18n::sample::ASK.into()),
     });
     info
 }
@@ -51,7 +51,7 @@ fn job(n: u32, state: JobState, result: &str) -> Job {
         n,
         task: i18n::sample::TASK.into(),
         state,
-        waiting_confirm: false,
+        confirm: None,
         steps: vec![
             step(2, i18n::STEP_OBSERVE),
             step(4, i18n::sample::LONG_STEP),
@@ -179,7 +179,11 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         ),
         (
             "capsule-job-confirm",
-            capsule_scene(with_job(idle(), i18n::STEP_ACT, true)),
+            capsule_scene(with_job(idle(), i18n::STEP_CLICK, true)),
+        ),
+        (
+            "capsule-job-confirm-speaking",
+            capsule_scene(with_job(phase(Phase::Listening, None), "", true)),
         ),
         ("capsule-job-speaking", Scene::Capsule(speaking_job)),
         (
@@ -226,7 +230,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         (
             "jobs-confirm",
             jobs_scene([Job {
-                waiting_confirm: true,
+                confirm: Some(i18n::sample::ASK.into()),
                 ..job(1, JobState::Running, "")
             }]),
         ),
@@ -240,10 +244,6 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 job(2, JobState::Done, i18n::sample::JOB_RESULT),
                 job(3, JobState::Cancelled, ""),
             ]),
-        ),
-        (
-            "jobs-paused",
-            jobs_scene([job(1, JobState::Failed, i18n::WORKER_PAUSED)]),
         ),
         (
             "panel-offline",
@@ -300,7 +300,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
 }
 
 fn capsule_app(state: Capsule) -> (App<Capsule>, (f32, f32)) {
-    let size = capsule::size(capsule::lines(&state.info));
+    let size = capsule::size(capsule::lines(&state.info), capsule::asks(&state.info));
     let spec = AppSpec::new("Manox", size, Capsule::default, capsule::view);
     (App::new(spec).with_state(state), size)
 }
@@ -434,6 +434,63 @@ mod tests {
             };
             let (_, tree) = check(capsule_app(state), true);
             assert!(tree.contains(label), "{name}: {tree}");
+        }
+    }
+
+    /// The buttons of the capsule reach the worker that asked.
+    #[test]
+    fn ui_capsule_buttons_answer_the_question() {
+        use crate::jobs::Jobs;
+        use crate::workers::{Outcome, Progress, Worker};
+        use std::pin::Pin;
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        use tokio::sync::mpsc::UnboundedSender;
+
+        struct Asks;
+        impl Worker for Asks {
+            fn run(
+                &self,
+                _: String,
+                progress: UnboundedSender<Progress>,
+            ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
+                Box::pin(async move {
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    let question = i18n::sample::ASK.into();
+                    let _ = progress.send(Progress::Ask { question, reply });
+                    Ok(format!("{:?}", answer.await))
+                })
+            }
+        }
+        let tokio = tokio::runtime::Runtime::new().unwrap();
+        let (tx, rx) = channel();
+        let sink = Box::new(move |j: &Job| tx.send(j.clone()).unwrap());
+        let limit = Duration::from_secs(10);
+        let jobs = Jobs::new(tokio.handle().clone(), Box::new(Asks), limit, sink);
+        for (key, result) in [("deny", "Ok(false)"), ("allow", "Ok(true)")] {
+            let n = jobs.delegate("x".into());
+            while rx.recv_timeout(limit).unwrap().confirm.is_none() {}
+            std::thread::sleep(Duration::from_millis(600)); // a yes right away does not count
+            let mut info = with_job(phase(Phase::Idle, None), "", true);
+            info.job.as_mut().unwrap().n = n;
+            let (app, size) = capsule_app(Capsule {
+                info,
+                jobs: Some((jobs.clone(), tokio.handle().clone())),
+                ..Default::default()
+            });
+            let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+            rt.frame(1.0);
+            let elements = rt.elements();
+            let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
+            let [x, y, w, h] = button.expect(key).rect;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0);
+            let done =
+                std::iter::from_fn(|| rx.recv_timeout(limit).ok()).find(|j| !j.state.active());
+            assert_eq!(done.unwrap().result, result, "{key}");
         }
     }
 

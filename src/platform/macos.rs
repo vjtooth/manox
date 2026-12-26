@@ -6,9 +6,6 @@ pub fn animations_enabled() -> bool {
     false
 }
 
-/// The caller kills its direct child; process-group kill arrives with the workers (M2) and is run in M4.
-pub fn kill_process_tree(_pid: u32) {}
-
 /// A child and everything it starts, as one process group. Dropping it kills the group.
 pub struct ProcessTree {
     pub child: tokio::process::Child,
@@ -53,6 +50,40 @@ pub fn shell_open(target: &str) -> bool {
         cmd.arg("-a");
     }
     cmd.arg(target).status().is_ok_and(|s| s.success())
+}
+
+/// Stands in until M4 brings the hands to macOS (Accessibility API).
+pub enum NoDesktop {}
+
+impl crate::hands::Desktop for NoDesktop {
+    fn windows(&mut self) -> Vec<crate::hands::Window> {
+        match *self {}
+    }
+    fn look(&mut self, _: isize) -> Result<Vec<crate::hands::Control>, String> {
+        match *self {}
+    }
+    fn target(&mut self, _: u32) -> Result<crate::hands::Target, String> {
+        match *self {}
+    }
+    fn press(&mut self, _: u32) -> Result<(), String> {
+        match *self {}
+    }
+    fn write(&mut self, _: u32, _: &str, _: bool) -> Result<(), String> {
+        match *self {}
+    }
+    fn key(&mut self, _: u32, _: crate::hands::Key) -> Result<(), String> {
+        match *self {}
+    }
+    fn scroll(&mut self, _: u32, _: bool) -> Result<(), String> {
+        match *self {}
+    }
+    fn picture(&mut self, _: isize) -> Result<Vec<u8>, String> {
+        match *self {}
+    }
+}
+
+pub fn desktop() -> Result<NoDesktop, String> {
+    Err("only open_app works on macOS so far".into())
 }
 
 #[cfg(test)]

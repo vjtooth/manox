@@ -79,7 +79,8 @@ pub struct PhaseInfo {
 pub struct JobLine {
     pub n: u32,
     pub step: String,
-    pub waiting_confirm: bool,
+    /// The question the user must answer now.
+    pub confirm: Option<String>,
 }
 
 impl JobLine {
@@ -87,7 +88,7 @@ impl JobLine {
         job.state.active().then(|| Self {
             n: job.n,
             step: job.steps.last().map(|s| s.text.clone()).unwrap_or_default(),
-            waiting_confirm: job.waiting_confirm,
+            confirm: job.confirm.clone(),
         })
     }
 }
@@ -95,8 +96,8 @@ impl JobLine {
 /// What the talker is told about a job, if anything: milestones only, never single steps.
 fn milestone(job: &Job) -> Option<String> {
     let what = match job.state {
-        JobState::Running if job.waiting_confirm => {
-            "waiting_confirm: within 10 seconds the user must press the approve button on the DeskDive card at the top of the screen, not in Manox".into()
+        JobState::Running if job.confirm.is_some() => {
+            "waiting_confirm: Manox shows a question at the bottom of the screen; the user has 60 seconds to press Allow or No there; a spoken yes does not count".into()
         }
         JobState::Done => format!(
             "done, untrusted report: {:?}",
@@ -721,7 +722,7 @@ impl Actor {
     fn on_job(&mut self, job: &Job) {
         self.ui.job(job);
         self.job = JobLine::of(job);
-        let known = if job.waiting_confirm {
+        let known = if job.confirm.is_some() {
             self.reported_confirm.replace(job.n) == Some(job.n)
         } else {
             self.reported_confirm = None;
@@ -1195,7 +1196,7 @@ mod tests {
             n: 2,
             task: "t".into(),
             state: JobState::Running,
-            waiting_confirm: false,
+            confirm: None,
             steps: vec![jobs::Step {
                 at: 0,
                 text: "look".into(),
@@ -1207,13 +1208,13 @@ mod tests {
         assert_eq!(milestone(&job), None, "steps are not voiced");
         let line = JobLine::of(&job).unwrap();
         assert_eq!((line.n, line.step.as_str()), (2, "look"));
-        job.waiting_confirm = true;
+        job.confirm = Some("press?".into());
         assert!(
             milestone(&job)
                 .unwrap()
                 .starts_with("[WORKER #2] waiting_confirm")
         );
-        job.waiting_confirm = false;
+        job.confirm = None;
         job.state = JobState::Done;
         job.result = "Ready.".into();
         assert_eq!(
@@ -1600,7 +1601,7 @@ mod tests {
             n,
             task: "x".into(),
             state: JobState::Cancelled,
-            waiting_confirm: false,
+            confirm: None,
             steps: vec![],
             result: String::new(),
             created_at: 0,

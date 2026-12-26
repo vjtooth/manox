@@ -3,16 +3,23 @@
 use std::pin::Pin;
 
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::oneshot;
 
+pub mod ask;
 pub mod claude;
 pub mod selftest;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Progress {
     /// A Russian step line. `action`: the worker called a tool, not just said something.
     Step { text: String, action: bool },
-    /// Whether DeskDive waits for the user to approve an action on screen.
-    WaitingConfirm(bool),
+    /// The hands wait for the user's permission. A dropped `reply` is a no.
+    Ask {
+        question: String,
+        reply: oneshot::Sender<bool>,
+    },
+    /// The question is settled: answered or timed out.
+    Answered,
 }
 
 /// `Ok`: the 1-3 sentence result. `Err`: a short Russian reason.

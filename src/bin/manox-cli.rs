@@ -5,6 +5,8 @@
 #[allow(dead_code)]
 #[path = "../diagnostics.rs"]
 mod diagnostics;
+#[path = "../hands.rs"]
+mod hands;
 #[allow(dead_code)]
 #[path = "../i18n.rs"]
 mod i18n;
@@ -28,7 +30,7 @@ mod workers;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The worker's `open_app` server runs from the executable that started the worker.
+    // The worker's hands run from the executable that started the worker.
     if let Some(code) = launcher::run_args(&args) {
         std::process::exit(code);
     }

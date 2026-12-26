@@ -60,11 +60,15 @@ If the worker process exits unexpectedly, the job SHALL end as `failed` with a r
 - **THEN** the job ends `failed`, and a new delegated task runs successfully
 
 ### Requirement: Waiting for on-screen confirmation
-When the worker reports that DeskDive waits for the user to approve an action on screen, the job SHALL enter a `waiting_confirm` sub-state until the worker acts again or DeskDive no longer reports the wait. Looking at the screen SHALL NOT end it.
+When the hands ask for the user's permission, the job SHALL enter a `waiting_confirm` sub-state with the question until it is answered or times out. Only a press on a Manox button SHALL answer it; a spoken word SHALL NOT.
 
-#### Scenario: Confirm card shown
-- **WHEN** DeskDive shows a confirm card during a job
-- **THEN** the job is `running` with sub-state `waiting_confirm` until the user approves on screen
+#### Scenario: Question asked
+- **WHEN** the hands ask for permission during a job
+- **THEN** the job is `running` with sub-state `waiting_confirm` until the user answers
+
+#### Scenario: Job stopped with an open question
+- **WHEN** the user stops the job while its question is open
+- **THEN** the question disappears and the action does not happen
 
 ### Requirement: Status query
 The orchestrator SHALL answer a status query with the current or last job: its number, state, last step and elapsed time.
@@ -81,7 +85,7 @@ Quitting Manox SHALL cancel the running job and kill its process tree.
 - **THEN** no process from the job's tree remains
 
 ### Requirement: Worker privacy consent
-Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered. Cancelling by voice, declining, or turning listening off while the task waits SHALL drop it. A new task SHALL replace the waiting one. A task that has waited for 2 minutes SHALL NOT start. The user SHALL be able to withdraw the consent in the panel, which also cancels the running job.
+Before the first job ever, Manox SHALL show that the text and pictures of windows are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered. Cancelling by voice, declining, or turning listening off while the task waits SHALL drop it. A new task SHALL replace the waiting one. A task that has waited for 2 minutes SHALL NOT start. The user SHALL be able to withdraw the consent in the panel, which also cancels the running job.
 
 #### Scenario: First delegation
 - **WHEN** the first task is ever delegated
@@ -92,5 +96,5 @@ Before the first job ever, Manox SHALL show that screenshots of the desktop are 
 - **THEN** the consent is remembered, the task does not start, and the talker is told
 
 #### Scenario: Consent withdrawn
-- **WHEN** the user presses "Отозвать согласие на снимки экрана" while a job runs
+- **WHEN** the user presses "Отозвать согласие на содержимое окон" while a job runs
 - **THEN** the job ends `cancelled`, and the next task shows the disclosure again

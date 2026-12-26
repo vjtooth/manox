@@ -10,11 +10,11 @@ While a job runs, the capsule SHALL show a progress ring, the job number and the
 - **THEN** the capsule shows "#2" and "Открываю Chrome…"
 
 ### Requirement: Capsule waiting-for-confirm phase
-While a job is in `waiting_confirm`, the capsule SHALL show an amber accent and "Подтвердите действие на экране".
+While a job is in `waiting_confirm`, the capsule SHALL show an amber accent, the question and the buttons "Разрешить" and "Нет", and SHALL take clicks. The job's row in the panel SHALL show the same question and buttons.
 
 #### Scenario: Confirm needed
 - **WHEN** the running job enters `waiting_confirm`
-- **THEN** the capsule shows "Подтвердите действие на экране" in amber
+- **THEN** the capsule shows "Нужно ваше разрешение" in amber, the question and both buttons
 
 ### Requirement: Jobs tab
 The panel SHALL have a Jobs tab with one row per job: number, task text, state, elapsed time and an expandable step log. The running job's row SHALL have a "Отменить" button.
@@ -24,7 +24,7 @@ The panel SHALL have a Jobs tab with one row per job: number, task text, state, 
 - **THEN** the job ends `cancelled` and the row shows that state
 
 ### Requirement: Tray icon shows the state
-The tray icon SHALL have its own look for idle, listening, speaking, a running job, an open confirm card and an error. It SHALL move only while Manox listens, speaks, runs a job or waits for a confirm, and SHALL stand still when the user turned animations off in the system.
+The tray icon SHALL have its own look for idle, listening, speaking, a running job, an open question and an error. It SHALL move only while Manox listens, speaks, runs a job or waits for a confirm, and SHALL stand still when the user turned animations off in the system.
 
 #### Scenario: Job running
 - **WHEN** a job starts and nobody speaks

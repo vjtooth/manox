@@ -7,7 +7,6 @@ mod panel;
 pub mod scenes;
 mod tray;
 
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
@@ -76,15 +75,15 @@ pub fn run() {
             ..Default::default()
         },
     );
-    let lines = Arc::new(AtomicU8::new(0));
-    let (shown, size) = (capsule.clone(), lines.clone());
-    let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), size.clone()));
+    let size = Arc::new(Mutex::new(capsule::ONE_LINE));
+    let (shown, shown_size) = (capsule.clone(), size.clone());
+    let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), shown_size.clone()));
 
     let tray = Arc::new(Mutex::new(None));
     let sink = Sink {
         panel: handle.clone(),
         capsule: capsule.clone(),
-        lines,
+        size,
         icon: Animator::new(tray.clone()),
         tray: tray.clone(),
         voice: None,
@@ -96,6 +95,8 @@ pub fn run() {
             ..sink
         })
     });
+    let answers = (jobs.clone(), rt.handle().clone());
+    capsule.update(move |c, _| c.jobs = Some(answers));
     let _ = RUNNING.set((rt.handle().clone(), jobs.clone()));
     rune::fast_exit(stop_jobs);
     let core = Core {
@@ -168,12 +169,12 @@ fn tray_menu(listening: bool) -> Vec<TrayItem> {
 /// Puts the capsule back at the bottom centre after a display change. Windows updates the DPI of
 /// an idle overlay only when its size really changes, and Rune places it after that; both resizes
 /// in one frame would cancel out (github.com/anomalyco/rune/issues/11882).
-fn replace_capsule(capsule: OverlayHandle<Capsule>, lines: Arc<AtomicU8>) {
+fn replace_capsule(capsule: OverlayHandle<Capsule>, size: Arc<Mutex<(f32, f32)>>) {
     std::thread::spawn(move || {
-        let (w, h) = capsule::size(lines.load(Ordering::Relaxed));
+        let (w, h) = *size.lock().unwrap();
         capsule.resize((w + 2.0, h));
         std::thread::sleep(Duration::from_millis(100));
-        capsule.resize(capsule::size(lines.load(Ordering::Relaxed)));
+        capsule.resize(*size.lock().unwrap());
     });
 }
 
@@ -181,8 +182,8 @@ fn replace_capsule(capsule: OverlayHandle<Capsule>, lines: Arc<AtomicU8>) {
 struct Sink {
     panel: AppHandle<Panel>,
     capsule: OverlayHandle<Capsule>,
-    /// Text lines of the capsule, for `replace_capsule`.
-    lines: Arc<AtomicU8>,
+    /// Of the capsule, for `replace_capsule`.
+    size: Arc<Mutex<(f32, f32)>>,
     tray: Arc<Mutex<Option<Tray>>>,
     icon: Animator,
     voice: Option<Voice>,
@@ -194,18 +195,20 @@ impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
         self.icon.show(Face::of(info));
         let lines = capsule::lines(info);
-        self.lines.store(lines, Ordering::Relaxed);
+        let size = capsule::size(lines, capsule::asks(info));
+        *self.size.lock().unwrap() = size;
         if lines == 0 {
             self.capsule.hide();
         } else {
-            self.capsule.resize(capsule::size(lines));
+            self.capsule.resize(size);
             self.capsule.show();
         }
-        self.capsule.set_input(if info.phase == Phase::Error {
-            OverlayInput::All
-        } else {
-            OverlayInput::None
-        });
+        self.capsule
+            .set_input(if info.phase == Phase::Error || capsule::asks(info) {
+                OverlayInput::All
+            } else {
+                OverlayInput::None
+            });
         let (a, b) = (info.clone(), info.clone());
         self.capsule.update(move |c, _| c.set_phase(a));
         self.panel.update(move |s, _| s.phase = Some(b));

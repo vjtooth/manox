@@ -1,5 +1,7 @@
 # Proposal: M4 — macOS
 
+> 2026-12-27: Manox no longer uses DeskDive; it has its own hands (`m2-hands`, design decision 11). This plan still names DeskDive. Revise it before starting.
+
 ## Why
 
 PRD goal 5 requires Windows 11 and macOS 14+ from one codebase. M0–M3 kept the macOS branches compiling behind `#[cfg]`, but nothing has run on a Mac. macOS adds permission gates (microphone, and Accessibility and Screen Recording for DeskDive) that block Manox silently unless it detects them and guides the user. This is change 5 of 6. It requires `m3-worker-choice` to be archived and needs a Mac running macOS 14+ to verify.

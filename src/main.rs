@@ -3,6 +3,7 @@
 
 mod audio;
 mod diagnostics;
+mod hands;
 mod i18n;
 mod jobs;
 mod launcher;
@@ -16,7 +17,7 @@ mod workers;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The worker's `open_app` server runs from this executable.
+    // The worker's hands run from this executable.
     if let Some(code) = launcher::run_args(&args) {
         std::process::exit(code);
     }

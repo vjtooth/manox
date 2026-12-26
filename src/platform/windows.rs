@@ -1,3 +1,5 @@
+mod hands;
+
 /// The release binary uses the `windows` subsystem and has no console of its own.
 /// Attach to the terminal that started us so CLI output (`--diagnose`) is visible.
 pub fn attach_parent_console() {
@@ -19,16 +21,6 @@ pub fn animations_enabled() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) != 0
             && on != 0
     }
-}
-
-/// Kills `pid` and every process it started (`taskkill /T /F`).
-pub fn kill_process_tree(pid: u32) {
-    use std::process::{Command, Stdio};
-    let _ = Command::new("taskkill")
-        .args(["/T", "/F", "/PID", &pid.to_string()])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
 }
 
 /// A child and everything it starts, held in a Job Object. Dropping it kills them all; if Manox
@@ -62,7 +54,7 @@ pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessT
     let tree_job = Job(job);
     // BREAKAWAY_OK lets `launch_detached` start the user's apps outside the tree. Windows has no
     // such right for one process only: anything in the job could ask for it. The worker has no
-    // shell, so only claude, deskdive and Manox run in here, and only Manox asks.
+    // shell, so only claude and Manox run in here, and only Manox asks.
     // SAFETY: the struct is plain data, and the pointer and size match it.
     let ok = unsafe {
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
@@ -101,7 +93,7 @@ pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessT
 }
 
 impl Drop for Job {
-    /// Returns once every process is gone (at most 2 s), so the next job finds DeskDive free.
+    /// Returns once every process is gone (at most 2 s), so the next job never acts next to it.
     /// Blocks: not for a runtime thread.
     fn drop(&mut self) {
         use windows_sys::Win32::Foundation::CloseHandle;
@@ -168,6 +160,11 @@ pub fn shell_open(target: &str) -> bool {
         )
     };
     r as usize > 32
+}
+
+/// The desktop for the hands. Use it on the calling thread only.
+pub fn desktop() -> Result<hands::WinDesktop, String> {
+    hands::WinDesktop::new()
 }
 
 #[cfg(test)]

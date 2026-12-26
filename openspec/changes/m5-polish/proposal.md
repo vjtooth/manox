@@ -1,5 +1,7 @@
 # Proposal: M5 — polish
 
+> 2026-12-27: Manox no longer uses DeskDive; it has its own hands (`m2-hands`, design decision 11). This plan still names DeskDive. Revise it before starting.
+
 ## Why
 
 After M4 Manox works on both OSes, but three v1 promises are still open:

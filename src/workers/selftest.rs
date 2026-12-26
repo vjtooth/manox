@@ -1,4 +1,4 @@
-//! `manox --selftest worker [--json]`: one real desktop job. It takes the mouse and keyboard.
+//! `manox --selftest worker [--json]`: one real desktop job, in the background.
 
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ pub fn run(as_json: bool) -> i32 {
                         first_action_ms.get_or_insert(start.elapsed().as_millis() as u64);
                     }
                     steps.push(text);
-                }
+                } // A question is dropped here, which is a no.
             }
         };
         let (outcome, ()) = tokio::join!(tokio::time::timeout(LIMIT, job), log);

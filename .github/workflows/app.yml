@@ -36,13 +36,13 @@ jobs:
         run: cargo build --features ui-check
       - name: diagnose prints JSON and exits 1
         shell: pwsh
-        # The runner has no mic, keys or DeskDive: exit code 1 and ok=false are expected.
+        # The runner has no mic and no keys: exit code 1 and ok=false are expected.
         run: |
           $out = ./target/debug/manox-cli.exe --diagnose --json
           $code = $LASTEXITCODE
           $r = $out | ConvertFrom-Json
           $ids = ($r.checks | ForEach-Object id) -join ','
-          if ($code -ne 1 -or $r.ok -or $ids -ne 'microphone,gemini_key,openrouter_key,deskdive,claude') { $out; "exit=$code"; exit 1 }
+          if ($code -ne 1 -or $r.ok -or $ids -ne 'microphone,gemini_key,openrouter_key,hands,claude') { $out; "exit=$code"; exit 1 }
           "exit=$code ids=$ids"
           exit 0
       - name: selftest voice prints JSON and exits 1 without a key

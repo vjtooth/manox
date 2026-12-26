@@ -42,7 +42,7 @@ TRAY = {
     "work-2": (ORANGE, [(36, OPEN), (36, OPEN)]),
     "work-3": (ORANGE, [(50, OPEN), (22, OPEN)]),
     "confirm-0": (AMBER, EYES),
-    "confirm-1": (AMBER, [(14, 40), (14, 40)]),  # looks up, where the DeskDive card is
+    "confirm-1": (AMBER, [(14, 40), (14, 40)]),  # looks up
     "error": (RED, SHUT),
 }
 

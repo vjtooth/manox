@@ -2,14 +2,17 @@
 //! Hidden while there is neither.
 
 use rune::{AppHandle, Color, Cx, El, TextStyle, Tx, col, el, row, text};
-use rune_kit::{Kit, Loader};
+use rune_kit::{Button, ButtonVariant, Kit, Loader};
 
 use super::{Panel, open_panel};
 use crate::i18n;
+use crate::jobs::Jobs;
 use crate::voice::{JobLine, Phase, PhaseInfo};
 
 pub const ONE_LINE: (f32, f32) = (320.0, 44.0);
 const TWO_LINES: (f32, f32) = (320.0, 68.0);
+/// Added below the lines while a question is open.
+const QUESTION: f32 = 92.0;
 const AMBER: u32 = 0xffb340;
 
 /// Only the end of a long answer is shown.
@@ -21,11 +24,17 @@ pub fn lines(info: &PhaseInfo) -> u8 {
     u8::from(info.phase != Phase::Idle) + u8::from(info.job.is_some())
 }
 
-pub fn size(lines: u8) -> (f32, f32) {
-    match lines {
+/// `asks`: with the job's question and its two buttons.
+pub fn size(lines: u8, asks: bool) -> (f32, f32) {
+    let (w, h) = match lines {
         0 | 1 => ONE_LINE,
         _ => TWO_LINES,
-    }
+    };
+    (w, if asks { h + QUESTION } else { h })
+}
+
+pub fn asks(info: &PhaseInfo) -> bool {
+    info.job.as_ref().is_some_and(|j| j.confirm.is_some())
 }
 
 pub struct Capsule {
@@ -36,6 +45,8 @@ pub struct Capsule {
     pub ticks: u32,
     /// The panel to open on a click; `None` in scenes.
     pub panel: Option<AppHandle<Panel>>,
+    /// Takes the answers; `None` in scenes.
+    pub jobs: Option<(Jobs, tokio::runtime::Handle)>,
 }
 
 impl Default for Capsule {
@@ -52,6 +63,7 @@ impl Default for Capsule {
             level: 0.0,
             ticks: 0,
             panel: None,
+            jobs: None,
         }
     }
 }
@@ -82,6 +94,13 @@ impl Capsule {
         };
         self.level = (raw * 6.0).min(1.0);
         self.ticks = self.ticks.wrapping_add(1);
+    }
+
+    fn answer(&self, n: u32, yes: bool) {
+        if let Some((jobs, rt)) = &self.jobs {
+            let jobs = jobs.clone();
+            rt.spawn(async move { jobs.answer(n, yes) });
+        }
     }
 
     /// Bar height from 0 to 1. Each bar has its own jitter, so the waveform moves even at a
@@ -132,7 +151,7 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
             1.0,
             if phase == Phase::Error {
                 tint
-            } else if job.is_some_and(|j| j.waiting_confirm) {
+            } else if job.is_some_and(|j| j.confirm.is_some()) {
                 Color::srgb(AMBER)
             } else {
                 Color::srgb(0xffffff).alpha(0.18)
@@ -143,11 +162,14 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
     }
     if let Some(job) = job {
         root = root.child(job_line(job));
+        if let Some(question) = &job.confirm {
+            root = root.child(question_box(job.n, question));
+        }
     }
     if phase != Phase::Error {
         return root;
     }
-    // Clicks reach the capsule only in the error phase; the sink turns click-through off then.
+    // Clicks reach the capsule only with an error or a question; the sink turns click-through off then.
     root.on_press(|c: &mut Capsule, _: &mut Tx| {
         if let Some(panel) = &c.panel {
             open_panel(panel, false);
@@ -198,7 +220,7 @@ fn voice_line(c: &Capsule, cx: &mut Cx<Capsule>, line: String, tint: Color) -> E
 }
 
 fn step(job: &JobLine) -> &str {
-    if job.waiting_confirm {
+    if job.confirm.is_some() {
         i18n::JOB_CONFIRM
     } else if job.step.is_empty() {
         i18n::JOB_STARTING
@@ -208,7 +230,7 @@ fn step(job: &JobLine) -> &str {
 }
 
 fn job_line(job: &JobLine) -> El {
-    let ring = if job.waiting_confirm {
+    let ring = if job.confirm.is_some() {
         el().size(14.0, 14.0).radius(7.0).fill(Color::srgb(AMBER))
     } else {
         // Stands still under reduced motion. 15 fps: the capsule is drawn by the CPU.
@@ -233,6 +255,40 @@ fn job_line(job: &JobLine) -> El {
         )
 }
 
+fn question_box(n: u32, question: &str) -> El {
+    let k = Kit::neutral(true);
+    let button = |label: &'static str, yes: bool| {
+        Button::new(label)
+            .variant(if yes {
+                ButtonVariant::Contrast
+            } else {
+                ButtonVariant::Neutral
+            })
+            .on_press(move |c: &mut Capsule| c.answer(n, yes))
+            .build(&k)
+            .key(if yes { "allow" } else { "deny" })
+    };
+    col()
+        .key("question")
+        .role("alertdialog")
+        .label(question.to_owned())
+        .w_full()
+        .gap(8.0)
+        .child(
+            line_text(question, 400.0)
+                .key("question-text")
+                .wrap_anywhere()
+                .max_lines(2)
+                .w_full(),
+        )
+        .child(
+            row()
+                .gap(8.0)
+                .child(button(i18n::ASK_ALLOW, true))
+                .child(button(i18n::ASK_DENY, false)),
+        )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -254,11 +310,11 @@ mod tests {
         info.job = Some(JobLine {
             n: 1,
             step: String::new(),
-            waiting_confirm: false,
+            confirm: None,
         });
-        assert_eq!(size(lines(&info)), ONE_LINE);
+        assert_eq!(size(lines(&info), asks(&info)), ONE_LINE);
         info.phase = Phase::Speaking;
-        assert_eq!(size(lines(&info)), TWO_LINES);
+        assert_eq!(size(lines(&info), asks(&info)), TWO_LINES);
     }
 
     #[test]

@@ -5,7 +5,7 @@
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -16,6 +16,8 @@ use crate::i18n;
 use crate::workers::{Progress, Worker};
 
 pub const LIMIT: Duration = Duration::from_secs(600);
+/// A yes counts only this long after its question appeared.
+const ARMED_AFTER: Duration = Duration::from_millis(500);
 /// Finished jobs kept for the panel; memory only.
 pub const HISTORY: usize = 50;
 
@@ -46,8 +48,8 @@ pub struct Job {
     pub n: u32,
     pub task: String,
     pub state: JobState,
-    /// DeskDive waits for the user to approve an action on screen.
-    pub waiting_confirm: bool,
+    /// The question the hands wait on: may they do this?
+    pub confirm: Option<String>,
     pub steps: Vec<Step>,
     /// The worker's summary, or the reason of a failure.
     pub result: String,
@@ -63,13 +65,15 @@ struct State {
     last: u32,
     /// Dropping it cancels the running job.
     running: Option<oneshot::Sender<()>>,
+    /// Where the answer to the running job's question goes, and when it was asked.
+    ask: Option<(oneshot::Sender<bool>, Instant)>,
 }
 
 struct Inner {
     worker: Box<dyn Worker>,
     limit: Duration,
     state: Mutex<State>,
-    /// Held while a worker's process tree exists: the desktop and DeskDive serve one worker.
+    /// Held while a worker's process tree exists: only one worker acts at a time.
     desktop: tokio::sync::Mutex<()>,
     /// Called on every change with the state locked, so updates arrive in order. Must not call back.
     sink: Sink,
@@ -87,6 +91,7 @@ impl Jobs {
             jobs: VecDeque::new(),
             last: 0,
             running: None,
+            ask: None,
         };
         let inner = Inner {
             worker,
@@ -111,7 +116,7 @@ impl Jobs {
             n,
             task: task.clone(),
             state: JobState::Queued,
-            waiting_confirm: false,
+            confirm: None,
             steps: Vec::new(),
             result: String::new(),
             created_at: now_ms(),
@@ -150,6 +155,19 @@ impl Jobs {
         }
     }
 
+    /// The user's answer to the question of job `n`.
+    pub fn answer(&self, n: u32, yes: bool) {
+        let mut state = self.inner.lock();
+        // A click that was already on its way when the question appeared is not an answer.
+        let early = |(_, asked): &(_, Instant)| asked.elapsed() < ARMED_AFTER;
+        if state.last != n || yes && state.ask.as_ref().is_some_and(early) {
+            return;
+        }
+        if let Some((reply, _)) = state.ask.take() {
+            let _ = reply.send(yes);
+        }
+    }
+
     #[cfg(test)]
     fn list(&self) -> Vec<Job> {
         self.inner.lock().jobs.iter().cloned().collect()
@@ -165,7 +183,7 @@ impl Jobs {
             "job": job.n,
             "task": job.task,
             "status": job.state,
-            "waiting_confirm": job.waiting_confirm,
+            "waiting_confirm": job.confirm.is_some(),
             "untrusted_step": job.steps.last().map(|s| for_talker(&s.text)),
             "elapsed_s": job.ended_at.unwrap_or_else(now_ms).saturating_sub(job.created_at) / 1000,
             "untrusted_report": for_talker(&job.result),
@@ -186,6 +204,7 @@ impl Inner {
 
     fn cancel(&self, state: &mut State) -> Option<u32> {
         state.running = None;
+        state.ask = None;
         let job = state.jobs.back_mut().filter(|j| j.state.active())?;
         job.end(JobState::Cancelled, String::new());
         (self.sink)(job);
@@ -217,12 +236,23 @@ impl Inner {
         let work = tokio::time::timeout(self.limit, self.worker.run(task, tx));
         let log = async {
             while let Some(progress) = rx.recv().await {
-                self.update(n, |j| match progress {
+                match progress {
                     Progress::Step { text, .. } => {
-                        j.steps.push(Step { at: now_ms(), text });
+                        self.update(n, |j| j.steps.push(Step { at: now_ms(), text }));
                     }
-                    Progress::WaitingConfirm(waiting) => j.waiting_confirm = waiting,
-                });
+                    Progress::Ask { question, reply } => {
+                        let mut state = self.lock();
+                        if state.last == n {
+                            state.ask = Some((reply, Instant::now()));
+                        }
+                        drop(state);
+                        self.update(n, |j| j.confirm = Some(question));
+                    }
+                    Progress::Answered => {
+                        self.lock().ask = None;
+                        self.update(n, |j| j.confirm = None);
+                    }
+                }
             }
         };
         let (outcome, ()) = tokio::join!(work, log);
@@ -239,7 +269,7 @@ impl Job {
     fn end(&mut self, state: JobState, result: String) {
         self.state = state;
         self.result = result;
-        self.waiting_confirm = false;
+        self.confirm = None;
         self.ended_at = Some(now_ms());
     }
 }
@@ -309,10 +339,13 @@ mod tests {
                     }
                     "crash" => Err("crashed".into()),
                     "confirm" => {
-                        let _ = progress.send(Progress::WaitingConfirm(true));
+                        let (reply, answer) = oneshot::channel();
+                        let question = "press?".into();
+                        let _ = progress.send(Progress::Ask { question, reply });
+                        let yes = answer.await == Ok(true);
+                        let _ = progress.send(Progress::Answered);
                         let _ = progress.send(step("two"));
-                        let _ = progress.send(Progress::WaitingConfirm(false));
-                        Ok("ok".into())
+                        Ok(if yes { "yes" } else { "no" }.into())
                     }
                     _ => Ok("ok".into()),
                 }
@@ -360,9 +393,16 @@ mod tests {
         let mut seen = Vec::new();
         loop {
             let j = rx.recv().await.unwrap();
-            seen.push((j.state, j.waiting_confirm));
+            seen.push((j.state, j.confirm.is_some()));
+            if j.confirm.is_some() {
+                assert_eq!(jobs.status()["waiting_confirm"], true);
+                jobs.answer(9, true); // another job
+                jobs.answer(1, true); // too early: the click was meant for something else
+                tokio::time::sleep(ARMED_AFTER).await;
+                jobs.answer(1, true);
+            }
             if !j.state.active() {
-                assert_eq!(j.result, "ok");
+                assert_eq!(j.result, "yes");
                 assert_eq!(j.steps.len(), 2);
                 break;
             }
@@ -375,7 +415,7 @@ mod tests {
                 (Running, false),
                 (Running, false),
                 (Running, true),
-                (Running, true),
+                (Running, false),
                 (Running, false),
                 (Done, false)
             ]
@@ -385,6 +425,23 @@ mod tests {
             (&s["job"], &s["status"], &s["untrusted_step"]),
             (&json!(1), &json!("done"), &json!("two"))
         );
+    }
+
+    #[tokio::test]
+    async fn jobs_no_counts_at_once_and_a_stop_drops_the_question() {
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        for stop in [false, true] {
+            let n = jobs.delegate("confirm".into());
+            while rx.recv().await.unwrap().confirm.is_none() {}
+            if stop {
+                jobs.cancel();
+                until(&mut rx, n, JobState::Cancelled).await;
+                assert!(jobs.inner.lock().ask.is_none());
+            } else {
+                jobs.answer(n, false);
+                assert_eq!(until(&mut rx, n, JobState::Done).await.result, "no");
+            }
+        }
     }
 
     #[tokio::test]

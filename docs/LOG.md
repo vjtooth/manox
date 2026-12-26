@@ -340,3 +340,19 @@
 - A security check of that fix found that after a declined card the worker could still open an app in those 12 s. Now `open_app` refuses from the open card until DeskDive is ready, a job cannot finish as done in that state, and a timer ends it.
 - The same run was the first one with a real voice and hotkey: a tap started a turn, the capsule appeared and hid, first audio after 593 ms.
 - Verified: `cargo test claude_stream`. Not checked: a card approved by hand with this build, and whether DeskDive goes on by itself after the approval.
+
+## 2026-12-27 — M2: Manox has its own hands, DeskDive is gone
+
+- Requested by the owner: approving the DeskDive card still did not work on the release build, DeskDive showed its own windows, and the talker spoke about it. Build the desktop control into Manox and adapt working code from Freefall where it helps.
+- Shipped:
+  - `src/hands.rs` and `src/platform/windows/hands.rs`: the worker's only MCP server, on Windows UI Automation, in the background. The tree walk, press patterns, password handling and JPEG encoder are adapted from Freefall `3ddbb1a` (MIT, `licenses/`).
+  - Risky actions ask in the capsule and in the Jobs tab: "Разрешить" or "Нет". The rules are in ARCHITECTURE §5.
+  - Removed: DeskDive, its pause and card handling, the file `work/hold`, its probe in `--diagnose` (now `hands`) and its name in every text. The talker says where to press.
+  - The user's mouse and keyboard no longer stop a job.
+- Verified on Windows 11:
+  - `cargo test --features ui-check`, clippy with and without `ui-check`; the question scenes looked at. One test presses the capsule's buttons without a screen.
+  - The hands alone, on a test file in Notepad and a test page in Edge, with Notepad in front of Edge: text with line breaks and Cyrillic, input, textarea, contenteditable, buttons, Enter in a search field, scrolling and a picture. The front window and the pointer were the same afterwards. The password on the page was not in the output.
+  - With the real Claude Code: `--selftest worker` passed once (first action 1.5 s, 7.7 s in total; the runs with DeskDive on 2026-12-22 to 26 are above). A task with a "Delete" button asked, went on after a yes, and stopped and said so after a no.
+- Found and fixed on the way: Edge came to the front on `write`, `key` and `scroll`.
+- Release build of `1b5bdf9`, measured before this change: ready in 1.9 s, 34 MB, 0 % CPU over 30 s when idle. A debug build used 25 to 30 % of one core during a conversation.
+- Not checked: a press on the real capsule with a mouse, a job started by voice with the new hands, other apps (Explorer, Office, mail, messengers), a second monitor, macOS (compiles in CI only), and the success rate over 10 runs.
