@@ -163,8 +163,6 @@ struct Stream {
     paused: bool,
     /// Until then such a pause is taken for the hand that approves the card.
     grace: Option<Instant>,
-    /// The last tool call was a desktop action.
-    acting: bool,
 }
 
 impl Stream {
@@ -219,9 +217,8 @@ impl Stream {
                     match block["type"].as_str() {
                         Some("tool_use") => {
                             let name = block["name"].as_str().unwrap_or_default();
-                            self.acting = name == "mcp__deskdive__desktop_act";
                             if let Some(text) = tool_step(name, &block["input"]) {
-                                if self.acting {
+                                if name == "mcp__deskdive__desktop_act" {
                                     self.wait(false, &mut out);
                                 }
                                 out.push(Progress::Step { text, action: true });
@@ -257,9 +254,10 @@ impl Stream {
                         Some("paused" | "terminated" | "editing") => {
                             return (out, Some(Err(self.stopped())));
                         }
-                        Some(_) => self.release(&mut out),
-                        None if self.acting && block["is_error"] != true => self.release(&mut out),
-                        None => {}
+                        // Only this proves that the card is settled. An unknown state or another
+                        // tool's result does not.
+                        Some("ready") if block["is_error"] != true => self.release(&mut out),
+                        _ => {}
                     }
                 }
             }
@@ -483,7 +481,9 @@ mod tests {
             assert_eq!(s.feed(&blocked(near)), (vec![], None));
             assert!(s.held && s.deadline().is_some());
         }
-        // Looking at the screen or finishing is no approval.
+        // Nor is an unknown state, an action or a look at the screen an approval.
+        s.feed(&state("starting"));
+        s.feed(&blocked("ready"));
         s.feed(&tool("mcp__deskdive__desktop_observe", json!({})));
         let seen = json!({"type": "user", "message": {"content": [
             {"type": "tool_result", "content": "image"}]}});
