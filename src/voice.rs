@@ -685,12 +685,18 @@ impl Actor {
                 }
             }
             "task_status" => {
-                self.report_turn = true;
-                self.report_open = true;
+                self.block_tasks();
                 self.jobs.status()
             }
             _ => json!({ "status": "error", "reason": "unknown tool" }),
         }
+    }
+
+    /// The talker gets worker text: no task may start until the user speaks after this turn.
+    fn block_tasks(&mut self) {
+        self.report_turn = true;
+        self.report_open = true;
+        self.user_spoke = false;
     }
 
     /// A push-to-talk press: the user speaks, so tasks are allowed again.
@@ -715,9 +721,7 @@ impl Actor {
             && let Some(text) = self.reports.pop_front()
         {
             let _ = s.cmd.try_send(Cmd::Text(text));
-            self.report_turn = true;
-            self.report_open = true;
-            self.user_spoke = false;
+            self.block_tasks();
             self.turn_until = Some(Instant::now() + TURN_LIMIT);
         }
     }
@@ -878,8 +882,11 @@ impl Actor {
         }
         match &ev {
             Event::Offline(_) => self.turn_until = None,
-            Event::Server(ServerEvent::TurnComplete | ServerEvent::Interrupted) => {
-                self.turn_until = None;
+            Event::Server(end @ (ServerEvent::TurnComplete | ServerEvent::Interrupted)) => {
+                // `Interrupted` is followed by `TurnComplete`. A report sent between them would
+                // take that for its own end.
+                self.turn_until =
+                    (*end == ServerEvent::Interrupted).then(|| Instant::now() + TURN_LIMIT);
                 self.report_open = false;
                 if std::mem::take(&mut self.user_spoke) {
                     self.report_turn = false;
@@ -1194,6 +1201,7 @@ mod tests {
     fn actor(name: &str, ui: &Recorder) -> (Actor, runtime::Runtime, PathBuf) {
         let rt = runtime::Builder::new_multi_thread()
             .worker_threads(1)
+            .enable_time()
             .build()
             .unwrap();
         let dir = std::env::temp_dir().join(format!("manox-voice-{name}-{}", std::process::id()));
@@ -1340,8 +1348,22 @@ mod tests {
         a.on_event(Event::Offline("dns".into()));
         a.user_pressed();
         assert_eq!(status(&mut a), "refused");
+        a.on_event(Event::Connected);
         a.on_event(Event::Server(ServerEvent::Interrupted));
         assert_eq!(status(&mut a), "started");
+        // A report waits for the end of the interrupted turn.
+        a.ptt_held = false;
+        a.reports.push_back("[WORKER #2] done".into());
+        a.flush_reports();
+        assert_eq!(a.reports.len(), 1);
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        a.flush_reports();
+        assert!(a.reports.is_empty());
+        // New worker text cancels an earlier press.
+        a.user_pressed();
+        a.tool_call("task_status", &serde_json::Value::Null);
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        assert_eq!(status(&mut a), "refused");
         // After the report turn has ended, the press itself is enough.
         a.report_turn = true;
         a.user_pressed();
