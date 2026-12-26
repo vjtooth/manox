@@ -7,7 +7,11 @@ use std::io::{BufRead, Read, Write};
 use serde_json::{Value, json};
 
 use crate::diagnostics::resolve_program;
-use crate::platform;
+use crate::{platform, settings};
+
+/// While this file is in the work directory, `open_app` refuses: a DeskDive confirm card is open, or
+/// the user has not given the desktop back since. The worker's stream reader writes and removes it.
+pub const HOLD_FILE: &str = "hold";
 
 /// Handles the launcher's two internal flags. `None`: these are not launcher arguments.
 pub fn run_args(args: &[String]) -> Option<i32> {
@@ -121,6 +125,13 @@ fn runs_in_console(path: &std::path::Path) -> bool {
         .is_some_and(|b| b == [3, 0])
 }
 
+/// Unknown counts as held.
+fn held() -> bool {
+    settings::default_path()
+        .and_then(|p| p.parent()?.join("work").join(HOLD_FILE).try_exists().ok())
+        .unwrap_or(true)
+}
+
 fn serve() {
     let stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();
@@ -129,10 +140,11 @@ fn serve() {
         let Ok(request) = serde_json::from_str::<Value>(&line) else {
             continue;
         };
-        if let Some(reply) = answer(&request, |t| platform::launch_detached(&["--launch", t]))
-            && writeln!(stdout, "{reply}")
-                .and_then(|()| stdout.flush())
-                .is_err()
+        if let Some(reply) = answer(&request, held(), |t| {
+            platform::launch_detached(&["--launch", t])
+        }) && writeln!(stdout, "{reply}")
+            .and_then(|()| stdout.flush())
+            .is_err()
         {
             return;
         }
@@ -140,7 +152,7 @@ fn serve() {
 }
 
 /// `None` for notifications, which get no answer.
-fn answer(request: &Value, open: impl Fn(&str) -> bool) -> Option<Value> {
+fn answer(request: &Value, held: bool, open: impl Fn(&str) -> bool) -> Option<Value> {
     let id = request.get("id")?;
     let result = match request["method"].as_str()? {
         "initialize" => json!({
@@ -163,7 +175,9 @@ fn answer(request: &Value, open: impl Fn(&str) -> bool) -> Option<Value> {
             let target = request["params"]["arguments"]["target"]
                 .as_str()
                 .unwrap_or_default();
-            let (text, failed) = if !allowed(target) {
+            let (text, failed) = if held {
+                ("refused: call session_status until deskdive is ready", true)
+            } else if !allowed(target) {
                 (
                     "refused: only an ordinary app name or an http(s) address",
                     true,
@@ -249,7 +263,7 @@ mod tests {
 
     #[test]
     fn launcher_answers_mcp() {
-        let ask = |v: Value| answer(&v, |t| t == "notepad");
+        let ask = |v: Value| answer(&v, false, |t| t == "notepad");
         assert!(ask(json!({"method": "notifications/initialized"})).is_none());
         let list = ask(json!({"id": 1, "method": "tools/list"})).unwrap();
         assert_eq!(list["result"]["tools"][0]["name"], "open_app");
@@ -260,6 +274,10 @@ mod tests {
                 .clone()
         };
         assert_eq!(call("notepad")["isError"], false);
+        let open = json!({"id": 2, "method": "tools/call", "params":
+            {"name": "open_app", "arguments": {"target": "notepad"}}});
+        let refused = answer(&open, true, |_| panic!("opened during a card")).unwrap();
+        assert_eq!(refused["result"]["isError"], true);
         assert_eq!(call("nothere")["content"][0]["text"], "not found");
         assert_eq!(call("C:\\x.exe")["isError"], true);
         assert!(ask(json!({"id": 3, "method": "nope"})).unwrap()["error"].is_object());

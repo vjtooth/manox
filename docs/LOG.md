@@ -322,7 +322,7 @@
   - The capsule is hidden while there is no voice phase and no job. The collapsed 96×24 pill, its scene and its text are gone.
   - A short press (under 0.5 s) of the push-to-talk hotkey keeps listening until 1.2 s of silence after speech, 8 s without speech, a second press, or 60 s. Holding works as before. The mode is now called "Нажать или удерживать".
 - Verified: tests for the end of a tapped turn (pause, noise, click, silence, endless speech) and for tap, hold and second press; scenes rendered and looked at; `openspec validate --all --strict`.
-- One run of the test suite failed in `claude_cmd_shim_gets_every_argument` with empty output of the test script; it passed in every later run. Cause unknown.
+- One run of the test suite failed in `claude_cmd_shim_gets_every_argument` with empty output of the test script; Cause, found later: another test used and deleted the same temporary directory. Each has its own now.
 - Not checked: the real hotkey, microphone and the capsule appearing and hiding on the screen. The speech level is chosen from numbers, not tuned on a voice.
 
 ## 2026-12-26 — M2: new icon
@@ -337,5 +337,6 @@
 - Reported by the owner: the first job asked for a confirmation, the owner approved it, and the job ended after 13 s as "Действие не подтверждено".
 - Cause, from the code and the 13 s: any `paused` while a card was open ended the job, and reaching for the card with the mouse pauses DeskDive. The states DeskDive really sent were not recorded.
 - Shipped: a pause within 12 s after an open card no longer ends the job; the worker keeps asking until DeskDive is ready. The text for a card that leads nowhere no longer claims that the user did not confirm.
+- A security check of that fix found that after a declined card the worker could still open an app in those 12 s. Now `open_app` refuses from the open card until DeskDive is ready, a job cannot finish as done in that state, and a timer ends it.
 - The same run was the first one with a real voice and hotkey: a tap started a turn, the capsule appeared and hid, first audio after 593 ms.
 - Verified: `cargo test claude_stream`. Not checked: a card approved by hand with this build, and whether DeskDive goes on by itself after the approval.

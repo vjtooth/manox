@@ -51,6 +51,10 @@ When DeskDive reports that its session is paused, stopped or being edited, the j
 - **WHEN** a confirm card is open and the user moves the mouse to it and approves it
 - **THEN** the job goes on once DeskDive reports `ready`
 
+#### Scenario: Declining a card
+- **WHEN** the user declines the card and DeskDive stays paused
+- **THEN** no app or page opens in the meantime, and the job ends as `failed` within 12 s
+
 #### Scenario: Paused session
 - **WHEN** the user moves the mouse during a job and DeskDive reports a paused session
 - **THEN** the job ends `failed`, the worker's processes are gone, and the talker is told
