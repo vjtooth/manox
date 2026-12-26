@@ -54,7 +54,7 @@ pub const WORKER_CRASHED: &str = "Claude Code завершился без рез
 pub const WORKER_FAILED: &str = "Не удалось выполнить задачу";
 pub const WORKER_TIMEOUT: &str = "Превышено время";
 pub const WORKER_NOT_CONFIRMED: &str =
-    "Действие не подтверждено, карточка закрылась. Повторите задачу";
+    "Карточка подтверждения закрылась, но DeskDive не продолжил работу. Повторите задачу";
 pub const WORKER_PAUSED: &str = "Задача остановлена: DeskDive на паузе, обычно из-за вашей мыши или клавиатуры. Повторите её, когда будете готовы";
 
 pub const STEP_OBSERVE: &str = "Смотрю на экран";

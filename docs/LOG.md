@@ -331,3 +331,11 @@
 - Shipped: `scripts/icons.py` draws the exe icon, `icon.icns` and 13 tray images; `src/ui/tray.rs` shows one per state and moves it with a thread that lives only as long as the state. The unused Tauri images are removed.
 - Verified: `cargo test tray_`; the images looked at in 16 and 32 px on dark and light.
 - Not checked: the icon in the real tray, and its CPU use while it moves. macOS shows it without movement. No trademark search was made.
+
+## 2026-12-26 — M2: approving a confirm card ended the job
+
+- Reported by the owner: the first job asked for a confirmation, the owner approved it, and the job ended after 13 s as "Действие не подтверждено".
+- Cause, from the code and the 13 s: any `paused` while a card was open ended the job, and reaching for the card with the mouse pauses DeskDive. The states DeskDive really sent were not recorded.
+- Shipped: a pause within 12 s after an open card no longer ends the job; the worker keeps asking until DeskDive is ready. The text for a card that leads nowhere no longer claims that the user did not confirm.
+- The same run was the first one with a real voice and hotkey: a tap started a turn, the capsule appeared and hid, first audio after 593 ms.
+- Verified: `cargo test claude_stream`. Not checked: a card approved by hand with this build, and whether DeskDive goes on by itself after the approval.

@@ -45,7 +45,11 @@ The worker SHALL be instructed to:
 - **THEN** the worker process gets these rules as part of its system prompt
 
 ### Requirement: The user takes over
-When DeskDive reports that its session is paused, stopped or being edited, the job SHALL end as `failed` with a Russian reason. The worker SHALL NOT try to resume the session.
+When DeskDive reports that its session is paused, stopped or being edited, the job SHALL end as `failed` with a Russian reason. The worker SHALL NOT try to resume the session. A pause within 12 s after an open confirm card SHALL NOT end the job, because the user needs the mouse to approve the card.
+
+#### Scenario: Approving a card with the mouse
+- **WHEN** a confirm card is open and the user moves the mouse to it and approves it
+- **THEN** the job goes on once DeskDive reports `ready`
 
 #### Scenario: Paused session
 - **WHEN** the user moves the mouse during a job and DeskDive reports a paused session
