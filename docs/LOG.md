@@ -314,3 +314,13 @@
 
 - Not checked: approval of a card, a real pause, the push-to-talk key pressed by hand during a job (DeskDive may take it as the user taking over), replacing a job by voice, "что ты делаешь?", withdrawal during a job.
 - `cargo test --features ui-check` 87 passed, clippy clean with and without `ui-check`.
+
+## 2026-12-26 — M2: tap to talk, no idle capsule
+
+- Requested by the owner after a first try: holding the hotkey all the time is awkward, and an empty pill stays on the screen.
+- Shipped:
+  - The capsule is hidden while there is no voice phase and no job. The collapsed 96×24 pill, its scene and its text are gone.
+  - A short press (under 0.5 s) of the push-to-talk hotkey keeps listening until 1.2 s of silence after speech, 8 s without speech, a second press, or 60 s. Holding works as before. The mode is now called "Нажать или удерживать".
+- Verified: tests for the end of a tapped turn (pause, noise, click, silence, endless speech) and for tap, hold and second press; scenes rendered and looked at; `openspec validate --all --strict`.
+- One run of the test suite failed in `claude_cmd_shim_gets_every_argument` with empty output of the test script; it passed in every later run. Cause unknown.
+- Not checked: the real hotkey, microphone and the capsule appearing and hiding on the screen. The speech level is chosen from numbers, not tuned on a voice.

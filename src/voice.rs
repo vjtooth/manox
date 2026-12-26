@@ -29,6 +29,19 @@ const DEVICE_RETRY_TICKS: u32 = 20;
 const CONTROL_RESERVE: usize = 16;
 /// Worker reports wait this long for a talker turn that never ends (an answer that did not come).
 const TURN_LIMIT: Duration = Duration::from_secs(8);
+/// A press released sooner is a tap: Manox keeps listening until the user stops speaking. Generous,
+/// because a short hold taken for a tap only waits for the silence.
+const TAP_LIMIT: Duration = Duration::from_millis(500);
+/// A tapped turn ends after this many ticks of silence once the user has spoken (1.2 s),
+const TAP_SILENCE: u32 = 24;
+/// after this many when they say nothing (8 s),
+const TAP_NO_SPEECH: u32 = 160;
+/// and after this many in any case, so steady noise cannot keep the microphone open (60 s).
+const TAP_MAX: u32 = 1200;
+/// Speech is this much louder than the quietest recent level,
+const SPEECH_RATIO: f32 = 3.0;
+/// and never below this RMS level.
+const SPEECH_MIN: f32 = 0.006;
 /// A task that waited longer for the worker consent does not start: the user may have moved on.
 const PENDING_LIMIT: Duration = Duration::from_secs(120);
 
@@ -212,6 +225,50 @@ pub fn ptt_apply(held: &mut bool, pressed: bool) -> Option<(Cmd, bool)> {
     })
 }
 
+/// Finds the end of a tapped turn from the microphone level, one step per tick. The session has no
+/// server voice detection in push-to-talk mode.
+/// shortcut: compares loudness only; steady background speech keeps the turn open until a second
+/// press or `TAP_MAX`. Use a real voice detector if that happens often.
+#[derive(Debug, Default)]
+struct Tap {
+    ticks: u32,
+    /// The quietest recent level; 0 until the microphone delivers.
+    floor: f32,
+    /// Loud ticks in a row.
+    loud: u32,
+    quiet: u32,
+    spoke: bool,
+}
+
+impl Tap {
+    /// Returns true when the turn is over.
+    fn step(&mut self, level: f32) -> bool {
+        self.ticks += 1;
+        if level > 0.0 {
+            // Rises slowly, so louder background noise is learned but speech is not.
+            self.floor = if self.floor == 0.0 {
+                level
+            } else {
+                level.min(self.floor * 1.01)
+            };
+        }
+        if level > (self.floor * SPEECH_RATIO).max(SPEECH_MIN) {
+            self.loud += 1;
+            self.quiet = 0;
+            self.spoke |= self.loud >= 2; // one loud tick is a click
+        } else {
+            self.loud = 0;
+            self.quiet += 1;
+        }
+        self.ticks >= TAP_MAX
+            || if self.spoke {
+                self.quiet >= TAP_SILENCE
+            } else {
+                self.ticks >= TAP_NO_SPEECH
+            }
+    }
+}
+
 /// Consent is only raised through the disclosure. A settings change carries an explicit withdraw
 /// flag; the consent values inside the submitted settings are ignored, because the panel's
 /// copy can be stale (consent accepted after it loaded the settings).
@@ -234,7 +291,8 @@ enum Msg {
     UiReady,
     Toggle,
     Listen(bool, Reply<Outcome>),
-    Ptt(bool),
+    /// The hotkey went down or up at this time; the actor can be busy opening the microphone.
+    Ptt(bool, Instant),
     ConsentAccept(Reply<Outcome>),
     WorkerConsentAccept(Reply<Outcome>),
     WorkerConsentDecline,
@@ -274,7 +332,7 @@ impl Voice {
     }
 
     pub fn ptt(&self, pressed: bool) {
-        self.send(Msg::Ptt(pressed));
+        self.send(Msg::Ptt(pressed, Instant::now()));
     }
 
     pub fn key_saved(&self) {
@@ -367,7 +425,11 @@ struct Actor {
     session: Option<Running>,
     generation: u64,
     capture: Option<Capture>,
+    /// The user's turn is open: the hotkey is held, or was tapped.
     ptt_held: bool,
+    pressed_at: Option<Instant>,
+    /// The hotkey was tapped: the turn ends at silence or at the next press.
+    tap: Option<Tap>,
     offline: Option<String>,
     no_mic: bool,
     no_speaker: bool,
@@ -426,6 +488,8 @@ impl Actor {
             generation: 0,
             capture: None,
             ptt_held: false,
+            pressed_at: None,
+            tap: None,
             offline: None,
             no_mic: false,
             no_speaker: false,
@@ -497,7 +561,7 @@ impl Actor {
                 };
                 let _ = reply.send(r);
             }
-            Msg::Ptt(pressed) => self.ptt(pressed),
+            Msg::Ptt(pressed, at) => self.ptt(pressed, at),
             Msg::ConsentAccept(reply) => {
                 let r = self.consent_accept();
                 let _ = reply.send(r);
@@ -603,6 +667,7 @@ impl Actor {
         self.capture = None;
         self.session = None;
         self.ptt_held = false;
+        self.tap = None;
         self.offline = None;
         self.no_mic = false;
         self.no_speaker = false;
@@ -801,7 +866,14 @@ impl Actor {
         Ok(())
     }
 
-    fn ptt(&mut self, pressed: bool) {
+    fn ptt(&mut self, pressed: bool, at: Instant) {
+        if self.tap.is_some() {
+            // The second press ends the turn; its release finds nothing held.
+            if pressed {
+                self.end_tap();
+            }
+            return;
+        }
         match ptt_step(
             self.settings.listen_mode,
             self.session.is_some(),
@@ -815,8 +887,28 @@ impl Actor {
                     return;
                 }
             }
-            PttStep::Press | PttStep::Release => {}
+            PttStep::Press => {}
+            PttStep::Release => {
+                if self
+                    .pressed_at
+                    .is_some_and(|p| at.saturating_duration_since(p) < TAP_LIMIT)
+                {
+                    self.tap = Some(Tap::default());
+                    return;
+                }
+            }
         }
+        self.pressed_at = Some(at);
+        self.set_held(pressed);
+    }
+
+    fn end_tap(&mut self) {
+        self.tap = None;
+        self.set_held(false);
+    }
+
+    /// Opens or ends the user's turn.
+    fn set_held(&mut self, pressed: bool) {
         let Some((cmd, mic)) = ptt_apply(&mut self.ptt_held, pressed) else {
             return;
         };
@@ -892,6 +984,13 @@ impl Actor {
         }
         if retry && self.wants_capture() && self.capture.is_none() {
             self.open_capture();
+        }
+        // Behind the echo gate the microphone hears the talker, and none of it is sent.
+        if self.audio.gate_open()
+            && let Some(tap) = self.tap.as_mut()
+            && tap.step(self.audio.levels().0)
+        {
+            self.end_tap();
         }
         self.flush_reports();
         self.refresh();
@@ -1157,6 +1256,45 @@ mod tests {
         assert_eq!(ptt_apply(&mut held, false), None);
     }
 
+    /// Ticks until the tapped turn ends. `level` gives the microphone level of each tick.
+    fn tap_ticks(level: impl Fn(u32) -> f32) -> u32 {
+        let mut tap = Tap::default();
+        (1..).find(|&t| tap.step(level(t))).unwrap()
+    }
+
+    #[test]
+    fn voice_tap_ends_at_silence() {
+        let noise = 0.004;
+        // Speech from tick 20 to 60 with a pause of 0.5 s inside.
+        let speech = |t: u32| match t {
+            20..=35 | 46..=60 => 0.05,
+            _ => noise,
+        };
+        assert_eq!(tap_ticks(speech), 60 + TAP_SILENCE);
+        // Speaking before the first tick: the gaps between words show the noise.
+        let at_once = |t: u32| {
+            if t < 40 && !t.is_multiple_of(6) {
+                0.05
+            } else {
+                noise
+            }
+        };
+        assert_eq!(tap_ticks(at_once), 39 + TAP_SILENCE);
+        // Loud steady noise is not speech.
+        let fan = |t: u32| if (30..50).contains(&t) { 0.2 } else { 0.03 };
+        assert_eq!(tap_ticks(fan), 49 + TAP_SILENCE);
+        // Nothing said, a dead microphone, one click.
+        assert_eq!(tap_ticks(|_| noise), TAP_NO_SPEECH);
+        assert_eq!(tap_ticks(|_| 0.0), TAP_NO_SPEECH);
+        assert_eq!(
+            tap_ticks(|t| if t == 9 { 0.5 } else { noise }),
+            TAP_NO_SPEECH
+        );
+        // Speech that never stops.
+        let endless = |t: u32| if !t.is_multiple_of(6) { 0.05 } else { noise };
+        assert_eq!(tap_ticks(endless), TAP_MAX);
+    }
+
     #[test]
     fn voice_consent_can_only_be_withdrawn() {
         assert!(
@@ -1340,9 +1478,47 @@ mod tests {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("prompt", &ui);
         assert_eq!(a.start(), Err("consent"));
-        a.ptt(true);
+        a.ptt(true, Instant::now());
         assert_eq!(ui.take(), ["prompt Consent", "prompt Consent"]);
         assert!(a.session.is_none() && !a.ptt_held);
+    }
+
+    #[test]
+    fn voice_tap_and_hold() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("tap", &ui);
+        a.settings.listen_mode = ListenMode::PushToTalk;
+        let mut sent = fake_session(&mut a);
+        let t = Instant::now();
+        // An open turn as `ptt(true)` leaves it, without opening a real microphone.
+        let press = |a: &mut Actor| {
+            a.ptt_held = true;
+            a.pressed_at = Some(t);
+        };
+        press(&mut a);
+        a.ptt(false, t + TAP_LIMIT);
+        assert!(!a.ptt_held && a.tap.is_none(), "a hold ends at the release");
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
+        press(&mut a);
+        a.ptt(false, t + TAP_LIMIT / 2);
+        assert!(a.ptt_held && a.tap.is_some(), "a tap keeps listening");
+        assert!(sent.try_recv().is_err());
+        // The second press ends the turn, its release does nothing.
+        a.ptt(true, t + TAP_LIMIT * 4);
+        assert!(!a.ptt_held && a.tap.is_none());
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
+        a.ptt(false, t + TAP_LIMIT * 5);
+        assert!(!a.ptt_held && a.tap.is_none() && sent.try_recv().is_err());
+        // Silence ends it too.
+        press(&mut a);
+        a.tap = Some(Tap {
+            ticks: TAP_NO_SPEECH - 1,
+            ..Tap::default()
+        });
+        a.audio.headphones.store(true, Ordering::Relaxed); // the echo gate is open
+        a.tick();
+        assert!(!a.ptt_held && a.tap.is_none());
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
     }
 
     #[test]

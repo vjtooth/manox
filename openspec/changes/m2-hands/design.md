@@ -53,7 +53,8 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 8. **Timeout** uses `tokio::time::timeout` around the job, with the cancel path on expiry.
 
 9. **UI in Rune** (`src/ui/`, after `ui-rune`).
-   - **Capsule:** the voice phase and the job are one text line each, so it is 96×24, 320×44 or 320×68. The ring is the `Loader` of `rune-kit`, limited to 15 fps because the CPU draws the capsule; it stands still under reduced motion.
+   - **Capsule:** the voice phase and the job are one text line each, so it is 320×44 or 320×68, and hidden without a line: an empty pill covered other windows and told the user nothing. The ring is the `Loader` of `rune-kit`, limited to 15 fps because the CPU draws the capsule; it stands still under reduced motion.
+   - **Tap to talk:** a short press of the push-to-talk hotkey keeps listening until the user stops speaking (`Tap` in `voice.rs`, by microphone level); holding it works as before. Server voice detection is not used, because it is fixed per session in `setup` and holding needs it off.
    - **Jobs tab:** the panel state keeps the last 50 jobs, as it keeps the transcript, so the core needs no list call. The step log is a `Collapsible`. Elapsed seconds come from the panel's `poll` hook, which asks for a wake-up once a second only while the Jobs tab is selected and a job is active.
    - **"Отменить"** calls `Jobs::cancel_job(n)` on the runtime, not through the voice actor, so it works while the actor waits for an audio device.
    - **Quit:** Rune ends the process without returning from `run`, so `Jobs::stop` runs in Rune's `fast_exit` callback (3 s at most, windows already hidden).

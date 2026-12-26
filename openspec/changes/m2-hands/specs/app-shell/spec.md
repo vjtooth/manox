@@ -22,3 +22,30 @@ The panel SHALL have a Jobs tab with one row per job: number, task text, state, 
 #### Scenario: Cancel from the panel
 - **WHEN** the user presses "Отменить" on the running job's row
 - **THEN** the job ends `cancelled` and the row shows that state
+
+## MODIFIED Requirements
+
+### Requirement: Capsule window
+The capsule SHALL be a borderless window at the bottom centre of the primary display's work area. It SHALL be visible only while there is a voice phase other than idle or an active job. It SHALL always be on top, have no taskbar or Dock entry, and never take keyboard focus when it appears.
+
+#### Scenario: Capsule on start
+- **WHEN** Manox starts and nobody speaks and no job runs
+- **THEN** the tray icon is present and no capsule is visible
+
+#### Scenario: Capsule appears
+- **WHEN** the user presses the push-to-talk hotkey
+- **THEN** the capsule is visible at the bottom centre of the primary display above other windows
+- **AND** the previously focused application keeps keyboard focus
+
+### Requirement: Capsule listening phase
+While Manox captures speech, the capsule SHALL expand, show a waveform driven by the microphone level, and show the text "Слушаю…" with the hotkey name. Its accessible name SHALL be "Manox: слушаю".
+
+#### Scenario: Holding push-to-talk
+- **WHEN** the user holds or taps the push-to-talk hotkey
+- **THEN** the capsule shows "Слушаю…" and a moving waveform until the turn ends
+
+## REMOVED Requirements
+
+### Requirement: Idle capsule is click-through
+**Reason**: The idle capsule is hidden. An empty pill covered other windows and told the user nothing.
+**Migration**: None. The tray icon shows that Manox runs.

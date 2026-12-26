@@ -140,7 +140,6 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
     speaking_job.set_caption(i18n::sample::ANSWER);
     let idle = || phase(Phase::Idle, None);
     vec![
-        ("capsule-idle", capsule_scene(phase(Phase::Idle, None))),
         (
             "capsule-listening",
             capsule_scene(phase(Phase::Listening, None)),
@@ -403,8 +402,7 @@ mod tests {
     #[test]
     fn ui_capsule_names() {
         let expected = [
-            ("capsule-idle", i18n::CAPSULE_IDLE.to_string()),
-            ("capsule-listening", i18n::CAPSULE_LISTENING.into()),
+            ("capsule-listening", i18n::CAPSULE_LISTENING.to_string()),
             ("capsule-speaking", i18n::CAPSULE_SPEAKING.into()),
             (
                 "capsule-no-network",

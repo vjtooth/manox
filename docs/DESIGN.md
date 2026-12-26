@@ -8,7 +8,7 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 | Surface | Purpose | Behaviour |
 |---|---|---|
-| **Capsule** | Live status | Bottom centre, always on top. Click-through while idle. Expands to show the current worker step |
+| **Capsule** | Live status | Bottom centre, always on top. Hidden while idle, click-through except in the error phase. Expands to show the current worker step |
 | **Panel** | Transcript, jobs, settings | Opens from the tray or by clicking the capsule. Closes with Esc |
 | **Tray** | Control | Start/stop listening, open panel, settings, quit |
 
@@ -16,7 +16,7 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 | Phase | Visual | Text |
 |---|---|---|
-| Idle | Collapsed pill, dim | — |
+| Idle | Hidden | — |
 | Listening | Waveform driven by mic level | "Слушаю…" plus the hotkey name |
 | Talker speaking | Waveform driven by output level, different tint | Live caption from the output transcript |
 | Worker running | Progress ring and job number | Current step ("Открываю Chrome…") |
@@ -25,7 +25,7 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
 
-As built: the capsule is 96×24 while idle, 320×44 with one line (a voice phase or a job) and 320×68 with both. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is held.
+As built: the capsule is hidden while idle without a job (the tray icon shows that Manox runs), 320×44 with one line (a voice phase or a job) and 320×68 with both. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is pressed. A tap keeps listening until the user stops speaking; holding the hotkey listens until it is released.
 
 ## 3. Panel
 

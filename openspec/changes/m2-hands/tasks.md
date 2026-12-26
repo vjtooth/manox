@@ -51,6 +51,9 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
   Checked 2026-12-26: all but the last one. DeskDive ignores synthetic mouse moves, so it needs a hand, like the approval of a confirm card.
 - [x] 5.4 Add the withdrawal of the worker consent to Settings, with scenes for both states. Verify that `cargo test voice_late_worker_consent` passes: withdrawing stops the job, and the next task asks again.
+- [x] 5.5 Hide the capsule while there is no voice phase and no job. Verify with `cargo test capsule_` and `cargo test ui_`.
+- [x] 5.6 Tap to talk: a short press keeps listening until silence. Verify with `cargo test voice_tap`.
+- [ ] 5.7 Check 5.5 and 5.6 by hand: no capsule after start; a tap and a hold both get an answer; the tapped turn ends by itself.
 
 ## 6. Diagnostics and docs
 

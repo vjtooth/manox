@@ -50,3 +50,20 @@ When the user asks what is happening, the talker SHALL answer from `task_status`
 #### Scenario: Ask progress
 - **WHEN** a job runs and the user asks "Что ты сейчас делаешь?"
 - **THEN** the talker answers with the job's current step
+
+## MODIFIED Requirements
+
+### Requirement: Push-to-talk
+In push-to-talk mode, holding the hotkey SHALL stream speech to the talker, and releasing it SHALL end the user turn. A tap (a press shorter than 0.5 s) SHALL stream speech until the user stops speaking, presses the hotkey again, or says nothing for 8 s, and for at most 60 s. The default hotkey is Ctrl+Alt+Space (Ctrl+Option+Space on macOS).
+
+#### Scenario: One spoken question
+- **WHEN** the user holds the hotkey, says "Сколько будет два плюс два?" and releases it
+- **THEN** the talker answers by voice in Russian
+
+#### Scenario: Tap and speak
+- **WHEN** the user taps the hotkey, says "Сколько будет два плюс два?" and stops speaking
+- **THEN** the turn ends about 1.2 s later without another key press, and the talker answers
+
+#### Scenario: Tap and say nothing
+- **WHEN** the user taps the hotkey and stays silent
+- **THEN** the microphone closes after 8 s

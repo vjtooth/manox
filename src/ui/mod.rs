@@ -60,7 +60,7 @@ pub fn run() {
     });
     let handle = app.handle();
     let capsule = app.overlay(
-        OverlaySpec::new("Manox", capsule::IDLE, capsule::view)
+        OverlaySpec::new("Manox", capsule::ONE_LINE, capsule::view)
             .edge(ScreenEdge::Bottom)
             .margin(12.0)
             .options(OverlayOptions {
@@ -132,7 +132,6 @@ pub fn run() {
             open_panel(&panel, false);
         }
     }
-    capsule.show();
     app.run();
 }
 
@@ -192,7 +191,12 @@ impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
         let lines = capsule::lines(info);
         self.lines.store(lines, Ordering::Relaxed);
-        self.capsule.resize(capsule::size(lines));
+        if lines == 0 {
+            self.capsule.hide();
+        } else {
+            self.capsule.resize(capsule::size(lines));
+            self.capsule.show();
+        }
         self.capsule.set_input(if info.phase == Phase::Error {
             OverlayInput::All
         } else {

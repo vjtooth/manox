@@ -1,4 +1,5 @@
 //! The capsule: a pill at the bottom centre of the screen that shows the voice phase and the job.
+//! Hidden while there is neither.
 
 use rune::{AppHandle, Color, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Kit, Loader};
@@ -7,8 +8,7 @@ use super::{Panel, open_panel};
 use crate::i18n;
 use crate::voice::{JobLine, Phase, PhaseInfo};
 
-pub const IDLE: (f32, f32) = (96.0, 24.0);
-const ONE_LINE: (f32, f32) = (320.0, 44.0);
+pub const ONE_LINE: (f32, f32) = (320.0, 44.0);
 const TWO_LINES: (f32, f32) = (320.0, 68.0);
 const AMBER: u32 = 0xffb340;
 
@@ -16,15 +16,14 @@ const AMBER: u32 = 0xffb340;
 const CAPTION_MAX: usize = 60;
 const BARS: usize = 5;
 
-/// The voice phase and the job take one text line each.
+/// The voice phase and the job take one text line each. Without a line the capsule is hidden.
 pub fn lines(info: &PhaseInfo) -> u8 {
     u8::from(info.phase != Phase::Idle) + u8::from(info.job.is_some())
 }
 
 pub fn size(lines: u8) -> (f32, f32) {
     match lines {
-        0 => IDLE,
-        1 => ONE_LINE,
+        0 | 1 => ONE_LINE,
         _ => TWO_LINES,
     }
 }
@@ -97,7 +96,7 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
     let phase = c.info.phase;
     let hotkey = &c.info.hotkey;
     let (label, line, tint) = match phase {
-        Phase::Idle => (i18n::CAPSULE_IDLE, String::new(), Color::TRANSPARENT),
+        Phase::Idle => ("Manox", String::new(), Color::TRANSPARENT),
         Phase::Listening => (
             i18n::CAPSULE_LISTENING,
             format!("{} {hotkey}", i18n::LISTENING).trim_end().into(),
@@ -116,12 +115,8 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
     let job = c.info.job.as_ref();
     let name = match job {
         None => label.into(),
-        Some(job) => {
-            let voice = if phase == Phase::Idle { "Manox" } else { label };
-            format!("{voice}, {}", i18n::capsule_job(job.n, step(job)))
-        }
+        Some(job) => format!("{label}, {}", i18n::capsule_job(job.n, step(job))),
     };
-    let collapsed = phase == Phase::Idle && job.is_none();
     let mut root = col()
         .key("capsule")
         .role("status")
@@ -131,7 +126,8 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
         .justify_center()
         .gap(4.0)
         .px(16.0)
-        .fill(Color::srgb(0x141418).alpha(if collapsed { 0.55 } else { 0.85 }))
+        .fill(Color::srgb(0x141418).alpha(0.85))
+        .radius(ONE_LINE.1 / 2.0)
         .border(
             1.0,
             if phase == Phase::Error {
@@ -142,10 +138,6 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
                 Color::srgb(0xffffff).alpha(0.18)
             },
         );
-    if collapsed {
-        return root.radius(IDLE.1 / 2.0);
-    }
-    root = root.radius(ONE_LINE.1 / 2.0);
     if phase != Phase::Idle {
         root = root.child(voice_line(c, cx, line, tint));
     }
@@ -258,7 +250,7 @@ mod tests {
     #[test]
     fn capsule_grows_with_its_lines() {
         let mut info = Capsule::default().info;
-        assert_eq!(size(lines(&info)), IDLE);
+        assert_eq!(lines(&info), 0, "hidden");
         info.job = Some(JobLine {
             n: 1,
             step: String::new(),

@@ -67,7 +67,6 @@ pub const STEP_DRAG: &str = "Двигаю мышь";
 pub const STEP_WAIT: &str = "Жду";
 pub const STEP_LAUNCH: &str = "Запускаю";
 
-pub const CAPSULE_IDLE: &str = "Manox: ожидание";
 pub const CAPSULE_LISTENING: &str = "Manox: слушаю";
 pub const CAPSULE_SPEAKING: &str = "Manox: говорю";
 pub const JOB_CONFIRM: &str = "Подтвердите действие на экране";
@@ -112,7 +111,7 @@ pub const MODEL: &str = "Модель";
 pub const VOICE: &str = "Голос (пусто — по умолчанию)";
 pub const HOTKEY: &str = "Сочетание для разговора";
 pub const MODE: &str = "Режим";
-pub const MODE_PTT: &str = "Удерживать сочетание";
+pub const MODE_PTT: &str = "Нажать или удерживать";
 pub const MODE_ALWAYS: &str = "Слушать всегда";
 pub const HEADPHONES: &str = "Наушники (можно перебивать)";
 pub const GEMINI_KEY: &str = "Ключ Gemini";
