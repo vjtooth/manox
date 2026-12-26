@@ -390,8 +390,11 @@ struct Actor {
     /// The talker has seen worker text, which can carry instructions from the screen, and the user
     /// has said nothing since. No task may start.
     report_turn: bool,
-    /// The hotkey was pressed while that turn still ran: its end lifts the block, not the press,
-    /// because a tool call of the old turn can still arrive.
+    /// That turn has not ended yet. Only the server's end of turn clears this, not a timeout or a
+    /// lost connection: a report can be delivered late, after a reconnect.
+    report_open: bool,
+    /// The hotkey was pressed while `report_open`: the end of the turn lifts the block, not the
+    /// press, because a tool call of the old turn can still arrive.
     user_spoke: bool,
 }
 
@@ -438,6 +441,7 @@ impl Actor {
             quiet: None,
             turn_until: None,
             report_turn: false,
+            report_open: false,
             user_spoke: false,
         }
     }
@@ -606,7 +610,9 @@ impl Actor {
         self.reports.clear();
         self.turn_until = None;
         self.report_turn = false;
+        self.report_open = false;
         self.user_spoke = false;
+        self.pending_task = None;
         self.audio.flush();
         self.ui.listening(false);
         self.refresh();
@@ -670,14 +676,17 @@ impl Actor {
                 json!({ "status": "started", "job": self.jobs.delegate(task.into()) })
             }
             "cancel_task" => {
+                let waiting = self.pending_task.take().is_some();
                 self.quiet = self.jobs.cancel();
                 match self.quiet {
+                    None if waiting => json!({ "status": "cancelled" }),
                     Some(n) => json!({ "status": "cancelled", "job": n }),
                     None => json!({ "status": "no_job" }),
                 }
             }
             "task_status" => {
                 self.report_turn = true;
+                self.report_open = true;
                 self.jobs.status()
             }
             _ => json!({ "status": "error", "reason": "unknown tool" }),
@@ -686,7 +695,7 @@ impl Actor {
 
     /// A push-to-talk press: the user speaks, so tasks are allowed again.
     fn user_pressed(&mut self) {
-        if self.turn_running() {
+        if self.report_open {
             self.user_spoke = true;
         } else {
             self.report_turn = false;
@@ -707,6 +716,7 @@ impl Actor {
         {
             let _ = s.cmd.try_send(Cmd::Text(text));
             self.report_turn = true;
+            self.report_open = true;
             self.user_spoke = false;
             self.turn_until = Some(Instant::now() + TURN_LIMIT);
         }
@@ -863,13 +873,14 @@ impl Actor {
     fn on_event(&mut self, ev: Event) {
         // Fail closed: only new words of the user, after the turn that saw worker text, allow tasks
         // again (push-to-talk: a new press).
-        if matches!(ev, Event::Server(ServerEvent::InputText(_))) && self.turn_until.is_none() {
+        if matches!(ev, Event::Server(ServerEvent::InputText(_))) && !self.report_open {
             self.report_turn = false;
         }
         match &ev {
-            Event::Server(ServerEvent::TurnComplete | ServerEvent::Interrupted)
-            | Event::Offline(_) => {
+            Event::Offline(_) => self.turn_until = None,
+            Event::Server(ServerEvent::TurnComplete | ServerEvent::Interrupted) => {
                 self.turn_until = None;
+                self.report_open = false;
                 if std::mem::take(&mut self.user_spoke) {
                     self.report_turn = false;
                 }
@@ -1294,6 +1305,13 @@ mod tests {
         // Accepting later starts nothing: the declined task is gone.
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["status"], "no_job");
+        // So is one the user stopped by voice while the dialog was open.
+        a.settings.worker_consent = false;
+        a.tool_call("delegate_task", &task);
+        let stopped = a.tool_call("cancel_task", &serde_json::Value::Null);
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.status()["status"], "no_job");
         a.settings.worker_consent = false;
         a.tool_call("delegate_task", &task);
         assert_eq!(a.worker_consent_accept(), Ok(()));
@@ -1316,6 +1334,10 @@ mod tests {
         assert_eq!(status(&mut a), "refused");
         // A press during the report turn: its late tool calls are still refused.
         a.ptt_held = true;
+        a.user_pressed();
+        assert_eq!(status(&mut a), "refused");
+        // Nor does a lost connection lift the block: the report may be delivered after it.
+        a.on_event(Event::Offline("dns".into()));
         a.user_pressed();
         assert_eq!(status(&mut a), "refused");
         a.on_event(Event::Server(ServerEvent::Interrupted));

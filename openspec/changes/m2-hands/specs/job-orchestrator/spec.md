@@ -81,7 +81,7 @@ Quitting Manox SHALL cancel the running job and kill its process tree.
 - **THEN** no process from the job's tree remains
 
 ### Requirement: Worker privacy consent
-Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered.
+Before the first job ever, Manox SHALL show that screenshots of the desktop are sent to the worker's model provider. It SHALL run the job only after the user accepts. Acceptance SHALL be remembered. Cancelling by voice, declining, or turning listening off while the task waits SHALL drop it.
 
 #### Scenario: First delegation
 - **WHEN** the first task is ever delegated

@@ -59,7 +59,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
    - **"Отменить"** calls `Jobs::cancel` on the runtime, not through the voice actor, so it works while the actor waits for an audio device.
    - **Quit:** Rune ends the process without returning from `run`, so `Jobs::stop` runs in Rune's `fast_exit` callback (3 s at most, windows already hidden).
    - Every job state has a headless scene.
-10. **Worker text and task starts.** Worker text can carry instructions from the screen. After a report or a `task_status` answer the core refuses `delegate_task` until the user speaks. A hotkey press during that turn lifts the block only when the turn has ended, because its tool calls can still arrive.
+10. **Worker text and task starts.** Worker text can carry instructions from the screen. After a report or a `task_status` answer the core refuses `delegate_task` until the user speaks. A hotkey press during that turn lifts the block only when the server has ended the turn, because its tool calls can still arrive. A lost connection does not lift it: the report can be delivered after the reconnect.
 
 ## Risks / Trade-offs
 
