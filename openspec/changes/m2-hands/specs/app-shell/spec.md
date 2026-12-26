@@ -23,6 +23,17 @@ The panel SHALL have a Jobs tab with one row per job: number, task text, state, 
 - **WHEN** the user presses "Отменить" on the running job's row
 - **THEN** the job ends `cancelled` and the row shows that state
 
+### Requirement: Tray icon shows the state
+The tray icon SHALL have its own look for idle, listening, speaking, a running job, an open confirm card and an error. It SHALL move only while Manox listens, speaks, runs a job or waits for a confirm, and SHALL stand still when the user turned animations off in the system.
+
+#### Scenario: Job running
+- **WHEN** a job starts and nobody speaks
+- **THEN** the tray icon moves until the job ends, and then stands still
+
+#### Scenario: Listening
+- **WHEN** the user presses the push-to-talk hotkey
+- **THEN** the tray icon turns blue and shows eyes
+
 ## MODIFIED Requirements
 
 ### Requirement: Capsule window

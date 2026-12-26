@@ -54,6 +54,8 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 5.5 Hide the capsule while there is no voice phase and no job. Verify with `cargo test capsule_` and `cargo test ui_`.
 - [x] 5.6 Tap to talk: a short press keeps listening until silence. Verify with `cargo test voice_tap`.
 - [ ] 5.7 Check 5.5 and 5.6 by hand: no capsule after start; a tap and a hold both get an answer; the tapped turn ends by itself.
+- [x] 5.8 New mark for the exe and the tray, with a look per state. Verify with `cargo test tray_` and by looking at the images.
+- [ ] 5.9 Check the tray icon by hand in every state, and measure the CPU while it moves.
 
 ## 6. Diagnostics and docs
 

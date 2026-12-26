@@ -8,6 +8,19 @@ pub fn attach_parent_console() {
     }
 }
 
+/// False when the user turned animations off in the Windows settings.
+pub fn animations_enabled() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SystemParametersInfoW,
+    };
+    let mut on: i32 = 0;
+    // SAFETY: this action writes one BOOL to the pointer, which is valid for the call.
+    unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, (&raw mut on).cast(), 0) != 0
+            && on != 0
+    }
+}
+
 /// Kills `pid` and every process it started (`taskkill /T /F`).
 pub fn kill_process_tree(pid: u32) {
     use std::process::{Command, Stdio};

@@ -5,6 +5,7 @@ mod capsule;
 mod panel;
 #[cfg(any(test, feature = "ui-check"))]
 pub mod scenes;
+mod tray;
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
@@ -12,8 +13,8 @@ use std::time::Duration;
 
 use rune::{
     App, AppHandle, AppSpec, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
-    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayIcon,
-    TrayItem, TraySpec,
+    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayItem,
+    TraySpec,
 };
 
 use crate::i18n;
@@ -21,6 +22,7 @@ use crate::jobs::{Job, Jobs};
 use crate::voice::{self, Phase, PhaseInfo, Prompt, Turn, UiSink, Voice};
 use capsule::Capsule;
 use panel::{Core, Panel};
+use tray::{Animator, Face};
 
 const APP_ID: &str = "com.manox.app";
 /// How long the voice actor waits for the UI thread to register a hotkey.
@@ -83,6 +85,7 @@ pub fn run() {
         panel: handle.clone(),
         capsule: capsule.clone(),
         lines,
+        icon: Animator::new(tray.clone()),
         tray: tray.clone(),
         voice: None,
         hotkeys: Vec::new(),
@@ -107,9 +110,8 @@ pub fn run() {
     });
 
     let panel = handle.clone();
-    let icon = TrayIcon::from_png(include_bytes!("../../icons/32x32.png")).expect("tray icon");
     let built = Tray::new(
-        TraySpec::new(APP_ID, "Manox", icon)
+        TraySpec::new(APP_ID, "Manox", tray::icon(Face::Idle))
             .tooltip("Manox")
             .menu(tray_menu(false)),
         move |event| match event {
@@ -182,6 +184,7 @@ struct Sink {
     /// Text lines of the capsule, for `replace_capsule`.
     lines: Arc<AtomicU8>,
     tray: Arc<Mutex<Option<Tray>>>,
+    icon: Animator,
     voice: Option<Voice>,
     /// At most two while the hotkey changes: the old and the new one.
     hotkeys: Vec<(Shortcut, ShortcutId)>,
@@ -189,6 +192,7 @@ struct Sink {
 
 impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
+        self.icon.show(Face::of(info));
         let lines = capsule::lines(info);
         self.lines.store(lines, Ordering::Relaxed);
         if lines == 0 {

@@ -324,3 +324,10 @@
 - Verified: tests for the end of a tapped turn (pause, noise, click, silence, endless speech) and for tap, hold and second press; scenes rendered and looked at; `openspec validate --all --strict`.
 - One run of the test suite failed in `claude_cmd_shim_gets_every_argument` with empty output of the test script; it passed in every later run. Cause unknown.
 - Not checked: the real hotkey, microphone and the capsule appearing and hiding on the screen. The speech level is chosen from numbers, not tuned on a voice.
+
+## 2026-12-26 — M2: new icon
+
+- Requested by the owner: a memorable icon instead of the old one (the Tauri default), with colour or movement while Manox works. The owner chose the speech bubble "Реплика" in orange out of twelve sketches.
+- Shipped: `scripts/icons.py` draws the exe icon, `icon.icns` and 13 tray images; `src/ui/tray.rs` shows one per state and moves it with a thread that lives only as long as the state. The unused Tauri images are removed.
+- Verified: `cargo test tray_`; the images looked at in 16 and 32 px on dark and light.
+- Not checked: the icon in the real tray, and its CPU use while it moves. macOS shows it without movement. No trademark search was made.

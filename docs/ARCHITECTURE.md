@@ -54,6 +54,7 @@ src/
   voice.rs         controller on its own actor thread: listening on/off, push-to-talk, consent and key checks,
                    phases. Defines `UiSink`, its only way to the UI, and `Voice`, the UI's only way to it
   ui/mod.rs        app setup: single instance, tray, capsule overlay, hotkey; `Sink` implements `UiSink`
+  ui/tray.rs       tray icon per phase and job; a thread moves it only while something is going on
   ui/capsule.rs    capsule state and view
   ui/panel.rs      panel state, view and intents (Conversation, Jobs, Settings, both consents)
   ui/scenes.rs     sample states for the headless check (feature `ui-check`)
