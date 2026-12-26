@@ -1,20 +1,22 @@
-//! The panel: listening button, consent, conversation and settings. It shows what the core reports
+//! The panel: listening button, consent, conversation, jobs and settings. It shows what the core reports
 //! and sends the user's intents. Core calls run on the tokio runtime; results come back through
 //! `AppHandle::update`, so the UI thread never waits.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::future::Future;
+use std::time::{Duration, UNIX_EPOCH};
 
 use rune::{
     AppHandle, Cx, El, LocalTime, ScrollSpec, SecretInput, SecretString, TextEdit, Tx, col, row,
     text,
 };
 use rune_kit::{
-    Button, ButtonVariant, Checkbox, Field, Kit, SegmentedControl, Select, SelectAppearance,
-    SelectOption, SelectState, TextInput,
+    Button, ButtonVariant, Checkbox, Collapsible, Field, Kit, SegmentedControl, Select,
+    SelectAppearance, SelectOption, SelectState, TextInput,
 };
 
 use crate::i18n;
+use crate::jobs::{HISTORY, Job, JobState, Jobs};
 use crate::secrets::{SecretStatus, Secrets};
 use crate::settings::{ListenMode, Settings};
 use crate::voice::{Phase, PhaseInfo, Prompt, SettingsView, Turn, Voice};
@@ -26,13 +28,26 @@ const MODE_ALWAYS: &str = "always";
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Conversation,
+    Jobs,
     Settings,
 }
+
+/// In the order of `Tab`: tab, text, key.
+const TABS: [(Tab, &str, &str); 3] = [
+    (
+        Tab::Conversation,
+        i18n::TAB_CONVERSATION,
+        "tab-conversation",
+    ),
+    (Tab::Jobs, i18n::TAB_JOBS, "tab-jobs"),
+    (Tab::Settings, i18n::TAB_SETTINGS, "tab-settings"),
+];
 
 /// What the panel needs to reach the core.
 #[derive(Clone)]
 pub struct Core {
     pub voice: Voice,
+    pub jobs: Jobs,
     pub rt: tokio::runtime::Handle,
     pub app: AppHandle<Panel>,
 }
@@ -63,9 +78,16 @@ pub struct Panel {
     pub listening: bool,
     pub phase: Option<PhaseInfo>,
     pub latency: Option<u64>,
-    pub consent: bool,
+    /// The open disclosure: `Prompt::Consent` or `Prompt::WorkerConsent`.
+    pub consent: Option<Prompt>,
     pub error: Option<&'static str>,
     pub turns: VecDeque<Turn>,
+    /// Newest first.
+    pub jobs: VecDeque<Job>,
+    /// Jobs whose step log is open.
+    pub open_steps: HashSet<u32>,
+    /// Milliseconds since the Unix epoch, for the elapsed time of the active job.
+    pub now: u64,
     pub keys: [KeyField; 2],
     /// The settings as last sent to the core or reported by it. The next change builds on them.
     pub saved: Settings,
@@ -87,9 +109,12 @@ impl Default for Panel {
             listening: false,
             phase: None,
             latency: None,
-            consent: false,
+            consent: None,
             error: None,
             turns: VecDeque::new(),
+            jobs: VecDeque::new(),
+            open_steps: HashSet::new(),
+            now: 0,
             keys: [
                 KeyField::new("gemini", i18n::GEMINI_KEY),
                 KeyField::new("openrouter", i18n::OPENROUTER_KEY),
@@ -143,8 +168,8 @@ impl Panel {
 
     pub fn prompt(&mut self, prompt: Prompt, tx: &mut Tx) {
         match prompt {
-            Prompt::Consent => {
-                self.consent = true;
+            Prompt::Consent | Prompt::WorkerConsent => {
+                self.consent = Some(prompt);
                 tx.focus_when_shown("consent-accept", true);
             }
             Prompt::NoKey => {
@@ -160,6 +185,27 @@ impl Panel {
             self.turns.pop_front();
         }
         self.turns.push_back(turn);
+    }
+
+    /// Adds a job or replaces its older state.
+    pub fn show_job(&mut self, job: Job) {
+        if let Some(known) = self.jobs.iter_mut().find(|j| j.n == job.n) {
+            *known = job;
+            return;
+        }
+        if self.jobs.len() == HISTORY
+            && let Some(old) = self.jobs.pop_back()
+        {
+            self.open_steps.remove(&old.n);
+        }
+        self.jobs.push_front(job);
+    }
+
+    fn cancel_job(&mut self) {
+        if let Some(core) = &self.core {
+            let jobs = core.jobs.clone();
+            core.rt.spawn(async move { jobs.cancel() });
+        }
     }
 
     fn toggle_listening(&mut self) {
@@ -180,14 +226,25 @@ impl Panel {
     }
 
     fn accept_consent(&mut self) {
-        self.consent = false;
-        self.spawn(
-            |voice| async move { voice.consent_accept().await },
-            |s, result, _| {
-                s.start_result(result);
-                s.reload_settings(None);
-            },
-        );
+        match self.consent.take() {
+            Some(Prompt::WorkerConsent) => self.spawn(
+                |voice| async move { voice.worker_consent_accept().await },
+                |s, result, _| s.start_result(result),
+            ),
+            _ => self.spawn(
+                |voice| async move { voice.consent_accept().await },
+                |s, result, _| {
+                    s.start_result(result);
+                    s.reload_settings(None);
+                },
+            ),
+        }
+    }
+
+    fn decline_consent(&mut self) {
+        if let (Some(Prompt::WorkerConsent), Some(core)) = (self.consent.take(), &self.core) {
+            core.voice.worker_consent_decline();
+        }
     }
 
     /// Runs one keychain call off the UI thread, then shows its result and the stored state.
@@ -347,6 +404,21 @@ impl Panel {
     }
 }
 
+/// Counts the seconds of the active job while its row can be seen.
+pub fn poll(s: &mut Panel, _: f64, tx: &mut Tx) -> bool {
+    if s.tab != Tab::Jobs || !s.jobs.front().is_some_and(|j| j.state.active()) {
+        return false;
+    }
+    let now = tx.wall_time().duration_since(UNIX_EPOCH);
+    let now = now.map_or(0, |d| d.as_millis() as u64);
+    tx.wake_after(Duration::from_secs(1));
+    let changed = s.now / 1000 != now / 1000;
+    if changed {
+        s.now = now;
+    }
+    changed
+}
+
 pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
     let k = Kit::neutral(cx.system_dark());
     let mut layer = Vec::new();
@@ -380,28 +452,21 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
     if let Some(ms) = s.latency {
         root = root.child(note(&k, i18n::first_audio(ms)).key("latency"));
     }
-    if s.consent {
-        root = root.child(consent(&k));
+    if let Some(prompt) = s.consent {
+        root = root.child(consent(prompt, &k));
     }
     if let Some(error) = s.error {
         root = root.child(alert(&k, error).key("error"));
     }
-    let tabs = [i18n::TAB_CONVERSATION, i18n::TAB_SETTINGS];
+    let mut tabs = SegmentedControl::new(&TABS.map(|t| t.1), Some(s.tab as usize))
+        .label(i18n::TABS)
+        .width(None) // the default width cuts three Russian labels
+        .as_tabs();
+    for (i, (_, _, key)) in TABS.into_iter().enumerate() {
+        tabs = tabs.segment_key(i, key).controls(i, "view");
+    }
     root = root.child(
-        SegmentedControl::new(&tabs, Some(s.tab as usize))
-            .label(i18n::TABS)
-            .as_tabs()
-            .segment_key(0, "tab-conversation")
-            .segment_key(1, "tab-settings")
-            .controls(0, "view")
-            .controls(1, "view")
-            .on_pick(|s: &mut Panel, i, _| {
-                s.tab = if i == 0 {
-                    Tab::Conversation
-                } else {
-                    Tab::Settings
-                }
-            })
+        tabs.on_pick(|s: &mut Panel, i, _| s.tab = TABS[i].0)
             .build(&k)
             .key("tabs"),
     );
@@ -409,20 +474,24 @@ pub fn view(s: &Panel, cx: &mut Cx<Panel>) -> El {
         Tab::Conversation => conversation(s, &k)
             .label(i18n::TAB_CONVERSATION)
             .scroll(ScrollSpec::stick_bottom()),
+        Tab::Jobs => jobs(s, &k)
+            .label(i18n::TAB_JOBS)
+            .scroll(ScrollSpec::default()),
         Tab::Settings => settings(s, &k, &mut layer)
             .label(i18n::TAB_SETTINGS)
             .scroll(ScrollSpec::default()),
     };
     // The view key changes with the tab, so each tab keeps its own scroll position.
+    let tab = TABS[s.tab as usize].1;
     root.child(
         col()
             .key("view")
             .role("tabpanel")
-            .label(tabs[s.tab as usize])
+            .label(tab)
             .grow(1.0)
             .min_h(0.0)
             .w_full()
-            .child(page.key(tabs[s.tab as usize]).grow(1.0).min_h(0.0).w_full()),
+            .child(page.key(tab).grow(1.0).min_h(0.0).w_full()),
     )
     .children(layer)
 }
@@ -465,18 +534,23 @@ fn heading(k: &Kit, line: &str) -> El {
         .color(k.c.text_base)
 }
 
-fn consent(k: &Kit) -> El {
+fn consent(prompt: Prompt, k: &Kit) -> El {
+    let (title, disclosure) = if prompt == Prompt::WorkerConsent {
+        (i18n::WORKER_CONSENT_TITLE, i18n::WORKER_CONSENT_TEXT)
+    } else {
+        (i18n::CONSENT_TITLE, i18n::CONSENT_TEXT)
+    };
     col()
         .key("consent")
         .role("dialog")
-        .label(i18n::CONSENT_TITLE)
+        .label(title)
         .w_full()
         .padding(14.0)
         .gap(10.0)
         .radius(8.0)
         .border(1.0, k.c.border_base)
-        .child(heading(k, i18n::CONSENT_TITLE))
-        .child(note(k, i18n::CONSENT_TEXT).color(k.c.text_base))
+        .child(heading(k, title))
+        .child(note(k, disclosure).color(k.c.text_base))
         .child(
             row()
                 .gap(8.0)
@@ -489,11 +563,16 @@ fn consent(k: &Kit) -> El {
                 )
                 .child(
                     Button::new(i18n::CONSENT_CANCEL)
-                        .on_press(|s: &mut Panel| s.consent = false)
+                        .on_press(|s: &mut Panel| s.decline_consent())
                         .build(k)
                         .key("consent-cancel"),
                 ),
         )
+}
+
+fn clock(at: u64) -> String {
+    let at = LocalTime::at(at as i64);
+    format!("{:02}:{:02}", at.hour, at.minute)
 }
 
 fn conversation(s: &Panel, k: &Kit) -> El {
@@ -506,7 +585,6 @@ fn conversation(s: &Panel, k: &Kit) -> El {
         } else {
             (i18n::WHO_TALKER, k.c.text_accent)
         };
-        let at = LocalTime::at(turn.at as i64);
         col()
             .gap(2.0)
             .w_full()
@@ -515,11 +593,7 @@ fn conversation(s: &Panel, k: &Kit) -> El {
                     .gap(6.0)
                     .center_y()
                     .child(text(who).font(k.ty.ui_medium).color(color))
-                    .child(
-                        text(format!("{:02}:{:02}", at.hour, at.minute))
-                            .font(k.ty.small)
-                            .color(k.c.text_muted),
-                    ),
+                    .child(text(clock(turn.at)).font(k.ty.small).color(k.c.text_muted)),
             )
             .child(
                 text(turn.text.clone())
@@ -529,6 +603,86 @@ fn conversation(s: &Panel, k: &Kit) -> El {
                     .w_full(),
             )
     }))
+}
+
+fn jobs(s: &Panel, k: &Kit) -> El {
+    if s.jobs.is_empty() {
+        return col().child(note(k, i18n::JOBS_EMPTY));
+    }
+    col()
+        .gap(16.0)
+        .children(s.jobs.iter().map(|job| job_row(s, job, k)))
+}
+
+fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
+    let n = job.n;
+    let (state, color) = match job.state {
+        _ if job.waiting_confirm => (i18n::JOB_CONFIRM, k.c.warning.fg),
+        JobState::Queued => (i18n::JOB_QUEUED, k.c.text_muted),
+        JobState::Running => (i18n::JOB_RUNNING, k.c.text_accent),
+        JobState::Done => (i18n::JOB_DONE, k.c.success.fg),
+        JobState::Failed => (i18n::JOB_FAILED, k.c.danger.fg),
+        JobState::Cancelled => (i18n::JOB_CANCELLED, k.c.text_muted),
+    };
+    let ms = job.ended_at.unwrap_or(s.now).saturating_sub(job.created_at);
+    let line = |line: String| {
+        text(line)
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .wrap_anywhere()
+            .w_full()
+    };
+    let mut row = col()
+        .key(format!("job-{n}"))
+        .role("group")
+        .label(format!("#{n} {}", job.task))
+        .w_full()
+        .gap(6.0)
+        .pl(12.0)
+        .border_sides([0.0, 0.0, 0.0, 3.0], color)
+        .child(line(format!("#{n} {}", job.task)).font(k.ty.ui_medium))
+        .child(
+            note(k, format!("{state} · {}", i18n::job_elapsed(ms / 1000)))
+                .key("state")
+                .color(color),
+        );
+    if !job.result.is_empty() {
+        row = row.child(line(job.result.clone()).key("result"));
+    }
+    if !job.steps.is_empty() {
+        let open = s.open_steps.contains(&n);
+        let steps = job.steps.iter().map(|step| {
+            note(k, format!("{} {}", clock(step.at), step.text))
+                .wrap_anywhere()
+                .w_full()
+        });
+        row = row.child(
+            Collapsible::new(i18n::job_steps(job.steps.len()), open)
+                .key(format!("job-{n}-steps"))
+                .a11y_label(i18n::job_steps_of(n))
+                .arrow_always()
+                .arrow_start()
+                .on_toggle(move |s: &mut Panel| {
+                    if !s.open_steps.remove(&n) {
+                        s.open_steps.insert(n);
+                    }
+                })
+                .child(col().gap(4.0).w_full().children(steps))
+                .build(k),
+        );
+    }
+    if job.state.active() {
+        row = row.child(
+            rune::row().child(
+                Button::new(i18n::JOB_CANCEL)
+                    .on_press(|s: &mut Panel| s.cancel_job())
+                    .build(k)
+                    .label(i18n::job_cancel_of(n))
+                    .key("cancel"),
+            ),
+        );
+    }
+    row
 }
 
 fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {

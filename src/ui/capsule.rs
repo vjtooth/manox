@@ -1,17 +1,33 @@
-//! The capsule: a pill at the bottom centre of the screen that shows the voice phase.
+//! The capsule: a pill at the bottom centre of the screen that shows the voice phase and the job.
 
-use rune::{AppHandle, Color, Cx, El, TextStyle, Tx, el, row, text};
+use rune::{AppHandle, Color, Cx, El, TextStyle, Tx, col, el, row, text};
+use rune_kit::{Kit, Loader};
 
 use super::{Panel, open_panel};
 use crate::i18n;
-use crate::voice::{Phase, PhaseInfo};
+use crate::voice::{JobLine, Phase, PhaseInfo};
 
 pub const IDLE: (f32, f32) = (96.0, 24.0);
-pub const EXPANDED: (f32, f32) = (320.0, 44.0);
+const ONE_LINE: (f32, f32) = (320.0, 44.0);
+const TWO_LINES: (f32, f32) = (320.0, 68.0);
+const AMBER: u32 = 0xffb340;
 
 /// Only the end of a long answer is shown.
 const CAPTION_MAX: usize = 60;
 const BARS: usize = 5;
+
+/// The voice phase and the job take one text line each.
+pub fn lines(info: &PhaseInfo) -> u8 {
+    u8::from(info.phase != Phase::Idle) + u8::from(info.job.is_some())
+}
+
+pub fn size(lines: u8) -> (f32, f32) {
+    match lines {
+        0 => IDLE,
+        1 => ONE_LINE,
+        _ => TWO_LINES,
+    }
+}
 
 pub struct Capsule {
     pub info: PhaseInfo,
@@ -31,6 +47,7 @@ impl Default for Capsule {
                 reason: None,
                 detail: String::new(),
                 hotkey: String::new(),
+                job: None,
             },
             caption: String::new(),
             level: 0.0,
@@ -96,27 +113,65 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
             (reason, reason.into(), Color::srgb(0xff5a4f))
         }
     };
-    let root = row()
+    let job = c.info.job.as_ref();
+    let name = match job {
+        None => label.into(),
+        Some(job) => {
+            let voice = if phase == Phase::Idle { "Manox" } else { label };
+            format!("{voice}, {}", i18n::capsule_job(job.n, step(job)))
+        }
+    };
+    let collapsed = phase == Phase::Idle && job.is_none();
+    let mut root = col()
         .key("capsule")
         .role("status")
-        .label(label)
+        .label(name)
         .w_full()
         .h_full()
-        .center_y()
-        .gap(10.0)
+        .justify_center()
+        .gap(4.0)
         .px(16.0)
-        .fill(Color::srgb(0x141418).alpha(if phase == Phase::Idle { 0.55 } else { 0.85 }))
+        .fill(Color::srgb(0x141418).alpha(if collapsed { 0.55 } else { 0.85 }))
         .border(
             1.0,
             if phase == Phase::Error {
                 tint
+            } else if job.is_some_and(|j| j.waiting_confirm) {
+                Color::srgb(AMBER)
             } else {
                 Color::srgb(0xffffff).alpha(0.18)
             },
         );
-    if phase == Phase::Idle {
+    if collapsed {
         return root.radius(IDLE.1 / 2.0);
     }
+    root = root.radius(ONE_LINE.1 / 2.0);
+    if phase != Phase::Idle {
+        root = root.child(voice_line(c, cx, line, tint));
+    }
+    if let Some(job) = job {
+        root = root.child(job_line(job));
+    }
+    if phase != Phase::Error {
+        return root;
+    }
+    // Clicks reach the capsule only in the error phase; the sink turns click-through off then.
+    root.on_press(|c: &mut Capsule, _: &mut Tx| {
+        if let Some(panel) = &c.panel {
+            open_panel(panel, false);
+        }
+    })
+}
+
+fn line_text(line: impl Into<String>, weight: f32) -> El {
+    text(line.into())
+        .font(TextStyle::new(14.0, weight))
+        .color(Color::srgb(0xf2f2f5))
+        .a11y_hidden()
+}
+
+fn voice_line(c: &Capsule, cx: &mut Cx<Capsule>, line: String, tint: Color) -> El {
+    let phase = c.info.phase;
     let sign = if phase == Phase::Error {
         el().size(4.0, 20.0).radius(2.0).fill(tint)
     } else if cx.is_reduced_motion() {
@@ -137,27 +192,53 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
                     .fill(tint)
             }))
     };
-    let mut line = text(line)
-        .key("line")
-        .font(TextStyle::new(14.0, 400.0))
-        .color(Color::srgb(0xf2f2f5))
-        .a11y_hidden();
+    let mut line = line_text(line, 400.0).key("line");
     if phase == Phase::Speaking {
         line = line.truncate().elide_head().shrink();
     }
-    let root = root
-        .radius(EXPANDED.1 / 2.0)
+    row()
+        .key("voice")
+        .w_full()
+        .center_y()
+        .gap(10.0)
         .child(sign.key("sign").a11y_hidden())
-        .child(line);
-    if phase != Phase::Error {
-        return root;
+        .child(line)
+}
+
+fn step(job: &JobLine) -> &str {
+    if job.waiting_confirm {
+        i18n::JOB_CONFIRM
+    } else if job.step.is_empty() {
+        i18n::JOB_STARTING
+    } else {
+        &job.step
     }
-    // Clicks reach the capsule only in the error phase; the sink turns click-through off then.
-    root.on_press(|c: &mut Capsule, _: &mut Tx| {
-        if let Some(panel) = &c.panel {
-            open_panel(panel, false);
-        }
-    })
+}
+
+fn job_line(job: &JobLine) -> El {
+    let ring = if job.waiting_confirm {
+        el().size(14.0, 14.0).radius(7.0).fill(Color::srgb(AMBER))
+    } else {
+        // Stands still under reduced motion. 15 fps: the capsule is drawn by the CPU.
+        Loader::new()
+            .size(14.0)
+            .color(Color::srgb(0x6ea8ff))
+            .fps(15.0)
+            .build(&Kit::neutral(true))
+    };
+    row()
+        .key("job")
+        .w_full()
+        .center_y()
+        .gap(10.0)
+        .child(ring.key("ring").a11y_hidden())
+        .child(line_text(format!("#{}", job.n), 600.0).key("job-n"))
+        .child(
+            line_text(step(job), 400.0)
+                .key("job-step")
+                .truncate()
+                .shrink(),
+        )
 }
 
 #[cfg(test)]
@@ -172,6 +253,20 @@ mod tests {
         c.set_caption(&format!("{}end", "é".repeat(CAPTION_MAX)));
         assert_eq!(c.caption.chars().count(), CAPTION_MAX);
         assert!(c.caption.starts_with("…é") && c.caption.ends_with("end"));
+    }
+
+    #[test]
+    fn capsule_grows_with_its_lines() {
+        let mut info = Capsule::default().info;
+        assert_eq!(size(lines(&info)), IDLE);
+        info.job = Some(JobLine {
+            n: 1,
+            step: String::new(),
+            waiting_confirm: false,
+        });
+        assert_eq!(size(lines(&info)), ONE_LINE);
+        info.phase = Phase::Speaking;
+        assert_eq!(size(lines(&info)), TWO_LINES);
     }
 
     #[test]

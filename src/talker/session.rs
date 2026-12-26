@@ -55,9 +55,13 @@ pub enum Cmd {
     Audio(Vec<i16>),
     ActivityStart,
     ActivityEnd,
-    /// A user text turn. Used by tests now; M2 injects worker results this way.
-    #[allow(dead_code)]
+    /// A user text turn: how `[WORKER #n]` reports reach the talker.
     Text(String),
+    ToolResponse {
+        id: String,
+        name: String,
+        response: serde_json::Value,
+    },
 }
 
 #[derive(Debug, PartialEq)]
@@ -174,6 +178,7 @@ fn encode(cmd: Cmd) -> Message {
         Cmd::ActivityStart => protocol::activity_start(),
         Cmd::ActivityEnd => protocol::activity_end(),
         Cmd::Text(t) => protocol::text_turn(&t),
+        Cmd::ToolResponse { id, name, response } => protocol::tool_response(&id, &name, &response),
     };
     Message::text(v.to_string())
 }

@@ -154,6 +154,24 @@
   - 0 level events (2.5).
 - Not verified: a manual listen for clicks (2.2), and a device change (2.4). This machine has only the built-in speakers and microphone, so 2.4 needs a USB or Bluetooth headset.
 
+## 2026-12-22 — M1 merged; M2 started
+
+- Requested: merge PR #3, archive M1, start M2 (hands).
+- Shipped:
+  - PR #3 merged; two manual checks of `m1-voice` stay open (2.2 playback listen, 2.4 device change).
+  - Job orchestrator, process tree, Claude Code worker, `open_app` launcher, talker task tools, worker consent, Jobs tab, capsule job line, `claude` diagnose check, `--selftest worker`.
+  - Capsule double outline fixed: the pill style also applied to `body`.
+- Changed from the plan, after probing Claude Code 2.1.356 and DeskDive 0.4.1:
+  - No warm worker. Cold start to the first DeskDive call takes 1.4-1.8 s (5 runs) against 0.8-1.2 s warm (3 runs), and DeskDive allows only one acting process, so a warm worker would block it for everyone else.
+  - No PowerShell for the worker. With the `Start-Process` pattern alone, `Get-Content` still ran. `open_app` replaces it.
+  - After two security reviews: worker text cannot start tasks (enforced in the core until the user speaks again), and `open_app` refuses shells, system tools and console programs.
+  - Apps opened by a job survive it, so a cancel cannot lose the user's unsaved work.
+- Verified:
+  - `cargo test`: 59 passed. New: a grandchild dies with its process tree; replace, cancel, timeout and crash with a fake worker; stream mapping; launcher rules; tool calls; milestones. clippy clean.
+  - `--diagnose` on this machine: all five checks ok.
+  - Panel and capsule rendered in a browser with a mocked core: consent, Jobs tab, cancel, one- and two-line capsule, amber confirm state.
+- Not verified yet: everything that takes the mouse and keyboard or needs speech, that is `--selftest worker`, tasks by voice, a real confirm card and the crash check. The stream fixtures are hand-written from the probe's message shapes, not recorded from a real desktop job.
+
 ## 2026-12-23 — M1 archived (OpenSpec `m1-voice`)
 
 - Requested: archive `m1-voice` after PR #3 was merged, with the unchecked tasks kept as open follow-ups.
@@ -245,3 +263,15 @@
 - Requested: archive `ui-rune` after PR #6 was merged, and list the known open issues as follow-ups without fixing them.
 - Shipped: `ui-rune` moved to `openspec/changes/archive/2026-12-24-ui-rune` with all 20 tasks done. Its delta specs are in `openspec/specs/`: new `headless-ui` (4 requirements), and `app-shell` with 2 added requirements and the new idle limits. The open issues are in ROADMAP. No code changed.
 - Verified: `openspec validate --all --strict` passes (12 of 12).
+
+## 2026-12-26 — m2-hands rebased onto main, UI ported to Rune (PR #4)
+
+- Requested: rebase the M2 draft onto main, rebuild its UI parts in Rune, drop the Tauri and WebView code, and update the OpenSpec change.
+- Shipped:
+  - The core of M2 (jobs, Claude Code worker, launcher, process trees, task tools, `claude` check, `--selftest worker`) moved to `src/` unchanged, apart from the fixes below. The five M2 commits are now one.
+  - Rebuilt in Rune: the capsule job line, the Jobs tab, the worker consent. Jobs reach the UI through `UiSink::job`; the panel state keeps the last 50. A quit stops the running job in Rune's `fast_exit` callback.
+  - Dropped: the HTML, CSS and TypeScript of the M2 UI, its Tauri commands, events and permissions, and the fix of the double capsule outline, which only the WebView had.
+  - 12 new scenes: six capsule states with a job, five of the Jobs tab, the worker consent.
+  - Security review: a hotkey press during a worker report no longer lets a late tool call of that report start a task, and the last step in `task_status` is cleaned and marked as untrusted like the result. Not changed: `open_app` still opens any http(s) address, because the worker controls the browser and the keyboard anyway.
+- Verified headless on Windows: `cargo test` 78 passed, `cargo fmt --check` and clippy with and without `ui-check` clean, `openspec validate --all --strict` 12 of 12. All 31 scenes render, and the new images were looked at. That showed cut tab names, which the automatic check does not report; the tabs now fill the width. The launcher answers over MCP and refuses `cmd`.
+- Not verified: everything that needs the desktop, audio, a key or a person. That is `--selftest worker` and its success rate, tasks by voice, a real confirm card, the live capsule and Jobs tab, "Отменить" and "Выход" during a real job, the crash check, and a run on macOS (CI compiles it and runs the tests).

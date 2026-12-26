@@ -25,12 +25,12 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
 
-As built in M1: the capsule is 96×24 while idle and 320×44 in the listening, speaking and error phases. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is held.
+As built: the capsule is 96×24 while idle, 320×44 with one line (a voice phase or a job) and 320×68 with both. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: ожидание", "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is held.
 
 ## 3. Panel
 
 - **Conversation**: user and talker turns from the transcripts, with timestamps. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена"). Settings shows whether consent is given and has "Отозвать согласие", which also stops listening.
-- **Jobs**: one row per job with its status, elapsed time and expandable step log. The running job has a Cancel button.
+- **Jobs**: one row per job, newest first, with its status, elapsed time, result and expandable step log. A bar on the left repeats the state as a colour. The active job has "Отменить". Before the first job the panel shows a second disclosure: screenshots go to Anthropic.
 - **Settings**:
   - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;
   - talker model (default `gemini-live-1`) and voice;

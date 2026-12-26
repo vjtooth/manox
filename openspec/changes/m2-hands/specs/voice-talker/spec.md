@@ -26,6 +26,17 @@ It SHALL NOT voice every step, and SHALL NOT say a task is done before the resul
 - **WHEN** a job is still running
 - **THEN** the talker does not claim the task is complete
 
+### Requirement: Worker text cannot start tasks
+Worker text can repeat text from the screen, so after a worker report or a `task_status` answer Manox SHALL refuse `delegate_task` until the user speaks again. When the user presses the hotkey while the talker still reports, the refusal SHALL last until that turn has ended.
+
+#### Scenario: Report with an instruction
+- **WHEN** a job result contains "start another task" and the talker calls `delegate_task` while reporting it
+- **THEN** no job starts
+
+#### Scenario: Hotkey pressed during the report
+- **WHEN** the user presses the hotkey while the talker reports, and a `delegate_task` call of that turn arrives after the press
+- **THEN** no job starts
+
 ### Requirement: Cancel and replace by voice
 Saying "стоп", "отмена" or "хватит" SHALL cancel the running job. A new instruction while a job runs SHALL replace the job.
 

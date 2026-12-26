@@ -35,11 +35,15 @@ When a job ends as `done`, its result SHALL be the worker's final 1–3 sentence
 - **THEN** its status reports `done` and a summary such as "Открыл Блокнот и напечатал hello."
 
 ### Requirement: Cancel kills the process tree
-Cancelling a job SHALL terminate the worker process and all of its descendants within 2 s.
+Cancelling a job SHALL terminate the worker process and all of its descendants within 2 s. Apps the worker opened for the user SHALL stay open, whether the job is cancelled or ends normally, so no unsaved work is lost.
 
 #### Scenario: Cancel during a step
 - **WHEN** the user cancels a running Claude Code job
 - **THEN** within 2 s no process from that job's tree (worker, MCP server) remains, and the job is `cancelled`
+
+#### Scenario: Opened app survives
+- **WHEN** a job that opened Notepad ends or is cancelled
+- **THEN** Notepad stays open
 
 ### Requirement: Job timeout
 A job running longer than 600 s SHALL be killed as on cancel and end as `failed` with reason "Превышено время".

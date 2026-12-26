@@ -6,8 +6,8 @@ mod panel;
 #[cfg(any(test, feature = "ui-check"))]
 pub mod scenes;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use rune::{
@@ -17,6 +17,7 @@ use rune::{
 };
 
 use crate::i18n;
+use crate::jobs::{Job, Jobs};
 use crate::voice::{self, Phase, PhaseInfo, Prompt, Turn, UiSink, Voice};
 use capsule::Capsule;
 use panel::{Core, Panel};
@@ -25,6 +26,9 @@ const APP_ID: &str = "com.manox.app";
 /// How long the voice actor waits for the UI thread to register a hotkey.
 const REGISTER_LIMIT: Duration = Duration::from_secs(2);
 const PANEL_SIZE: (f32, f32) = (420.0, 640.0);
+
+/// For `stop_jobs`, which Rune calls without arguments.
+static RUNNING: OnceLock<(tokio::runtime::Handle, Jobs)> = OnceLock::new();
 
 /// Runs the app until the tray item for quitting. A second launch opens the panel of the first one and returns.
 pub fn run() {
@@ -39,12 +43,10 @@ pub fn run() {
         .build()
         .expect("tokio runtime");
 
-    let mut app = App::new(AppSpec::new(
-        "Manox",
-        PANEL_SIZE,
-        Panel::default,
-        panel::view,
-    ))
+    let mut app = App::new(AppSpec {
+        poll: Some(panel::poll),
+        ..AppSpec::new("Manox", PANEL_SIZE, Panel::default, panel::view)
+    })
     .args([]) // Rune must not read our command line
     .windowless()
     .centered()
@@ -72,27 +74,30 @@ pub fn run() {
             ..Default::default()
         },
     );
-    let expanded = Arc::new(AtomicBool::new(false));
-    let (shown, size) = (capsule.clone(), expanded.clone());
+    let lines = Arc::new(AtomicU8::new(0));
+    let (shown, size) = (capsule.clone(), lines.clone());
     let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), size.clone()));
 
     let tray = Arc::new(Mutex::new(None));
     let sink = Sink {
         panel: handle.clone(),
         capsule: capsule.clone(),
-        expanded,
+        lines,
         tray: tray.clone(),
         voice: None,
         hotkeys: Vec::new(),
     };
-    let voice = voice::start(rt.handle().clone(), |voice| {
+    let (voice, jobs) = voice::start(rt.handle().clone(), |voice| {
         Box::new(Sink {
             voice: Some(voice),
             ..sink
         })
     });
+    let _ = RUNNING.set((rt.handle().clone(), jobs.clone()));
+    rune::fast_exit(stop_jobs);
     let core = Core {
         voice: voice.clone(),
+        jobs,
         rt: rt.handle().clone(),
         app: handle.clone(),
     };
@@ -131,6 +136,14 @@ pub fn run() {
     app.run();
 }
 
+/// Runs on every quit, before the process ends: no worker process may outlive Manox. The windows
+/// are already hidden, so waiting here (3 s at most) blocks nothing.
+fn stop_jobs() {
+    if let Some((rt, jobs)) = RUNNING.get() {
+        rt.block_on(jobs.stop());
+    }
+}
+
 fn open_panel(app: &AppHandle<Panel>, settings: bool) {
     app.open();
     app.focus();
@@ -151,23 +164,15 @@ fn tray_menu(listening: bool) -> Vec<TrayItem> {
     ]
 }
 
-fn capsule_size(expanded: &AtomicBool) -> (f32, f32) {
-    if expanded.load(Ordering::Relaxed) {
-        capsule::EXPANDED
-    } else {
-        capsule::IDLE
-    }
-}
-
 /// Puts the capsule back at the bottom centre after a display change. Windows updates the DPI of
 /// an idle overlay only when its size really changes, and Rune places it after that; both resizes
 /// in one frame would cancel out (github.com/anomalyco/rune/issues/11882).
-fn replace_capsule(capsule: OverlayHandle<Capsule>, expanded: Arc<AtomicBool>) {
+fn replace_capsule(capsule: OverlayHandle<Capsule>, lines: Arc<AtomicU8>) {
     std::thread::spawn(move || {
-        let (w, h) = capsule_size(&expanded);
+        let (w, h) = capsule::size(lines.load(Ordering::Relaxed));
         capsule.resize((w + 2.0, h));
         std::thread::sleep(Duration::from_millis(100));
-        capsule.resize(capsule_size(&expanded));
+        capsule.resize(capsule::size(lines.load(Ordering::Relaxed)));
     });
 }
 
@@ -175,7 +180,8 @@ fn replace_capsule(capsule: OverlayHandle<Capsule>, expanded: Arc<AtomicBool>) {
 struct Sink {
     panel: AppHandle<Panel>,
     capsule: OverlayHandle<Capsule>,
-    expanded: Arc<AtomicBool>,
+    /// Text lines of the capsule, for `replace_capsule`.
+    lines: Arc<AtomicU8>,
     tray: Arc<Mutex<Option<Tray>>>,
     voice: Option<Voice>,
     /// At most two while the hotkey changes: the old and the new one.
@@ -184,9 +190,9 @@ struct Sink {
 
 impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
-        self.expanded
-            .store(info.phase != Phase::Idle, Ordering::Relaxed);
-        self.capsule.resize(capsule_size(&self.expanded));
+        let lines = capsule::lines(info);
+        self.lines.store(lines, Ordering::Relaxed);
+        self.capsule.resize(capsule::size(lines));
         self.capsule.set_input(if info.phase == Phase::Error {
             OverlayInput::All
         } else {
@@ -219,6 +225,11 @@ impl UiSink for Sink {
             tray.set_menu(tray_menu(on));
         }
         self.panel.update(move |s, _| s.listening = on);
+    }
+
+    fn job(&mut self, job: &Job) {
+        let job = job.clone();
+        self.panel.update(move |s, _| s.show_job(job));
     }
 
     fn prompt(&mut self, prompt: Prompt) {

@@ -4,15 +4,22 @@
 mod audio;
 mod diagnostics;
 mod i18n;
+mod jobs;
+mod launcher;
 mod platform;
 mod secrets;
 mod settings;
 mod talker;
 mod ui;
 mod voice;
+mod workers;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    // The worker's `open_app` server runs from this executable.
+    if let Some(code) = launcher::run_args(&args) {
+        std::process::exit(code);
+    }
     // Handled before the UI starts: these never open windows or reach a running instance.
     if args.iter().any(|a| a == "--diagnose") {
         platform::attach_parent_console();
@@ -20,11 +27,15 @@ fn main() {
     }
     if let Some(i) = args.iter().position(|a| a == "--selftest") {
         platform::attach_parent_console();
-        if args.get(i + 1).map(String::as_str) != Some("voice") {
-            eprintln!("usage: manox --selftest voice [--json]");
-            std::process::exit(2);
-        }
-        std::process::exit(talker::selftest::run(args.iter().any(|a| a == "--json")));
+        let json = args.iter().any(|a| a == "--json");
+        std::process::exit(match args.get(i + 1).map(String::as_str) {
+            Some("voice") => talker::selftest::run(json),
+            Some("worker") => workers::selftest::run(json),
+            _ => {
+                eprintln!("usage: manox --selftest voice|worker [--json]");
+                2
+            }
+        });
     }
     #[cfg(feature = "ui-check")]
     if ui::scenes::run(&args) {

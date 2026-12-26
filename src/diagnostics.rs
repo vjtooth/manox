@@ -51,7 +51,7 @@ pub fn run(as_json: bool) -> i32 {
 }
 
 async fn all_checks() -> Vec<Check> {
-    let (mic, gemini, openrouter, deskdive) = tokio::join!(
+    let (mic, gemini, openrouter, deskdive, claude) = tokio::join!(
         bounded("microphone", blocking(microphone)),
         bounded("gemini_key", blocking(|| key("gemini", Status::Fail))),
         bounded(
@@ -59,8 +59,9 @@ async fn all_checks() -> Vec<Check> {
             blocking(|| key("openrouter", Status::Warn))
         ),
         bounded("deskdive", probe_mcp("deskdive", &["mcp"], LIMIT)),
+        bounded("claude", claude()),
     );
-    vec![mic, gemini, openrouter, deskdive]
+    vec![mic, gemini, openrouter, deskdive, claude]
 }
 
 async fn bounded(id: &'static str, check: impl Future<Output = Outcome>) -> Check {
@@ -102,9 +103,32 @@ fn key(name: &str, when_missing: Status) -> Outcome {
     }
 }
 
+/// Claude Code is the only worker until M3, so a missing CLI is a failure.
+async fn claude() -> Outcome {
+    let Some(program) = resolve_program("claude") else {
+        return (Status::Fail, i18n::WORKER_CLAUDE_MISSING.into());
+    };
+    let run = Command::new(program)
+        .arg("--version")
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    match tokio::time::timeout(LIMIT, run).await {
+        Err(_) => (Status::Fail, i18n::DIAG_TIMEOUT.into()),
+        Ok(Ok(o)) if o.status.success() => (
+            Status::Ok,
+            String::from_utf8_lossy(&o.stdout).trim().to_string(),
+        ),
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+            (Status::Fail, i18n::WORKER_CLAUDE_MISSING.into())
+        }
+        Ok(_) => (Status::Fail, i18n::DIAG_CLAUDE_ERROR.into()),
+    }
+}
+
 /// Finds `program` like a shell would. On Windows that includes `.cmd`/`.bat` shims through
 /// PATHEXT, which `Command` alone does not search for.
-fn resolve_program(program: &str) -> Option<PathBuf> {
+pub fn resolve_program(program: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     {
         let path = std::env::var_os("PATH").unwrap_or_default();

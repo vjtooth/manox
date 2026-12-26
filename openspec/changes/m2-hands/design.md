@@ -8,7 +8,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 
 **Goals:**
 - A cancel that always wins: no orphaned processes, even if Manox crashes.
-- A first action at most 4 s after delegation (warm).
+- A first action at most 4 s after delegation.
 - A `Worker` trait shape that M3 adds Codex and helium to without changing the orchestrator.
 
 **Non-Goals:**
@@ -18,27 +18,30 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 
 ## Decisions
 
-1. **Orchestrator as a single tokio task (actor)** that owns all job state. Commands (`Delegate`, `Cancel`, `Status`, `Quit`) arrive on an mpsc channel from the talker and from the panel. Worker events arrive on another channel. Because there are no shared locks, the one-job rule is just a field. It reports job updates to the UI through a new `UiSink` method and sends milestone messages to the talker.
-2. **`trait Worker`** has `prepare()`, `start(task, events_tx)`, `cancel()` and `name()`. `prepare()` lets Claude pre-spawn. Codex and helium can make it a no-op in M3.
-3. **Warm Claude process.** The command is:
+1. **Orchestrator (`jobs.rs`)**: a mutex-guarded job list plus one tokio task per job. Cancel, replace and timeout all drop the worker's future, which kills its process tree. An async "desktop" lock is held while a tree exists, so a new job starts only after the old tree is dead. (Planned as an actor; dropping futures needs less code.) Every change goes as a message to the voice actor, which passes the whole job to the panel (`UiSink::job`), the job line to the capsule (`PhaseInfo::job`) and milestones to the talker. One path keeps the updates in order.
+2. **`trait Worker`** has one method, `run(task, progress) -> Future<Result<summary, reason>>`. `prepare()` and `cancel()` are not needed: there is no warm process, and cancel is drop.
+3. **One process per job, not a warm one.** Probed on 2026-12-22 with Claude Code 2.1.356 (the prototype had measured 5-8 s of startup):
+   - Start to first DeskDive call: cold 1.4-1.8 s (5 runs), warm 0.8-1.2 s (3 runs). Both are under the 4 s target.
+   - DeskDive 0.4.1 allows one acting process (`runtime.lock`). A warm worker would hold it all the time: DeskDive would be blocked in other programs and `--diagnose` would fail.
+   - A warm process also costs about 150 MB.
 
-   `claude -p --input-format stream-json --output-format stream-json --verbose --model sonnet --tools "" --allowedTools mcp__deskdive "PowerShell(Start-Process:*)" --permission-mode dontAsk --mcp-config <work>/mcp.json --strict-mcp-config --append-system-prompt <rules>`
+   The command, run in `<app data>/work`:
 
-   - It runs with cwd `app_data_dir()/work`. On macOS the tool is `Bash(open:*)`.
-   - `--tools ""` removes the built-in file and shell tools. The single allowed launcher pattern needs the PowerShell tool, so if `--tools ""` also hides PowerShell, use `--tools PowerShell` (macOS: `Bash`), keep the pattern-restricted `--allowedTools` and `dontAsk`, so everything else is denied. Verify which form works in task 2.1.
-   - The process is spawned at startup and after every job, and waits on stdin. Readiness is the `system/init` event, which shows that the MCP servers connected.
-   - A job writes one `{"type":"user","message":{"role":"user","content":[{"type":"text","text":<task>}]}}` line.
-   - The job ends at the `result` event. Then the process is closed and a new one pre-spawned. This keeps context from bleeding between jobs.
+   `claude -p --verbose --model sonnet --input-format stream-json --output-format stream-json --tools "" --allowedTools mcp__deskdive mcp__manox --permission-mode dontAsk --mcp-config mcp.json --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence --append-system-prompt <rules>`
+
+   - `system/init` arrives only after the first input line, so it cannot signal readiness. It is used to detect a DeskDive server that failed to start.
+   - PowerShell with the pattern `PowerShell(Start-Process:*)` was rejected: Claude Code also runs read-only commands (`Get-Content`, `Get-Date`) without a matching rule, so the worker could read files. `open_app` (`launcher.rs`, `--mcp-launcher`) replaces it and works the same on macOS.
 4. **Stream to steps.** Each `assistant` content block is mapped:
    - `tool_use mcp__deskdive__desktop_observe` → "Смотрю на экран";
    - `desktop_act` → "Действую: <action from input>";
    - `session_resume` → "Возобновляю сессию";
-   - a PowerShell `Start-Process X` → "Запускаю X";
+   - `open_app X` → "Запускаю X";
+   - typed text is never repeated in a step;
    - a short assistant `text` → the step text itself, truncated to 80 characters.
 
    A tool result containing `reviewing` or a confirm-card marker sets `waiting_confirm`. The final `result.result` becomes the job result. `is_error` or a non-success subtype means `failed`. This is a pure mapping function with fixture tests from a recorded stream.
 5. **Process-tree kill.**
-   - **Windows:** every worker process is put into a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`. Cancel calls `TerminateJobObject`. If Manox itself dies, the OS closes the handle and the tree dies. Alternative considered: `taskkill /T /F` (ARCHITECTURE §4), which misses descendants re-parented after their parent died. It stays as the fallback only if assigning the Job Object fails.
+   - **Windows:** every worker process is started suspended, put into a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, then resumed. `open_app` starts apps with `CREATE_BREAKAWAY_FROM_JOB`, so they survive the job. Cancel calls `TerminateJobObject`. If Manox itself dies, the OS closes the handle and the tree dies. Alternative considered: `taskkill /T /F` (ARCHITECTURE §4), which misses descendants re-parented after their parent died.
    - **macOS:** spawn with `process_group(0)`, then `kill(-pgid, SIGTERM)`, and `SIGKILL` after 1.5 s.
 
    This lives in `platform/`.
@@ -47,15 +50,24 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
    - On a `toolCall`, the core answers with a `toolResponse` at once: `{status: started, job}` for `delegate_task`; the status snapshot for `task_status`; `{status: cancelled|no_job}` for `cancel_task`.
    - Milestones are sent as `clientContent` user turns with text `[WORKER #n] <state>: <text>` and `turnComplete: true`. If the talker is speaking, they are queued until its `turnComplete`, so the answer is not cut.
    - The system instruction explains the tools, the stop words, "never claim done early" and milestone-only voicing.
-7. **Consent and settings.** A `worker_consent: bool` field is added to settings. The disclosure is shown in the panel the same way as the M1 consent.
+7. **Consent and settings.** A `worker_consent: bool` field is added to settings. The disclosure is `Prompt::WorkerConsent`, shown in the panel in the same dialog as the M1 consent. "Отмена" drops the waiting task and tells the talker.
 8. **Timeout** uses `tokio::time::timeout` around the job, with the cancel path on expiry.
+
+9. **UI in Rune** (`src/ui/`, after `ui-rune`).
+   - **Capsule:** the voice phase and the job are one text line each, so it is 96×24, 320×44 or 320×68. The ring is the `Loader` of `rune-kit`, limited to 15 fps because the CPU draws the capsule; it stands still under reduced motion.
+   - **Jobs tab:** the panel state keeps the last 50 jobs, as it keeps the transcript, so the core needs no list call. The step log is a `Collapsible`. Elapsed seconds come from the panel's `poll` hook, which asks for a wake-up once a second only while the Jobs tab is selected and a job is active.
+   - **"Отменить"** calls `Jobs::cancel` on the runtime, not through the voice actor, so it works while the actor waits for an audio device.
+   - **Quit:** Rune ends the process without returning from `run`, so `Jobs::stop` runs in Rune's `fast_exit` callback (3 s at most, windows already hidden).
+   - Every job state has a headless scene.
+10. **Worker text and task starts.** Worker text can carry instructions from the screen. After a report or a `task_status` answer the core refuses `delegate_task` until the user speaks. A hotkey press during that turn lifts the block only when the turn has ended, because its tool calls can still arrive.
 
 ## Risks / Trade-offs
 
 - [The talker responds to injected `[WORKER]` turns with long speech] → The system instruction says to answer milestones in one sentence. Tune during the verification tasks.
-- [A pre-spawned Claude process costs RAM (node, around 150 MB) all the time] → This is accepted for the 4 s target, and it is outside the idle budget (PRD §6), which covers the Manox process only. Document it in LOG. A later setting can turn warm mode off.
 - [`dontAsk` or the allowed-tools syntax may differ between Claude Code versions] → Task 2.1 verifies the exact flags against the installed 2.1 CLI. If they differ, record the working form in ARCHITECTURE §5.
-- [DeskDive foreground lock #161] → Launch apps through `Start-Process` (the prompt rules), as the prototype did.
+- [DeskDive foreground lock #161] → Launch apps through `open_app` (ShellExecute).
+- [An outer job object forbids breakaway, for example in some terminals] → The app starts inside the tree and closes with the job. This does not affect Manox started normally.
+- [The worker can open any web page, with data in the address] → Accepted. It controls the browser and the keyboard anyway, so a filter in `open_app` would not stop it. The worker prompt treats screen text as data, and the user sees every step.
 
 ## Open Questions
 
