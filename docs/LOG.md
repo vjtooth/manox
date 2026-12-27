@@ -369,5 +369,6 @@
   - The token comes from the random source of `rustls`. `--selftest worker` now fails when the job had to ask; before, a refused job counted as passed.
 - Verified live on Windows 11: a test page in a separate Edge (one question per site, a page that moves the focus gets no key, a faked address does not help, switches, the address bar); a downloaded text file (the old build asked for the link "Открыть файл" but not for the row, which it only selected; now both ask); the terminal of a portable VS Code (refused; with the old build the text did not run there either, so that danger is not confirmed); an answer after 50 s with the real Claude Code.
 - An automatic review of `2f83a0c` found four more gaps, all closed: the question about an address could cut off its host; an arrow key in the Windows settings chose a value without a question; more kinds of program files; a frame of another site counted as the site around it.
-- `--selftest worker`, 10 runs one after another with the release build: RESULT
+- `--selftest worker`, 10 runs one after another with the release build of `d9f88d0`: 10 passed, first action 1.2 to 2.2 s, 7.3 to 11.5 s in total. The number of `hello` tabs in Notepad went up by 10.
+- GitHub did not start the CI jobs for these commits (a billing problem of the account), so the Windows steps ran locally and macOS is not compiled.
 - Not checked: Chrome and Firefox, the Windows settings app, terminals of other editors, a real mouse press on the capsule (task 8.4, by the owner after the merge).
