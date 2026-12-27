@@ -364,6 +364,8 @@ pub const FROM_BASKET: &[&str] = &[
 pub const FROM_BASKET_OR_TRASH: &[&str] = &["удалить из корзины"];
 /// See `FROM_BASKET_OR_TRASH`: whole parts of the path of an address.
 pub const BASKET_PAGES: &[&str] = &["basket", "cart", "einkaufswagen", "warenkorb"];
+/// The same as a piece of a part: there it is no basket of a shop.
+pub const TRASH_PAGES: &[&str] = &["papierkorb", "recycle", "trash"];
 /// See `CLEARS`.
 pub const FILTERS: &[&str] = &["filter", "фильтр", "preisfilter"];
 /// The same for the basket of a shop. Without the Russian name for emptying it, which also empties the
@@ -627,7 +629,23 @@ pub const SECURITY: &[&str] = &[
     "zugriff",
 ];
 /// The same for the title of a control panel, which is a window of Explorer.
-pub const PANEL_TITLES: &[&str] = &["defender", "firewall", "брандмауэр", "защитник"];
+pub const PANEL_TITLES: &[&str] = &[
+    "bitlocker",
+    "defender",
+    "firewall",
+    "брандмауэр",
+    "защитник",
+];
+/// The same as `SECURITY` for the title of a dialog of Explorer. Not in general: the Russian word for
+/// permissions is also the resolution of a screen.
+pub const ACCESS_TITLES: &[&str] = &[
+    "permission",
+    "sharing$",
+    "разрешения$",
+    "berechtig",
+    "freigabe$",
+    "dateifreigabe",
+];
 /// At a checkout or a sign-in they choose something and do not finish it.
 pub const SELECTS: &[&str] = &[
     "pickup$",
@@ -1267,9 +1285,42 @@ pub mod sample {
         "Microsoft Word-Dokument",
         "Bilddatei",
     ];
-    /// Titles of the firewall in the control panel.
+    /// Titles of security pages in the control panel.
     #[cfg(test)]
-    pub const FIREWALLS: &[&str] = &["Windows Defender Firewall", "Брандмауэр Защитника Windows"];
+    pub const PANELS: &[&str] = &[
+        "Windows Defender Firewall",
+        "Брандмауэр Защитника Windows",
+        "BitLocker Drive Encryption",
+        "Шифрование диска BitLocker",
+        "BitLocker-Laufwerkverschlüsselung",
+    ];
+    /// Dialogs of Explorer about who may use a file or a drive.
+    #[cfg(test)]
+    pub const ACCESS_DIALOGS: &[&str] = &[
+        "Advanced Security Settings for Letter",
+        "Permissions for Letter",
+        "Advanced Sharing",
+        "Network access",
+        "BitLocker Drive Encryption",
+        "Дополнительные параметры безопасности для Письмо",
+        "Разрешения для группы Письмо",
+        "Расширенная настройка общего доступа",
+        "Шифрование диска BitLocker",
+        "Erweiterte Sicherheitseinstellungen für Brief",
+        "Berechtigungen für Brief",
+        "Erweiterte Freigabe",
+        "BitLocker-Laufwerkverschlüsselung",
+    ];
+    /// Their buttons.
+    #[cfg(test)]
+    pub const APPLY: &[&str] = &[
+        "Apply",
+        "OK",
+        "Disable inheritance",
+        "Применить",
+        "ОК",
+        "Übernehmen",
+    ];
     /// Titles of folders with a word about security.
     #[cfg(test)]
     pub const FOLDERS: &[&str] = &[

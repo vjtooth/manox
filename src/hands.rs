@@ -486,12 +486,14 @@ fn question(t: &Target, action: &Action) -> Option<String> {
     let web = !own && t.page.as_deref().and_then(web_host).is_some();
     let place = t.place();
     let field = matches!(t.role, "field" | "combobox" | "document");
-    // The control panel. Folders have titles of their own, such as "Quick access".
+    // Explorer also shows the control panel and the dialogs for the access to a file. Its folders have
+    // titles of their own, such as "Quick access".
     let panel = app == EXPLORER;
-    let titles = if panel {
-        i18n::PANEL_TITLES
+    let secure_title = if panel && !t.dialog {
+        mentions(&t.window.title, i18n::PANEL_TITLES)
     } else {
-        i18n::SECURITY
+        mentions(&t.window.title, i18n::SECURITY)
+            || panel && mentions(&t.window.title, i18n::ACCESS_TITLES)
     };
     let security = (SETTINGS_APPS.contains(&app.as_str()) || panel)
         && (t.toggle
@@ -499,7 +501,8 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                 t.role,
                 "checkbox" | "button" | "radio" | "slider" | "combobox"
             ))
-        && (mentions(&t.name, i18n::SECURITY) || mentions(&t.window.title, titles));
+        && !is_one_of(&t.name, i18n::QUIET)
+        && (mentions(&t.name, i18n::SECURITY) || secure_title);
     // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
     let sends = || {
         let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
@@ -658,7 +661,8 @@ fn file_runs(kind: &str, name: &str) -> bool {
     !document
 }
 
-/// Whether the path of the document with the control is that of a basket. Not so if it cannot be read.
+/// Whether the path of the document with the control is that of a basket, and not of a trash. Not so if
+/// it cannot be read.
 fn shows_basket(t: &Target) -> bool {
     let url = t.frames.first().or(t.page.as_ref());
     url.and_then(|url| parts(url.split(['?', '#']).next()?))
@@ -666,6 +670,7 @@ fn shows_basket(t: &Target) -> bool {
             parts
                 .iter()
                 .any(|p| i18n::BASKET_PAGES.contains(&&*stem(p).to_lowercase()))
+                && !parts.iter().any(|p| contains(p, i18n::TRASH_PAGES))
         })
 }
 
@@ -1268,6 +1273,10 @@ mod tests {
                 ("trash", true),
                 ("trash?dir=/cart", true),
                 ("trash#/cart", true),
+                ("trash/cart", true),
+                ("cart/Trashbin.php", true),
+                ("recycle-bin/basket", true),
+                ("papierkorb/warenkorb", true),
                 ("cartoons", true),
                 ("cart/%2525252525252F", true),
                 ("cart/checkout", true),
@@ -1493,14 +1502,25 @@ mod tests {
             assert!(!asks(&t, Action::Key(Key::Tab)));
         }
         // The control panel is in Explorer.
-        for (titles, asked) in [
-            (i18n::sample::FIREWALLS, true),
-            (i18n::sample::FOLDERS, false),
-        ] {
+        for (titles, asked) in [(i18n::sample::PANELS, true), (i18n::sample::FOLDERS, false)] {
             for title in titles {
                 let mut t = native("explorer", "button", "Up");
                 t.window.title = (*title).into();
                 assert_eq!(asks(&t, Action::Press), asked, "{title}");
+            }
+        }
+        // So are the dialogs for the access to a file.
+        for title in i18n::sample::ACCESS_DIALOGS {
+            for name in i18n::sample::APPLY {
+                let mut t = native("explorer", "button", name);
+                t.window.title = (*title).into();
+                t.dialog = true;
+                assert!(asks(&t, Action::Press), "{title} {name}");
+                t.name = "Cancel".into();
+                assert!(!asks(&t, Action::Press), "{title}");
+                t.window.title = "Letter Properties".into();
+                t.name = (*name).into();
+                assert!(!asks(&t, Action::Press), "{name}");
             }
         }
     }

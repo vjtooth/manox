@@ -137,6 +137,14 @@ Manox SHALL ask before a switch, a button or a value in the Windows settings or 
 - **WHEN** the worker switches the real-time protection, and then the night light
 - **THEN** Manox asks for the first only
 
+#### Scenario: Access to a file
+- **WHEN** the worker presses "Apply" in the dialog of Explorer for the permissions of a file
+- **THEN** Manox asks
+
+#### Scenario: Folder with such a name
+- **WHEN** the worker presses a button in a folder window named "Quick access" or "Security"
+- **THEN** Manox asks nothing
+
 ### Requirement: Private windows
 The hands SHALL NOT list, read or touch Manox itself, consoles and terminals, password managers, or programs that `open_app` refuses. They SHALL NOT read or fill in a password field, and SHALL NOT type or send keys into a terminal inside another app.
 
