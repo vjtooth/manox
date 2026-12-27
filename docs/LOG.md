@@ -384,3 +384,41 @@
   - The capsule shows up to 11 rows of a question instead of 7, because two frames made it longer than that. New scene `capsule-job-confirm-frames`.
 - Verified on Windows 11: `cargo test` on the merged `ed0ddb0` (101 passed); on this change the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing; the new scene looked at.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: nested frames in a real browser, macOS.
+
+## 2026-12-27 — M2: fewer permission questions
+
+- Requested by the owner after a live try: Manox asked at nearly every step, for example "Нажать «Add to basket»" and "Нажать «No, thank you»" on www.amazon.de in one task. Ask once per site for ordinary actions and every time only for actions with consequences.
+- Cause: `add` was in the list of risky words, and "No, thank you" was a dialog button not named exactly "Cancel". The yes for a site covered typing only. Both rules came from the reviews of PR 4 ("when in doubt, ask").
+- After the first version of PR 9 the owner also met a question for every address, such as "https://www.amazon.de/s?k=…". That, two bot reviews and an automatic security review are worked in here.
+- Shipped:
+  - The word list is split. Words with consequences ask every time. On a web page one yes per site and job covers typing, addresses, switches, refusals and names such as add, open, save, close, next. The question names what it covers.
+  - The host is compared exactly, with its scheme: www.amazon.de and amazon.de are two sites.
+  - An unknown button of a dialog asks once per button and site.
+  - Also on an allowed site an address asks every time (or, on Google, under `/amp/`) if it does something at once (`/delete?id=1`, `?action=logout`), or if a parameter names another host, also after `+` or `@`, behind `\`, several layers of `%` codes or without `https://`. Titles, filters and searches do not count.
+  - To open a menu or settings is no change, but to open an account or access is one and asks.
+  - The lists of words cannot be complete. This class of risk is accepted and stands in the design.
+  - New questions every time: any button on a checkout, payment or sign-in page and in frames of Stripe, Klarna, Adyen, Braintree and PayPal; who gets access (members, keys, tokens, forwarding); changing an e-mail address, phone, card or plan; "Zur Kasse", "absenden", "kündigen", "upgrade", "renew", "reserve" and others. "Zur Kasse gehen" and "Use this payment method" did not ask before.
+  - Fewer false questions, in every app: "Orders", "Bestellungen", "Мои покупки", "Не сейчас", "Placemat", "Verlängerungskabel" and "Open user menu" no longer count as consequences. "Done" is ordinary. Enter in a field named "… durchsuchen" counts as a search.
+  - After the yes the rule is checked again: a page that became a checkout meanwhile gets no press.
+  - Local files, frames without an address, terminals, passwords, question numbers and the time limit work as before.
+  - The capsule shows up to 13 rows of a question instead of 11. New scene `capsule-job-confirm-site`.
+- Changed from the reviews on purpose: "email", "phone", "card" and "plan" ask only together with a change, because "New email" and "Открыть карту" (a map) are harmless. "password" and "security" count only in short parts of an address, and the words of a search do not count, so that a security camera in a shop does not ask at every step.
+- Questions per task in `hands_ask_seldom_in_real_tasks`, the same steps on the old and the new rules, every question answered with yes:
+
+| Task | English | Russian | German |
+|---|---|---|---|
+| Amazon up to the basket | 4 → 2 | 4 → 1 | 3 → 1 |
+| Amazon with the order | 6 → 5 | 7 → 4 | 5 → 4 |
+| Search and read a site | 4 → 1 | 3 → 1 | 4 → 1 |
+| Web mail, written and sent | 3 → 3 | 3 → 3 | 3 → 3 |
+| Document in Notepad, saved | 2 → 2 | 2 → 2 | 2 → 2 |
+
+  The second question of the English basket is the checkbox "This order contains a gift". In the mail "Bold" asks once and "Send" every time. Three products by address into the basket: one question (`hands_ask_once_for_three_products`). The names of the controls are typical ones, not read from the live sites.
+- The risk that grew: after one yes the worker can change a basket, a switch or a saved entry on that site and open its addresses without a question of its own. A checkout is known only by words: one in French, Spanish, Italian or Polish, or on one page without a sign in its address, can be missed. All limits are in the risks of the design.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 111 passed, clippy with and without `ui-check`, build, all 34 scenes rendered and the new one looked at, `openspec validate --all --strict` 12 of 12.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: Manox on the real Amazon or in a real browser, because the owner was using it on this computer, and macOS.
+
+## 2026-12-27 — M2: the owner checked the questions by hand
+
+- Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
+- Not covered: the rules of PR 9, which are newer than that build.
