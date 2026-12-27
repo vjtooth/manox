@@ -378,6 +378,7 @@
 - Requested: fix three findings of the review after the merge of PR 4, each with a test, and nothing else.
 - Shipped:
   - With frames inside frames the question names the outermost foreign frame and the one that gets the text. Before, the second one was missing. If there are further sites, the question says so and the yes is not remembered.
+  - From the security review of this change: a yes is not remembered either if a frame has an address the question cannot name (`chrome-extension://`), and after a yes every address around the control is compared, also those without a site.
   - `open_app` takes only ASCII hosts, so letters that look alike cannot fake a name. Other alphabets go as `xn--`, and the refusal tells the worker so.
   - An address without a host (`file:///`) is no site any more: typing on a local page asks every time. Before, one yes covered all local pages until the end of the job.
   - The capsule shows up to 11 rows of a question instead of 7, because two frames made it longer than that. New scene `capsule-job-confirm-frames`.

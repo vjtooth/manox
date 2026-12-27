@@ -257,6 +257,12 @@ fn site_of(url: &str) -> Option<&str> {
     (!host.is_empty()).then(|| &url[..scheme.len() + 3 + host.len()])
 }
 
+/// The host of a web page, for a question.
+fn web_host(url: &str) -> Option<String> {
+    let (scheme, host) = address(url)?;
+    (matches!(scheme, "http" | "https") && !host.is_empty()).then(|| host_end(host))
+}
+
 impl Target {
     /// Who gets what is typed here: the site of the page, and of every frame around the control that
     /// has another one, with spaces between. Empty: one of them has no usable address. `None`: no
@@ -310,12 +316,8 @@ impl Target {
 
     /// Where the control is, for a question. A page chooses its own title, but not its address.
     fn place(&self) -> String {
-        let web = |url: &str| {
-            let (scheme, host) = address(url)?;
-            (matches!(scheme, "http" | "https") && !host.is_empty()).then(|| host_end(host))
-        };
         let page = self.page.as_deref().unwrap_or_default();
-        let place = match web(page) {
+        let place = match web_host(page) {
             Some(host) => i18n::on_site(&host),
             None => i18n::in_window(
                 &quoted(&self.window.title, 30),
@@ -326,17 +328,23 @@ impl Target {
         if frames.is_empty() || self.site().is_none() {
             return place;
         }
-        let hosts: Vec<_> = frames.into_iter().map(web).collect();
+        let hosts: Vec<_> = frames.into_iter().map(web_host).collect();
         place + &i18n::in_frames(&hosts, more)
     }
 
     /// Whether this is still what the user was asked about.
     fn same(&self, other: &Self) -> bool {
         let key = |t: &Self| (t.window.id, t.role, t.dialog, t.toggle, t.password);
+        // `site` is empty as soon as one address has no site, so compare every address too.
+        let around = |t: &Self| -> Vec<String> {
+            let urls = t.frames.iter().chain(&t.page);
+            urls.map(|u| site_of(u).unwrap_or(u).into()).collect()
+        };
         key(self) == key(other)
             && self.name == other.name
             && self.text == other.text
             && self.site() == other.site()
+            && (self.site().is_none() || around(self) == around(other))
     }
 }
 
@@ -401,8 +409,9 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
             } else {
                 // A page can read a field while it is filled in, before anything is sent.
                 let site = site.filter(|s| !sites.contains(s))?;
-                // A yes is remembered only if the question names every site.
-                if site.is_empty() || t.foreign_frames().1 {
+                // A yes is remembered only if the question names every frame of another site.
+                let (frames, more) = t.foreign_frames();
+                if site.is_empty() || more || frames.iter().any(|f| web_host(f).is_none()) {
                     i18n::ask_write(&text, &quoted(&t.name, 30), &place)
                 } else {
                     let text = i18n::ask_site(&text, &place);
@@ -1136,6 +1145,21 @@ mod tests {
         let q = ask(&[&b, "about:blank"]);
         let place = i18n::in_frames(&[host("b"), None], false);
         assert!(q.text.contains(&place) && q.site.is_none(), "{}", q.text);
+        // It has a site, but the question cannot name it.
+        assert!(ask(&["chrome-extension://abc/x.html"]).site.is_none());
+    }
+
+    #[test]
+    fn hands_notice_a_changed_frame_around_a_local_page() {
+        let at = |frames: &[&str]| {
+            let mut t = target("field", "Search");
+            t.frames = frames.iter().map(|f| (*f).into()).collect();
+            t
+        };
+        let asked = at(&["file:///a"]);
+        assert!(asked.same(&at(&["file:///a"])));
+        assert!(!asked.same(&at(&["file:///a", "https://evil.example/"])));
+        assert!(!asked.same(&at(&["file:///b"])));
     }
 
     #[test]
