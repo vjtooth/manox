@@ -422,3 +422,10 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — Plan: web search by the talker
+
+- Requested by the owner: a spoken request to find something on the internet must not open google.com and click there; the model should search itself and answer.
+- Shipped: the OpenSpec change `web-search`, a plan only, no code. The voice model gets Google Search; the workers stay without web search; the panel shows queries and sources; text from the web cannot start a task.
+- Checked on the official pages of Google, Anthropic, OpenAI and OpenRouter; the sources and what they do not state are in the design. Times are estimates, except those measured in M2 and M3.
+- Verified: `openspec validate --all --strict`. Not run: any request to Gemini or a worker. Task 1.1 tries the search with the real key first.
