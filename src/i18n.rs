@@ -117,8 +117,8 @@ pub const DELETE: &str = "Удалить";
 pub const UI_FAILED: &str = "Ошибка интерфейса. Голос продолжает работать.";
 pub const UI_RETRY: &str = "Показать панель снова";
 
-/// Beginnings of words in the name of a control that ask for the user's permission; `$` ends a whole
-/// word. English, Russian and German, because apps keep their own language.
+/// Beginnings of words in the name of a control that ask for the user's permission every time; `$`
+/// ends a whole word. English, Russian and German, because apps keep their own language.
 pub const RISKY: &[&str] = &[
     "accept",
     "agree",
@@ -130,7 +130,6 @@ pub const RISKY: &[&str] = &[
     "buy",
     "checkout",
     "clear$",
-    "close$",
     "commit",
     "confirm",
     "deactivate",
@@ -148,7 +147,7 @@ pub const RISKY: &[&str] = &[
     "log$",
     "merge",
     "ok$",
-    "order",
+    "order$",
     "overwrite",
     "pay$",
     "permanently",
@@ -163,7 +162,6 @@ pub const RISKY: &[&str] = &[
     "reset",
     "restart",
     "run$",
-    "save",
     "send",
     "share",
     "shut",
@@ -173,21 +171,19 @@ pub const RISKY: &[&str] = &[
     "transfer",
     "uninstall",
     "unsubscribe",
-    "update",
     "upload",
     "yes$",
     "блок",
     "выйти",
-    "выключ",
     "выполн",
     "да$",
-    "закры",
-    "заказ",
+    "заказ$",
+    "заказа$",
+    "заказать$",
     "замен",
     "запус",
     "купить",
     "не$",
-    "обнов",
     "ок$",
     "оплат",
     "опублик",
@@ -208,7 +204,6 @@ pub const RISKY: &[&str] = &[
     "сброс",
     "скач",
     "согла",
-    "сохран",
     "стереть",
     "удал",
     "установ",
@@ -217,7 +212,9 @@ pub const RISKY: &[&str] = &[
     "akzept",
     "antworten",
     "beenden",
-    "bestell",
+    "bestelle$",
+    "bestellen$",
+    "bestellung$",
     "bestät",
     "bezahl",
     "buchen",
@@ -232,10 +229,7 @@ pub const RISKY: &[&str] = &[
     "kauf",
     "lösch",
     "neustart",
-    "schließ",
-    "schliess",
     "senden",
-    "speicher",
     "teilen",
     "überweis",
     "veröffentlich",
@@ -243,44 +237,150 @@ pub const RISKY: &[&str] = &[
     "zurücksetz",
     "zustimm",
     "activat",
-    "add$",
-    "apply",
     "connect",
-    "continue",
-    "create",
-    "disable",
-    "enable",
     "grant",
     "launch",
+    "активир",
+    "подключ",
+    "aktivier",
+    "ausführ",
+    "deaktivier",
+    "verbind",
+    "absend",
+    "abschick",
+    "abschließ",
+    "abschliess",
+    "einreich",
+    "einverstanden",
+    "kasse",
+    "kündig",
+];
+/// The same, but on a web page one yes for the site covers them. Everywhere else they ask every time.
+pub const ORDINARY: &[&str] = &[
+    "close$",
+    "save",
+    "update",
+    "закры",
+    "обнов",
+    "сохран",
+    "speicher",
+    "schließ",
+    "schliess",
+    "add$",
+    "apply",
+    "create",
+    "enable",
+    "disable",
     "next$",
-    "open",
+    "continue",
     "proceed",
+    "open",
     "start$",
     "turn$",
-    "активир",
     "включ",
-    "далее$",
-    "добав",
-    "дальше$",
+    "выключ",
     "отключ",
+    "далее$",
+    "дальше$",
+    "добав",
     "откры",
-    "подключ",
     "примен",
     "продолж",
     "созда",
-    "aktivier",
     "anwend",
-    "ausführ",
     "ausschalt",
-    "deaktivier",
     "einschalt",
     "erstell",
     "hinzufüg",
     "öffn",
     "starten",
     "übernehm",
-    "verbind",
     "weiter",
+];
+/// Ordinary words that ask every time in a dialog: there they can be the yes to anything.
+pub const ONWARD: &[&str] = &[
+    "continue",
+    "proceed",
+    "next$",
+    "далее$",
+    "дальше$",
+    "продолж",
+    "weiter",
+];
+/// Words for a change that alone needs no permission.
+pub const CHANGES: &[&str] = &[
+    "change",
+    "edit",
+    "измен",
+    "редакт",
+    "смен",
+    "änder",
+    "bearbeit",
+];
+/// What asks every time together with a change, a switch or a dialog button.
+pub const SENSITIVE: &[&str] = &[
+    "account",
+    "2fa",
+    "agb$",
+    "card$",
+    "factor",
+    "login",
+    "membership",
+    "mfa",
+    "newsletter",
+    "passkey",
+    "passw",
+    "payment",
+    "secur",
+    "subscription",
+    "terms",
+    "trial",
+    "аккаунт",
+    "безопас",
+    "парол",
+    "подписк",
+    "рассыл",
+    "счет$",
+    "счёт$",
+    "услови",
+    "учетн",
+    "учётн",
+    "фактор",
+    "abo$",
+    "bedingung",
+    "faktor",
+    "konto",
+    "kreditkarte",
+    "mitglied",
+    "probe$",
+    "sicherheit",
+];
+/// Parts of a page address where money or the safety of an account is at stake.
+pub const SENSITIVE_PLACES: &[&str] = &[
+    "2fa",
+    "billing",
+    "buy$",
+    "checkout",
+    "gocheckout",
+    "mfa",
+    "oformit",
+    "oformlen",
+    "oplat",
+    "order$",
+    "parol",
+    "password",
+    "passwort",
+    "pay$",
+    "payment",
+    "paypal",
+    "purchase",
+    "security",
+    "bestellen$",
+    "bestellung$",
+    "bezahl",
+    "kasse",
+    "sicherheit",
+    "zahl",
 ];
 /// Whole names that leave a dialog without doing what it asks.
 pub const SAFE_IN_DIALOG: &[&str] = &["cancel", "отмена", "abbrechen"];
@@ -319,7 +419,15 @@ pub const TERMINALS: &[&str] = &[
     "konsole",
 ];
 /// Enter in such a field only searches.
-pub const SEARCH_FIELDS: &[&str] = &["search", "find", "поиск", "найти", "искать", "such"];
+pub const SEARCH_FIELDS: &[&str] = &[
+    "search",
+    "find",
+    "поиск",
+    "найти",
+    "искать",
+    "such",
+    "durchsuch",
+];
 /// A field that is one of these is no mere search field.
 pub const ADDRESS_FIELDS: &[&str] = &["address", "url", "адрес", "adress"];
 
@@ -372,6 +480,21 @@ pub fn ask_write(text: &str, field: &str, place: &str) -> String {
 
 pub fn ask_lines(text: &str, field: &str, place: &str) -> String {
     format!("Ввести строки «{text}» и Enter в поле «{field}» {place}?")
+}
+
+/// The yes covers all ordinary presses and typing on that site.
+pub fn ask_ordinary(first: &str, place: &str) -> String {
+    format!(
+        "Разрешить обычные действия {place} до конца задачи? Покупку, отправку и удаление Manox спросит отдельно. Сначала: {first}"
+    )
+}
+
+pub fn first_press(name: &str) -> String {
+    format!("нажать «{name}»")
+}
+
+pub fn first_write(text: &str) -> String {
+    format!("ввести «{text}»")
 }
 
 /// The yes covers all further typing there.
@@ -453,6 +576,115 @@ pub mod sample {
     pub const ASK_LONG: &str = "Нажать клавишу Enter после текста «Здравствуйте! Встреча переносится на че…» на сайте …verwaltung.kundenportal-beispiel.example?";
     /// About as long as a question gets.
     pub const ASK_FRAMES: &str = "Ввести строки «Здравствуйте! Встреча переносится на че…» и Enter в поле «Комментарий к заказу для мага…» на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example; есть и другие сайты)?";
+    /// As long as the question about a whole site can get.
+    pub const ASK_SITE: &str = "Разрешить обычные действия на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example) до конца задачи? Покупку, отправку и удаление Manox спросит отдельно. Сначала: нажать «Добавить товар и перейти к следующему ша…»";
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";
+    /// Names of controls in the order of the steps of `hands_ask_seldom_in_real_tasks`: English,
+    /// Russian, German.
+    #[cfg(test)]
+    pub const BASKETS: [[&str; 6]; 3] = [
+        [
+            "Search Amazon.de",
+            "Quantity:",
+            "Add to basket",
+            "No, thank you",
+            "Go to basket",
+            "This order contains a gift",
+        ],
+        [
+            "Поиск на Amazon.de",
+            "Количество:",
+            "Добавить в корзину",
+            "Нет, спасибо",
+            "Перейти в корзину",
+            "Это подарок",
+        ],
+        [
+            "Suche Amazon.de",
+            "Menge:",
+            "In den Einkaufswagen",
+            "Nein, danke",
+            "Zum Einkaufswagen",
+            "Dies ist ein Geschenk",
+        ],
+    ];
+    #[cfg(test)]
+    pub const ORDERS: [[&str; 4]; 3] = [
+        [
+            "Proceed to checkout",
+            "Standard Delivery",
+            "Use this payment method",
+            "Buy now",
+        ],
+        [
+            "Перейти к оформлению заказа",
+            "Обычная доставка",
+            "Использовать этот способ оплаты",
+            "Оформить заказ",
+        ],
+        [
+            "Zur Kasse gehen",
+            "Standardversand",
+            "Diese Zahlungsart verwenden",
+            "Jetzt kaufen",
+        ],
+    ];
+    #[cfg(test)]
+    pub const READS: [[&str; 5]; 3] = [
+        [
+            "Search Wikipedia",
+            "History",
+            "Toggle the table of contents",
+            "Next page",
+            "Close",
+        ],
+        [
+            "Искать в Википедии",
+            "История",
+            "Показать содержание",
+            "Следующая страница",
+            "Закрыть",
+        ],
+        [
+            "Wikipedia durchsuchen",
+            "Geschichte",
+            "Inhaltsverzeichnis umschalten",
+            "Nächste Seite",
+            "Schließen",
+        ],
+    ];
+    #[cfg(test)]
+    pub const MAILS: [[&str; 6]; 3] = [
+        [
+            "Compose",
+            "To recipients",
+            "Subject",
+            "Message Body",
+            "Bold",
+            "Send",
+        ],
+        [
+            "Написать",
+            "Кому",
+            "Тема",
+            "Текст письма",
+            "Полужирный",
+            "Отправить",
+        ],
+        [
+            "Schreiben",
+            "An",
+            "Betreff",
+            "Nachrichtentext",
+            "Fett",
+            "Senden",
+        ],
+    ];
+    #[cfg(test)]
+    pub const NOTES: [[&str; 4]; 3] = [
+        ["Text editor", "File", "Save", "File name:"],
+        ["Текстовый редактор", "Файл", "Сохранить", "Имя файла:"],
+        ["Text-Editor", "Datei", "Speichern", "Dateiname:"],
+    ];
 }

@@ -314,6 +314,26 @@ impl Target {
         self.browser && !scheme.is_some_and(|(s, _)| PAGE_SCHEMES.contains(&s))
     }
 
+    /// An address around the control tells of a checkout, a payment or the safety of an account. A
+    /// long part is the title of an article. The values of a query count, but not its names: shops
+    /// sort their lists with `order=`.
+    fn sensitive_place(&self) -> bool {
+        let parts = |s: &str| {
+            s.split(['/', '#', '.', ':']).any(|part| {
+                let words = part.split(|c: char| !c.is_alphanumeric());
+                words.filter(|w| !w.is_empty()).count() <= 3
+                    && mentions(part, i18n::SENSITIVE_PLACES)
+            })
+        };
+        self.frames.iter().chain(&self.page).any(|url| {
+            let (path, query) = url.split_once('?').unwrap_or((url, ""));
+            parts(path)
+                || query
+                    .split('&')
+                    .any(|p| parts(p.split_once('=').map_or(p, |(_, value)| value)))
+        })
+    }
+
     /// Where the control is, for a question. A page chooses its own title, but not its address.
     fn place(&self) -> String {
         let page = self.page.as_deref().unwrap_or_default();
@@ -350,13 +370,13 @@ impl Target {
 
 struct Question {
     text: String,
-    /// A yes covers all further typing on this site.
+    /// A yes covers all further ordinary actions on this site.
     site: Option<String>,
 }
 
 /// The question for the user, or `None` when the action needs no permission. When in doubt it asks:
-/// this list of words is not complete, and a page can name a button as it likes. `sites`: where the
-/// user has already allowed typing.
+/// the lists of words are not complete, and a page can name a button as it likes. `sites`: where the
+/// user has already allowed ordinary actions.
 fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Question> {
     let app = t.window.app.to_lowercase();
     let shell = SHELL_APPS.contains(&app.as_str());
@@ -364,6 +384,27 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
     let place = t.place();
     let site = t.site();
     let settings = SETTINGS_APPS.contains(&app.as_str());
+    // A page of the web. In an app built on a browser a yes covers typing only.
+    let web = !own && t.page.as_deref().and_then(web_host).is_some();
+    // Asks for the whole site, or with `each` if the question cannot name every foreign frame.
+    let once = |first: String, each: String| {
+        let site = site.clone().filter(|s| !sites.contains(s))?;
+        let (frames, more) = t.foreign_frames();
+        if site.is_empty() || more || frames.iter().any(|f| web_host(f).is_none()) {
+            return Some(Question {
+                text: each,
+                site: None,
+            });
+        }
+        Some(Question {
+            text: if web {
+                i18n::ask_ordinary(&first, &place)
+            } else {
+                i18n::ask_site(&first, &place)
+            },
+            site: Some(site),
+        })
+    };
     let text = match action {
         Action::Press => {
             // Opening a list, choosing a tab and entering a field change nothing by themselves.
@@ -379,15 +420,27 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
             let switch = (t.toggle || t.role == "checkbox")
                 && (settings || t.browser || site.is_some())
                 || settings && matches!(t.role, "radio" | "row" | "slider");
-            let asks = mentions(&t.name, i18n::RISKY)
+            let button = t.dialog && matches!(t.role, "button" | "link" | "menuitem");
+            let ordinary = mentions(&t.name, i18n::ORDINARY) || switch || button;
+            let changes = ordinary || !harmless && mentions(&t.name, i18n::CHANGES);
+            // Links and choices with an unknown name only lead on to the button that decides.
+            let decides = !harmless && !matches!(t.role, "link" | "radio" | "row" | "cell");
+            let risky = mentions(&t.name, i18n::RISKY)
                 || runs(&t.name, own || site.is_none())
-                || switch
-                || !harmless
-                    && (name.is_empty()
-                        || shell
-                        || own
-                        || t.dialog && matches!(t.role, "button" | "link" | "menuitem"));
-            (asks && !leaves && !moves).then(|| i18n::ask_press(&quoted(&t.name, 40), &place))?
+                || settings && switch
+                || !harmless && (name.is_empty() || shell || own)
+                || button && mentions(&t.name, i18n::ONWARD)
+                || changes && mentions(&t.name, i18n::SENSITIVE)
+                || (ordinary || decides) && t.sensitive_place();
+            if leaves || moves || !risky && !ordinary {
+                return None;
+            }
+            let name = quoted(&t.name, 40);
+            let each = i18n::ask_press(&name, &place);
+            if web && !risky {
+                return once(i18n::first_press(&name), each);
+            }
+            each
         }
         Action::Write { replace, text } => {
             // What is typed into the address bar goes nowhere until Enter or a press, which ask.
@@ -408,23 +461,20 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 i18n::ask_write(&text, &quoted(&t.name, 30), &place)
             } else {
                 // A page can read a field while it is filled in, before anything is sent.
-                let site = site.filter(|s| !sites.contains(s))?;
-                // A yes is remembered only if the question names every frame of another site.
-                let (frames, more) = t.foreign_frames();
-                if site.is_empty() || more || frames.iter().any(|f| web_host(f).is_none()) {
-                    i18n::ask_write(&text, &quoted(&t.name, 30), &place)
+                let first = if web {
+                    i18n::first_write(&text)
                 } else {
-                    let text = i18n::ask_site(&text, &place);
-                    let site = Some(site);
-                    return Some(Question { text, site });
-                }
+                    text.clone()
+                };
+                return once(first, i18n::ask_write(&text, &quoted(&t.name, 30), &place));
             }
         }
         Action::Key(Key::Enter) => {
             let searches = matches!(t.role, "field" | "combobox")
                 && mentions(&t.name, i18n::SEARCH_FIELDS)
                 && !mentions(&t.name, i18n::ADDRESS_FIELDS)
-                && !mentions(&t.name, i18n::RISKY);
+                && !mentions(&t.name, i18n::RISKY)
+                && !mentions(&t.name, i18n::ORDINARY);
             let typed = if t.role == "document" { "" } else { &t.text };
             (shell || own || t.dialog || !searches)
                 .then(|| i18n::ask_key("Enter", &quoted(typed, 40), &place))?
@@ -571,7 +621,7 @@ struct Hands<D, A, O> {
     open: O,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
-    /// Sites where the user allowed typing.
+    /// Sites where the user allowed ordinary actions.
     sites: HashSet<String>,
 }
 
@@ -627,7 +677,9 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
             }
             // The permission is for the control the user read about, not for what it became since.
             let now = self.desktop()?.target(number)?;
-            if !now.same(&target) {
+            // The page may have moved on, on the same site, to a place where this asks every time.
+            let still = self::question(&now, action, &self.sites);
+            if !now.same(&target) || still.is_none_or(|q| q.site != question.site) {
                 return Err("the control has changed: look at the window again".into());
             }
             self.sites.extend(question.site);
@@ -978,8 +1030,6 @@ mod tests {
     #[test]
     fn hands_ask_before_starting_a_file() {
         for name in [
-            "Open",
-            "Öffnen",
             "Launch",
             "setup.exe",
             "Invoice.PDF.js 12 KB",
@@ -1041,12 +1091,18 @@ mod tests {
 
     #[test]
     fn hands_ask_before_a_switch_in_settings_and_pages() {
+        let new_site = |t: &Target| {
+            question(t, &Action::Press, &HashSet::new()).is_some_and(|q| q.site.is_some())
+        };
         let mut t = target("checkbox", "Dark mode");
-        assert!(asks(&t, Action::Press));
+        assert!(new_site(&t) && !asks(&t, Action::Press));
         t.role = "button";
-        assert!(!asks(&t, Action::Press));
+        assert!(!new_site(&t));
         t.toggle = true;
+        assert!(new_site(&t) && !asks(&t, Action::Press));
+        t.name = "Two-factor authentication".into();
         assert!(asks(&t, Action::Press));
+        t.name = "Dark mode".into();
         (t.browser, t.page) = (false, None);
         assert!(!asks(&t, Action::Press), "Bold in an editor");
         t.window.app = "SystemSettings".into();
@@ -1217,6 +1273,109 @@ mod tests {
     }
 
     #[test]
+    fn hands_ask_once_before_ordinary_presses_on_a_site() {
+        let press = Action::Press;
+        for word in i18n::ORDINARY {
+            let mut t = target("button", word.trim_end_matches('$'));
+            let mut sites = HashSet::new();
+            let q = question(&t, &press, &sites).unwrap();
+            assert!(q.text.contains("shop.example") && q.text.contains(&t.name));
+            sites.extend(q.site);
+            assert!(question(&t, &press, &sites).is_none(), "{word}");
+            // The same yes covers typing, but no other site and no frame of one.
+            let write = Action::Write {
+                text: "x",
+                replace: false,
+            };
+            assert!(question(&target("field", "Search"), &write, &sites).is_none());
+            t.frames = vec!["https://evil.example/".into()];
+            let q = question(&t, &press, &sites).unwrap();
+            assert!(q.text.contains("evil.example"));
+            t.frames = vec![String::new()];
+            assert!(question(&t, &press, &sites).unwrap().site.is_none());
+            t.frames.clear();
+            // Without a web page it asks every time, whatever was allowed.
+            for page in [None, Some("file:///C:/a.html"), Some("app://notes/a")] {
+                t.page = page.map(Into::into);
+                sites.insert("app://notes".into());
+                assert!(question(&t, &press, &sites).unwrap().site.is_none());
+            }
+            (t.browser, t.page) = (false, None);
+            assert!(question(&t, &press, &sites).unwrap().site.is_none());
+        }
+    }
+
+    #[test]
+    fn hands_ask_every_time_in_spite_of_a_yes_for_the_site() {
+        for name in [
+            "Buy now",
+            "Add and buy",
+            "Zur Kasse gehen",
+            "Absenden",
+            "Close account",
+            "Change password",
+            "Update payment method",
+            "Start free trial",
+            "Save to setup.exe",
+        ] {
+            assert!(asks(&target("button", name), Action::Press), "{name}");
+        }
+        let mut t = target("button", "");
+        t.dialog = true;
+        for (name, asked) in [
+            ("No, thank you", false),
+            ("Not now", false),
+            ("Close", false),
+            ("Your orders", false),
+            ("Meine Bestellungen", false),
+            ("Yes", true),
+            ("OK", true),
+            ("Continue", true),
+            ("Weiter", true),
+        ] {
+            t.name = name.into();
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
+        }
+        // What the button is called says little where money is at stake.
+        for (page, asked) in [
+            ("https://shop.example/checkout/step-2", true),
+            (
+                "https://shop.example/index.php?route=checkout/confirm",
+                true,
+            ),
+            ("https://shop.example/#/payment", true),
+            ("https://shop.example/account/password", true),
+            ("https://pay.shop.example/", true),
+            ("https://shop.example/list?order=asc", false),
+            ("https://shop.example/how-to-pay-for-a-house", false),
+        ] {
+            let mut t = target("button", "Looks good");
+            t.page = Some(page.into());
+            let sites = HashSet::from([t.site().unwrap()]);
+            let asks = |t: &Target| question(t, &Action::Press, &sites).is_some();
+            assert_eq!(asks(&t), asked, "{page}");
+            (t.role, t.name) = ("link", "Help".into());
+            assert!(!asks(&t), "a link only leads on");
+            t.name = "Continue".into();
+            assert_eq!(asks(&t), asked, "{page}");
+        }
+        let mut t = target("button", "Looks good");
+        t.frames = vec!["https://shop.example/payment".into()];
+        assert!(asks(&t, Action::Press));
+    }
+
+    /// The yes was for an ordinary press; meanwhile the page has moved on to the checkout.
+    #[test]
+    fn hands_do_not_carry_a_yes_into_the_checkout() {
+        let mut h = hands(true);
+        h.sites.clear();
+        h.desktop.as_mut().unwrap().moves_on = true;
+        assert!(h.call("press", &json!({ "control": 4 })).is_err());
+        assert!(h.desktop.as_ref().unwrap().log.is_empty() && h.sites.is_empty());
+        assert!(h.call("press", &json!({ "control": 4 })).is_ok());
+    }
+
+    #[test]
     fn hands_question_cannot_be_forged() {
         assert_eq!(
             quoted("a» in\u{202e} «b\"\u{0}\n\tc\u{200b}", 40),
@@ -1271,12 +1430,120 @@ mod tests {
         assert!(h.declined);
     }
 
-    /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field.
+    /// What the worker does in a real task, and how often that asks when the user always says yes.
+    #[test]
+    fn hands_ask_seldom_in_real_tasks() {
+        type Step<'a> = (&'a str, &'static str, &'a str, &'a str);
+        use i18n::sample;
+        const LIST: &str = "https://www.amazon.de/s?k=usb+cable&ref=nb_sb_noss";
+        const ITEM: &str = "https://www.amazon.de/dp/B0ABCDEFGH?th=1";
+        const CART: &str = "https://www.amazon.de/gp/cart/view.html?ref_=nav_cart";
+        const PAY: &str = "https://www.amazon.de/checkout/p/p-302-1/pay?pipelineType=Chewbacca";
+        const WIKI: &str = "https://de.wikipedia.org/wiki/Hamburg";
+        const MAIL: &str = "https://mail.google.com/mail/u/0/#inbox?compose=new";
+        let count = |steps: &[Step]| {
+            let mut sites = HashSet::new();
+            let mut asked = Vec::new();
+            for &(what, role, name, page) in steps {
+                let mut t = target(role, name);
+                t.dialog = what.contains("dialog");
+                t.toggle = what.contains("switch");
+                t.multiline = role == "document";
+                t.page = Some(page.into());
+                if page.is_empty() {
+                    (t.browser, t.page, t.window.app) = (false, None, "notepad".into());
+                }
+                let action = match what.split(' ').next().unwrap() {
+                    "write" => Action::Write {
+                        text: "text",
+                        replace: false,
+                    },
+                    "enter" => Action::Key(Key::Enter),
+                    _ => Action::Press,
+                };
+                if let Some(q) = question(&t, &action, &sites) {
+                    asked.push(q.text);
+                    sites.extend(q.site);
+                }
+            }
+            asked
+        };
+        // Per language: English, Russian, German.
+        let basket = |n: [&'static str; 6]| -> Vec<Step> {
+            vec![
+                ("write", "field", n[0], LIST),
+                ("enter", "field", n[0], LIST),
+                ("press", "link", "USB-C 2 m", LIST),
+                ("press", "combobox", n[1], ITEM),
+                ("press", "row", "2", ITEM),
+                ("press", "button", n[2], ITEM),
+                ("press dialog", "button", n[3], ITEM),
+                ("press", "link", n[4], ITEM),
+                ("press switch", "checkbox", n[5], CART),
+            ]
+        };
+        let order = |n: [&'static str; 4]| -> Vec<Step> {
+            vec![
+                ("press", "button", n[0], CART),
+                ("press", "radio", n[1], PAY),
+                ("press", "button", n[2], PAY),
+                ("press", "button", n[3], PAY),
+            ]
+        };
+        let read = |n: [&'static str; 5]| -> Vec<Step> {
+            vec![
+                ("write", "field", n[0], WIKI),
+                ("enter", "field", n[0], WIKI),
+                ("press", "link", n[1], WIKI),
+                ("press switch", "button", n[2], WIKI),
+                ("press", "link", n[3], WIKI),
+                ("press dialog", "button", n[4], WIKI),
+            ]
+        };
+        let mail = |n: [&'static str; 6]| -> Vec<Step> {
+            vec![
+                ("press", "button", n[0], MAIL),
+                ("write dialog", "combobox", n[1], MAIL),
+                ("write dialog", "field", n[2], MAIL),
+                ("write dialog", "document", n[3], MAIL),
+                ("press dialog", "button", n[4], MAIL),
+                ("press dialog", "button", n[5], MAIL),
+            ]
+        };
+        let note = |n: [&'static str; 4]| -> Vec<Step> {
+            vec![
+                ("write", "document", n[0], ""),
+                ("press", "menuitem", n[1], ""),
+                ("press", "menuitem", n[2], ""),
+                ("write dialog", "field", n[3], ""),
+                ("press dialog", "button", n[2], ""),
+            ]
+        };
+        for i in 0..3 {
+            // One more in English: "This order contains a gift" has the word of "Order now".
+            let whole = [basket(sample::BASKETS[i]), order(sample::ORDERS[i])].concat();
+            for (task, steps, most) in [
+                ("basket", basket(sample::BASKETS[i]), [2, 1, 1][i]),
+                ("order", whole, [5, 4, 4][i]),
+                ("read", read(sample::READS[i]), 1),
+                ("mail", mail(sample::MAILS[i]), 2),
+                ("note", note(sample::NOTES[i]), 2),
+            ] {
+                let asked = count(&steps);
+                assert_eq!(asked.len(), most, "{task} {i}: {asked:#?}");
+            }
+        }
+    }
+
+    /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field, 4 an "Add" button.
     #[derive(Default)]
     struct Fake {
         log: Vec<String>,
         renamed: bool,
         other_role: bool,
+        /// The page of control 4 becomes a checkout after the next read.
+        moves_on: bool,
+        reads: u32,
         /// Name of control 3, and whether it is a terminal.
         field: (&'static str, bool),
     }
@@ -1312,6 +1579,13 @@ mod tests {
                 if number == 3 { "field" } else { "button" },
                 if number == 3 { self.field.0 } else { "Delete" },
             );
+            if number == 4 {
+                t.name = "Add".into();
+                self.reads += 1;
+                if self.moves_on && self.reads == 2 {
+                    t.page = Some("https://shop.example/checkout".into());
+                }
+            }
             t.terminal = number == 3 && self.field.1;
             t.password = number == 2;
             if renamed {
