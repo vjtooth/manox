@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- Mockup of the click marker for the owner, not application code. Frame sizes and colours follow design.md,
+     the capsule follows src/ui/capsule.rs. Usage: mockup.html?view=desktop|actions|cases&theme=dark|light -->
+<meta charset="utf-8">
+<style>
+  :root { --desk: #22262e; --win: #1f2024; --bar: #2a2c31; --field: #17181b; --line: #3b3d44; --text: #f0f1f3; --muted: #a3a6ae; --sel: #30343d; }
+  .light { --desk: #c9d1de; --win: #fff; --bar: #f0f1f4; --field: #fff; --line: #d3d6dc; --text: #1d1e21; --muted: #62656d; --sel: #e8ecf4; }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 1200px; height: 720px; background: var(--desk); color: var(--text); font: 400 14px/20px Inter, "Segoe UI", sans-serif; position: relative; overflow: hidden; }
+  .win { position: absolute; background: var(--win); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0/.3); overflow: hidden; }
+  .bar { height: 34px; background: var(--bar); padding: 7px 12px; font-size: 13px; color: var(--muted); }
+  .bar i { float: right; font-style: normal; letter-spacing: 12px; }
+  .pad { padding: 18px; }
+  .btn { display: inline-block; padding: 7px 18px; border-radius: 6px; background: #2f6fe0; color: #fff; }
+  .btn.alt { background: var(--bar); color: var(--text); }
+  .field { border: 1px solid var(--line); background: var(--field); border-radius: 5px; padding: 7px 10px; }
+  .muted { color: var(--muted); } .mail { padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  /* The frame: 4 px gap, 3 px orange, 1.5 px white. */
+  .mark { position: relative; }
+  .mark::before { content: ""; position: absolute; inset: -7px; border: 3px solid #ff5a1f; border-radius: 9px; box-shadow: 0 0 0 1.5px #fff; pointer-events: none; z-index: 3; }
+  .in::before { inset: 4px; }
+  .thin::before { border-width: 1.5px; }
+  .two::after { content: ""; position: absolute; inset: -14px; border: 3px solid #ff5a1f; border-radius: 14px; box-shadow: 0 0 0 1.5px #fff; }
+  .right::after { content: ""; position: absolute; right: -7px; top: -7px; border: 9px solid; border-color: #ff5a1f #ff5a1f transparent transparent; border-radius: 0 8px 0 0; z-index: 4; }
+  .sign { position: absolute; z-index: 4; filter: drop-shadow(0 0 1px #fff) drop-shadow(0 0 1px #fff); }
+  .capsule { position: absolute; left: 440px; bottom: 12px; width: 320px; height: 44px; padding: 0 16px; border-radius: 22px; background: rgb(20 20 24/.93); border: 1px solid rgb(255 255 255/.18); color: #f2f2f5; display: flex; align-items: center; gap: 10px; z-index: 9; }
+  .ring { width: 14px; height: 14px; border-radius: 7px; border: 2px solid rgb(110 168 255/.3); border-top-color: #6ea8ff; }
+  h2 { font-size: 16px; font-weight: 600; } .cap { position: absolute; }
+  .cap p { color: var(--muted); font-size: 13px; line-height: 18px; }
+  .light .cap p { color: #4a4e57; }
+</style>
+<body><script>
+const q = new URLSearchParams(location.search);
+if (q.get('theme') === 'light') document.body.className = 'light';
+const caret = '<svg class="sign" style="left:-15px;top:50%;margin-top:-13px" width="16" height="26" viewBox="0 0 16 26"><path d="M3 2h10M8 2v22M3 24h10" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round"/></svg>';
+const arrow = '<svg class="sign" style="left:50%;top:50%;margin:-22px" width="44" height="44" viewBox="0 0 44 44"><path d="M22 6v30M9 24l13 13 13-13" fill="none" stroke="#ff5a1f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const win = (x, y, w, h, title, body, z = 1) => `<div class="win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}"><div class="bar">${title}<i>–□×</i></div>${body}</div>`;
+const cap = (x, y, w, t, p) => `<div class="cap" style="left:${x}px;top:${y}px;width:${w}px"><h2>${t}</h2><p>${p}</p></div>`;
+const capsule = s => `<div class="capsule"><span class="ring"></span><b style="font-weight:600">#3</b><span>${s}</span></div>`;
+const mails = ['Анна Орлова|Встреча в четверг', 'Банк|Выписка за декабрь', 'Иван|Фотографии с праздника', 'Доставка|Заказ уже в пути', 'Ольга|План на январь', 'Школа|Расписание каникул', 'Пётр|Счёт за ремонт', 'Мария|Билеты в театр', 'Клиника|Напоминание о визите']
+  .map((m, i) => { const [a, b] = m.split('|'); return `<div class="mail" ${i ? '' : 'style="background:var(--sel)"'}><b style="font-weight:600">${a}</b><div class="muted">${b}</div></div>`; });
+document.body.innerHTML += {
+  desktop: () => win(110, 50, 980, 560, 'Почта — Входящие', `<div style="display:flex;height:524px"><div style="width:290px;border-right:1px solid var(--line)">${mails.slice(0, 8).join('')}</div>
+    <div class="pad" style="flex:1"><h2 style="font-size:19px;margin-bottom:6px">Встреча в четверг</h2><p class="muted">Анна Орлова, 10:24</p><p style="margin:16px 0 26px">Привет! Подойдёт ли тебе четверг, 15:00?</p>
+    <div class="field" style="height:220px;padding:14px">Привет, Анна! Да, четверг подходит.</div><div style="margin-top:24px;display:flex;gap:26px;padding-left:4px"><span class="btn mark">Отправить</span><span class="btn alt">Удалить черновик</span></div></div></div>`) + capsule('Нажимаю'),
+  actions: () => cap(40, 30, 340, 'Нажатие или клавиша', 'Рамка вокруг кнопки, строки или поля.') + cap(430, 30, 340, 'Ввод текста', 'Рамка и курсор слева. Сам текст отметка не повторяет.') + cap(820, 30, 340, 'Прокрутка', 'Рамка вокруг списка и стрелка: вниз или вверх.')
+    + win(40, 110, 340, 420, 'Настройки', '<div class="pad"><p style="margin-bottom:20px">Сохранить изменения?</p><span class="btn mark" style="margin-left:4px">Сохранить</span> <span class="btn alt" style="margin-left:18px">Отмена</span></div>')
+    + win(430, 110, 340, 420, 'Новое письмо', `<div class="pad" style="padding:22px"><p class="muted">Кому</p><div class="field" style="margin:4px 0 22px">Анна Орлова</div><p class="muted" style="margin-bottom:12px">Тема</p><div class="field mark">${caret}Четверг</div></div>`)
+    + win(820, 110, 340, 420, 'Входящие', `<div class="mark in" style="height:384px;overflow:hidden">${arrow}${mails.join('')}</div>`)
+    + cap(40, 570, 1120, 'Время', 'Появляется сразу, держится 1 секунду и гаснет за четверть секунды. Если в Windows выключена анимация, исчезает без угасания. При остановке задачи пропадает вместе с ней.'),
+  cases: () => cap(40, 24, 520, 'Окно частично закрыто', 'Рамка лежит прямо над своим окном. Чужое окно закрывает и её.') + cap(640, 24, 520, 'Окно закрыто целиком', 'Рамки не видно. Шаг показывает капсула внизу.')
+    + win(40, 96, 400, 210, 'Магазин', '<div class="pad"><p style="margin-bottom:44px">Беспроводные наушники</p><div class="btn mark" style="margin-left:4px;width:330px;text-align:center">Добавить в корзину</div></div>') + win(290, 130, 270, 210, 'Ваш документ', '<div class="pad muted">Здесь работаете вы.</div>', 2)
+    + win(660, 110, 440, 180, 'Магазин', '') + win(640, 96, 520, 244, 'Ваш документ', '<div class="pad muted">Здесь работаете вы. Manox нажимает кнопку в окне позади.</div>', 2)
+    + cap(40, 384, 1120, 'Позже, когда Manox это научится', 'Двойного и правого клика и перетаскивания у Manox сейчас нет. Так они будут выглядеть; в эту работу они не входят.')
+    + win(40, 460, 340, 170, 'Двойной клик', '<div class="pad" style="padding:46px 60px"><div class="btn alt mark two" style="width:210px;text-align:center">Отчёт.docx</div></div>')
+    + win(430, 460, 340, 170, 'Правый клик', '<div class="pad" style="padding:46px 60px"><div class="btn alt mark right" style="width:210px;text-align:center">Отчёт.docx</div></div>')
+    + win(820, 460, 340, 170, 'Перетаскивание', '<div class="pad" style="display:flex;justify-content:space-between;padding:46px 24px;position:relative"><span class="btn alt mark thin">Файл</span><span class="btn alt mark">Папка</span><svg class="sign" style="left:108px;top:52px" width="116" height="24" viewBox="0 0 116 24"><path d="M2 12h108M100 3l10 9-10 9" fill="none" stroke="#ff5a1f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>')
+    + capsule('Нажимаю'),
+}[q.get('view') || 'desktop']();
+</script>

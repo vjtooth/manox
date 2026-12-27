@@ -422,3 +422,11 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — plan and mockups for the click marker (OpenSpec `click-marker`)
+
+- Requested by the owner: see on the screen where Manox presses. For now a spec and pictures, no application code.
+- Shipped: the change `click-marker` with proposal, spec, design and tasks, and mockups, dark and light, in `openspec/changes/click-marker/mockup/`. The pictures come from `mockup.html`; they are not renderings of Manox.
+- Found: the hands have no pointer and no double click, right click or drag. The mark is therefore a frame around the control. The design only fixes how the missing actions would look.
+- Basis: the code of main `7e08df3`, the branches of `job-history` and of pull request 11, Rune at the pinned commit, and the sources of Freefall (`9c899c0`) and Opensky (`aba3708`), read only. No code was taken from them.
+- Verified: `openspec validate --all --strict` passes, 13 of 13, and the pictures were looked at. Not checked: the order of windows (task 1.1) and the added time (task 2.3); the numbers in the design are estimates.
