@@ -135,7 +135,7 @@ Planned: `open_app(name)` for the fast path (§6).
 
 Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-json --output-format stream-json --tools "" --allowedTools mcp__manox --permission-mode dontAsk --mcp-config mcp.json --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence --append-system-prompt <rules>`.
 
-- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page, never a path, arguments, a shell, a system tool or any console program. The app starts outside the job's process tree and survives it.
+- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain host, never a path, arguments, a shell, a system tool or any console program. The app starts outside the job's process tree and survives it.
 - `--setting-sources ""` keeps the user's hooks, plugins and skills out. The worker uses the user's own sign-in and gets no keys from Manox.
 - Stream mapping (`workers/claude.rs`): tool calls and assistant text become Russian step lines of at most 80 characters; typed text is not repeated. The `result` message ends the job.
 

@@ -77,7 +77,13 @@ pub fn refused(name: &str) -> bool {
 /// An app name or a web page. Paths, other URL schemes, arguments and `REFUSED` are refused.
 pub fn allowed(target: &str) -> bool {
     if target.starts_with("https://") || target.starts_with("http://") {
-        return !target.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"');
+        // A plain host only: browsers read `\`, `@`, `%` and an empty host in ways of their own, and
+        // the question must name the host they go to.
+        let host = target.split(['/', '?', '#']).nth(2).unwrap_or_default();
+        let plain = |c: char| c.is_alphanumeric() || "-._:[]".contains(c);
+        return host.starts_with(|c: char| c.is_alphanumeric() || c == '[')
+            && host.chars().all(plain)
+            && !target.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"');
     }
     // First: no path may reach the file system below (a UNC path would send credentials).
     if target.contains(|c: char| c.is_control() || "/\\:\"%".contains(c)) {
@@ -142,6 +148,11 @@ mod tests {
         }
         for bad in [
             "",
+            "https://",
+            "https:///evil.example",
+            "https://google.com@evil.example/",
+            "https://evil.example\\@google.com/",
+            "https://evil%2eexample/",
             " ",
             "C:\\x.exe",
             "..\\x",

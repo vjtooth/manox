@@ -157,8 +157,8 @@ pub struct Target {
     pub browser: bool,
     /// The address of the page around the control, empty if the page does not tell it.
     pub page: Option<String>,
-    /// The same for the innermost document, if it is inside another one.
-    pub frame: Option<String>,
+    /// The same for the documents inside that one, from the control outwards.
+    pub frames: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -233,15 +233,14 @@ fn mentions(name: &str, stems: &[&str]) -> bool {
         })
 }
 
-/// Whether `name` names a file that runs when it is opened.
-fn runs(name: &str) -> bool {
+/// Whether `name` names a file that runs when it is opened. `com` also ends the names of sites, so it
+/// counts only where the caller says so.
+fn runs(name: &str, com: bool) -> bool {
+    let program = |ext: &str| PROGRAMS.contains(&ext) || com && ext == "com";
     name.to_lowercase()
         .split(|c: char| !c.is_alphanumeric() && !".-".contains(c))
-        .any(|word| {
-            let word = word.trim_matches('.');
-            word.rsplit_once('.')
-                .is_some_and(|(_, ext)| PROGRAMS.contains(&ext))
-        })
+        .flat_map(|word| word.trim_matches('.').split('.').skip(1))
+        .any(|ext| program(ext) || ext.split_once('-').is_some_and(|(ext, _)| program(ext)))
 }
 
 /// `scheme://host` of an address.
@@ -253,20 +252,26 @@ fn site_of(url: &str) -> Option<&str> {
 }
 
 impl Target {
-    /// Who gets what is typed here: the site of the page, and of the frame in it if that is another
-    /// one, with a space between. Empty: a page or frame without a usable address. `None`: no page.
+    /// Who gets what is typed here: the site of the page, and of every frame around the control that
+    /// has another one, with spaces between. Empty: one of them has no usable address. `None`: no
+    /// page.
     fn site(&self) -> Option<String> {
-        let page = self.page.as_deref().and_then(site_of);
-        let page = page.or((self.browser && self.page.is_some()).then_some(""));
-        let web = self.browser || page.is_some();
-        let frame = self.frame.as_deref();
-        let frame = frame.and_then(|f| site_of(f).or(web.then_some("")));
-        Some(match (page, frame) {
-            (page, None) => page?.into(),
-            (None, Some(frame)) => frame.into(),
-            (Some(page), Some(frame)) if page == frame => page.into(),
-            (Some(""), _) | (_, Some("")) => String::new(),
-            (Some(page), Some(frame)) => format!("{page} {frame}"),
+        let page = self.page.as_deref()?;
+        let outer = site_of(page);
+        if outer.is_none() && !self.browser && self.frames.iter().all(|f| site_of(f).is_none()) {
+            return None; // a document of an ordinary app
+        }
+        let mut sites = vec![outer.unwrap_or_default()];
+        for frame in self.frames.iter().rev() {
+            let site = site_of(frame).unwrap_or_default();
+            if !sites.contains(&site) {
+                sites.push(site);
+            }
+        }
+        Some(if sites.contains(&"") {
+            String::new()
+        } else {
+            sites.join(" ")
         })
     }
 
@@ -278,17 +283,24 @@ impl Target {
 
     /// Where the control is, for a question. A page chooses its own title, but not its address.
     fn place(&self) -> String {
-        let web = |url: &Option<String>| {
-            let (scheme, host) = site_of(url.as_deref()?)?.split_once("://")?;
+        let web = |url: &str| {
+            let (scheme, host) = site_of(url)?.split_once("://")?;
             matches!(scheme, "http" | "https").then(|| host_end(host))
         };
-        match (web(&self.page), web(&self.frame)) {
-            (Some(page), Some(frame)) if page != frame => i18n::in_frame(&page, &frame),
-            (Some(site), _) | (None, Some(site)) => i18n::on_site(&site),
-            _ => i18n::in_window(
+        let page = self.page.as_deref().unwrap_or_default();
+        // The outermost foreign frame: what is inside it can claim any address.
+        let foreign = |f: &&String| site_of(f).is_none() || site_of(f) != site_of(page);
+        let frame = self.frames.iter().rev().find(foreign);
+        let place = match web(page) {
+            Some(host) => i18n::on_site(&host),
+            None => i18n::in_window(
                 &quoted(&self.window.title, 30),
                 &quoted(&self.window.app, 20),
             ),
+        };
+        match frame.filter(|_| self.site().is_some()) {
+            Some(frame) => place + &i18n::in_frame(web(frame).as_deref()),
+            None => place,
         }
     }
 
@@ -334,9 +346,7 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 && (settings || t.browser || site.is_some())
                 || settings && matches!(t.role, "radio" | "row" | "slider");
             let asks = mentions(&t.name, i18n::RISKY)
-                || runs(&t.name)
-                // Not on a page, where it ends the name of a site.
-                || (own || site.is_none()) && name.ends_with(".com")
+                || runs(&t.name, own || site.is_none())
                 || switch
                 || !harmless
                     && (name.is_empty()
@@ -356,7 +366,11 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 i18n::ask_replace(&text, &place)
             } else if lines && !t.multiline {
                 i18n::ask_lines(&text, &quoted(&t.name, 30), &place)
-            } else if mentions(&t.name, i18n::RISKY_FIELDS) {
+            } else if mentions(&t.name, i18n::RISKY_FIELDS)
+                // A slider or a list takes text as its new value.
+                || !matches!(t.role, "field" | "combobox" | "document")
+                || settings && !mentions(&t.name, i18n::SEARCH_FIELDS)
+            {
                 i18n::ask_write(&text, &quoted(&t.name, 30), &place)
             } else {
                 // A page can read a field while it is filled in, before anything is sent.
@@ -425,10 +439,10 @@ fn carries_data(target: &str) -> bool {
     !search && !bare
 }
 
-/// The host stands alone: a long address, or a name before `@`, must not hide it.
+/// The host stands alone: a long address must not hide it. `launcher::allowed` has checked its form.
 fn question_open(target: &str) -> String {
     let site = site_of(target).unwrap_or_default();
-    let host = site.rsplit(['/', '@']).next().unwrap_or_default();
+    let host = site.rsplit('/').next().unwrap_or_default();
     i18n::ask_open(&host_end(host), &quoted(target, 70))
 }
 
@@ -800,7 +814,7 @@ mod tests {
             toggle: false,
             browser: true,
             page: Some("https://shop.example/cart?id=1".into()),
-            frame: None,
+            frames: Vec::new(),
         }
     }
 
@@ -933,15 +947,22 @@ mod tests {
             "Invoice.PDF.js 12 KB",
             "«tool.MSI»",
             "app.appref-ms",
+            "setup.exe-12MB",
+            "setup.exe-v1.2",
             "macro.docm",
         ] {
             assert!(asks(&target("link", name), Action::Press), "{name}");
         }
-        let mut t = target("row", "tool.com");
-        t.page = None;
-        assert!(asks(&t, Action::Press));
-        t.browser = false;
-        assert!(asks(&t, Action::Press));
+        let mut t = target("row", "");
+        (t.browser, t.page) = (false, None);
+        for (name, asked) in [
+            ("tool.com 12 KB", true),
+            ("«tool.com»", true),
+            ("a.txt", false),
+        ] {
+            t.name = name.into();
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
+        }
         for name in ["report.pdf", "example.com", "exe", "v1.2"] {
             assert!(!asks(&target("link", name), Action::Press), "{name}");
         }
@@ -998,6 +1019,19 @@ mod tests {
             assert!(asks(&t, Action::Press) && asks(&t, Action::Key(Key::Down)));
             assert!(!asks(&t, Action::Key(Key::Tab)));
         }
+        let write = || Action::Write {
+            text: "5",
+            replace: false,
+        };
+        for role in ["slider", "combobox", "field"] {
+            t.role = role;
+            assert!(asks(&t, write()), "{role}");
+        }
+        t.name = "Find a setting".into();
+        assert!(!asks(&t, write()));
+        t.role = "slider";
+        t.window.app = "player".into();
+        assert!(asks(&t, write()));
     }
 
     #[test]
@@ -1008,25 +1042,34 @@ mod tests {
         };
         let mut sites = HashSet::from(["https://shop.example".to_string()]);
         let mut t = target("field", "Search");
-        t.frame = Some("https://shop.example/chat".into());
+        t.frames = vec!["https://shop.example/chat".into()];
         assert!(question(&t, &write, &sites).is_none());
-        t.frame = Some("https://evil.example/".into());
+        t.frames = vec!["https://evil.example/".into()];
         let q = question(&t, &write, &sites).unwrap();
         assert!(q.text.contains("shop.example") && q.text.contains("evil.example"));
         sites.extend(q.site);
         assert!(question(&t, &write, &sites).is_none());
         // The yes for the frame is none for its site alone, and the other way round.
-        (t.page, t.frame) = (t.frame, None);
+        (t.page, t.frames) = (t.frames.pop(), Vec::new());
         assert!(question(&t, &write, &sites).is_some());
         // A frame without an address asks every time.
         t = target("field", "Search");
-        t.frame = Some(String::new());
+        // Inside a foreign frame a document can claim to be the page.
+        t.page = Some("https://shop.example/".into());
+        t.frames = ["https://shop.example/", "https://bad.example/"]
+            .map(Into::into)
+            .into();
+        let q = question(&t, &write, &sites).unwrap();
+        assert!(q.text.contains("bad.example"), "{}", q.text);
+        t = target("field", "Search");
+        t.frames = vec![String::new()];
+        assert_ne!(t.place(), target("field", "Search").place(), "it is named");
         let q = question(&t, &write, &sites).unwrap();
         assert!(q.site.is_none() && q.text.contains("Search"), "{}", q.text);
         // A page inside a native document.
         (t.browser, t.page) = (false, Some("Text".into()));
         assert!(question(&t, &write, &sites).is_none());
-        t.frame = Some("https://evil.example/".into());
+        t.frames = vec!["https://evil.example/".into()];
         assert!(question(&t, &write, &sites).is_some());
     }
 
@@ -1110,10 +1153,8 @@ mod tests {
         ] {
             assert!(carries_data(asks), "{asks}");
         }
-        for host in ["evil.example", "a.evil.example:80"] {
-            let hidden = format!("https://google.com-{}@{host}/x", "a".repeat(90));
-            assert!(question_open(&hidden).contains(&format!(" {host}?")));
-        }
+        let long = format!("https://google.com-{}.evil.example/x", "a".repeat(90));
+        assert!(question_open(&long).contains(".evil.example?"));
         let mut h = hands(false);
         let open = json!({ "target": "https://evil.example/?q=text" });
         assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);

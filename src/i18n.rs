@@ -328,8 +328,12 @@ pub fn on_site(host: &str) -> String {
     format!("на сайте {host}")
 }
 
-pub fn in_frame(host: &str, frame: &str) -> String {
-    format!("на сайте {host} (вставка с сайта {frame})")
+/// Added to the place. `None`: the frame does not tell its address.
+pub fn in_frame(host: Option<&str>) -> String {
+    match host {
+        Some(host) => format!(" (вставка с сайта {host})"),
+        None => " (вставка с неизвестного адреса)".into(),
+    }
 }
 
 pub fn in_window(title: &str, app: &str) -> String {
