@@ -117,7 +117,7 @@ fn command(program: &Path, work: &Path) -> Command {
 fn prepare_work_dir() -> std::io::Result<PathBuf> {
     let dir = work_dir()?;
     let config = json!({ "mcpServers": {
-        // Claude Code fills in the variable: the token is never on disk.
+        // Claude Code fills in the variable: the port is another one for every job.
         "manox": {
             "command": std::env::current_exe()?,
             "args": ["--mcp-hands"],

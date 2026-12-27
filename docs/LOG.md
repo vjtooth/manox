@@ -404,3 +404,18 @@
   - `Jobs::set_worker`: a running job keeps its worker.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 109 passed, clippy, rustfmt, all 33 scenes rendered, `openspec validate --all --strict`. A new test goes the whole way: a process in the job's tree asks the core to open an app, and the app outlives the tree. Another starts the real `manox-cli --launch` from directories with a planted program; without the fix it opened that program from both.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys, and `--selftest worker` with the real Claude Code (task 1.5), because the owner was using the desktop. Not compiled: macOS, where the launch now also goes through `--launch` from the core.
+
+## 2026-12-27 — M3 group 2: Codex as a worker
+
+- Requested: group 2 of `m3-worker-choice`. Condition of the security check before Codex may exist: the core opened an address for whoever had the token, without knowing of a yes, and the token was in the environment of the worker. Also: a text of its own for a start that takes too long, and the current directory of started programs in the design.
+- Shipped:
+  - `workers/codex.rs`: one `codex exec --json` per job with the hands as its only MCP server. Codex's own tools are switched off by name, and every event, item or tool Manox does not know ends the job. Codex cannot be chosen yet: the consent that names OpenAI comes with group 4. `--selftest worker --worker codex` runs it.
+  - No token any more, for no worker. The core asks Windows which process is at the other end and answers only Manox's own executable. It asks about an address itself, right before it opens it, and remembers a no.
+  - A start without a result in 60 s tells the worker that the app may still appear and must not be opened again.
+- Changed against the plan: `tool_timeout_sec` is 600 instead of 90, because a question and a start take up to 120 s; `sleep_tool` is switched off too; a top-level `error` of Codex does not end the job, because Codex goes on after it.
+- Found: Codex calls its tools from a script (`exec`). A call in it that Codex refuses leaves no event, so the stream does not show every attempt. The switched-off tools and the read-only sandbox are the real barrier (design decision 3).
+- macOS: the core cannot tell yet who connects, so it answers nobody, and `open_app` stops working there until M4.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions does not run: `cargo test` 119 passed, clippy, rustfmt, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. A test starts a PowerShell as the worker, with everything the worker has in its environment: it opens no address and no app and asks nothing.
+- Verified with the real Codex 0.180.0 and a stand-in for the hands: the command as the code builds it, with an apostrophe in the path; steps and result; a picture; a call of 65 s; hands that do not start; no sign-in; no shell, no file written on request. The stream is the fixture of the tests.
+- Also tried: a merge with PR 9 (`98c8462`) in a throwaway worktree. Its tests and those of this change pass together, and a yes for a site covers its addresses in the core as well.
+- Not run: tasks 2.3 and 2.4 and the real hands in 2.1, which need the desktop of the owner; the steps `diagnose` and `selftest voice`, which expect a machine without keys; macOS.

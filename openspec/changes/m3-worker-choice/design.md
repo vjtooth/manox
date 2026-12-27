@@ -54,9 +54,13 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
 
 ## Decisions
 
-1. **The core starts apps.** `open_app` keeps its checks and its question in the hands. Then the hands send the target over the existing loopback connection of `workers/ask.rs`, as a second kind of message next to the question. The core checks `launcher::allowed` again and starts `--launch <target>` itself. The core is outside every worker's process tree, so the app survives the job.
-   - A message is one line, `<token> ask <question>` or `<token> open <target>`. One without its line break was cut off and does nothing: half an address is another address. The start has 60 s, like a question.
-   - `--launch` first changes to the system directory (`/` on macOS) and starts nothing if it cannot. Windows also looks for a bare name in the current directory. The one Manox was started from can be a download folder, and `<app data>/work` is writable for the processes of the job, which run as the user.
+1. **The core starts apps.** `open_app` keeps its checks in the hands. Then the hands send the target over the existing loopback connection of `workers/ask.rs`, as a second kind of message next to the question. The core checks `launcher::allowed` again, asks the user where the address needs it, and starts `--launch <target>` itself. The core is outside every worker's process tree, so the app survives the job.
+   - A message is one line, `ask <site><tab><question>` or `open <target>`. One without its line break was cut off and does nothing: half an address is another address. The start has 60 s, like a question. If it takes longer, the worker hears that the app may still appear and must not be opened again; "not found" would make it try twice.
+   - **Who may send one.** The worker starts the hands, so whatever the hands get in their environment the worker has too, and so has everything the worker starts. A token there protects nothing. So there is none: the core asks the system which process holds the other end of the connection and answers only its own executable. A worker with a shell could start the hands itself, but then the rules of the hands apply. On macOS this needs a Unix socket (`LOCAL_PEERPID`, `proc_pidpath`) and comes with M4; until then the core answers nobody there.
+   - **Who asks about an address.** The core, with the rule from `hands.rs` (`question_open`), right before it opens the address. So it cannot open one that the user did not read, whoever sends it. It also remembers a no: after it nothing is asked or opened in this job.
+   - The site in `ask` is what a yes covers until the job ends. The core keeps it only if the question names its host. The rule for addresses here does not use it; the one of PR 9 does, where a yes for a site covers its addresses.
+   - This does not hold back a worker that has a shell from starting a browser by itself. That is what decisions 2 and 3 and `--tools ""` are for.
+   - Programs start with the system directory as their current directory (`C:\Windows\System32`, `/` on macOS), not with the one of Manox: `--launch` changes to it first and starts nothing if it cannot. An app that opens its file dialog in the current directory shows that one. Windows also looks for a bare name in the current directory. The one Manox was started from can be a download folder, and `<app data>/work` is writable for the processes of the job, which run as the user.
    - This applies to all workers: one path, and `JOB_OBJECT_LIMIT_BREAKAWAY_OK` is removed, which closes a gap M2 had accepted.
    - Rejected: the hands as an HTTP server in the core. A hanging app could then block Manox (M2 design decision 11).
    - Rejected: a different path for Codex only. It would be tested less than the common one.
@@ -67,13 +71,14 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
      --ignore-user-config --ignore-rules -s read-only
      --web-search disabled --no-subagents
      --disable <each of: shell_tool unified_exec apps plugins hooks goals
-                browser_use computer_use image_generation view_image memories>
+                browser_use computer_use image_generation view_image memories
+                sleep_tool>
      -c approval_policy='never'
      -c mcp_servers.manox.command='<path of this executable>'
      -c mcp_servers.manox.args=['--mcp-hands']
      -c mcp_servers.manox.env_vars=['MANOX_ASK']
      -c mcp_servers.manox.required=true
-     -c mcp_servers.manox.tool_timeout_sec=90
+     -c mcp_servers.manox.tool_timeout_sec=600
      -c mcp_servers.manox.default_tools_approval_mode='approve'
      -c tools.experimental_request_user_input.enabled=false
      -c skills.include_instructions=false
@@ -83,17 +88,20 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
    ```
 
    - `approve` means that Codex does not ask. Manox still does: the question is in the hands.
-   - `tool_timeout_sec` must be longer than the 70 s of a question. Codex's default is 60 s.
+   - `tool_timeout_sec` is that of the job, as for Claude Code. A question and a start can take 120 s together, and a call that Codex had given up could still act on a late yes. Codex's default is 60 s.
+   - Texts and paths go in `'''`, the TOML string without escapes: an apostrophe is fine, and there is no `"` for `cmd.exe` to trip over.
    - `--ignore-user-config` keeps the user's MCP servers, model and hooks out. The sign-in still works.
    - Rejected: a profile file. It has to lie in the user's own `CODEX_HOME`.
 3. **Codex has no "no tools" switch.** Claude Code gets `--tools ""`; for Codex each tool is switched off by name, and an update can add a new one. Three things limit this: the read-only sandbox; a name that Codex no longer knows stops the start; and the event reader, which knows the harmless items and ends the job on every other one.
-   - Harmless: `agent_message`, `reasoning`, `error`, an `mcp_tool_call` on the servers `manox` and Codex's own `codex`, and the `tool_call` items of Codex's tool lookup. Task 2.1 records the exact names from real runs.
+   - Harmless: `agent_message`, `reasoning`, `error`, an `mcp_tool_call` on the servers `manox` and Codex's own `codex`, limited to its three tools for MCP resources, and the `tool_call` items `exec`, `wait` and `send_message_to_user_async`. These three cannot be switched off (seen in 0.180.0). `exec` runs a script that calls the other tools; in it `fetch`, `process` and `require` do not exist.
    - Everything else ends the job: `command_execution`, `file_change`, `web_search`, a foreign MCP server, and any item type or tool Manox does not know. So a new tool stops the job without a change in Manox.
+   - An event type that Manox does not know, or a line that is no JSON, ends the job as well.
    - It acts after the start of the call, not before it.
+   - **Limit, found on 2026-12-27:** a call inside `exec` is in the stream only if Codex has an item for its kind. A shell command and a file change that Codex refused left no event, nor did `clock__curr_time`. So the first two barriers carry the weight: a new tool that appears only inside `exec` and has no item would not be seen. Whether a shell command that does run shows up could not be tried, because Codex refused each one; its source has the item `command_execution` for it.
 4. **Codex events to steps.**
-   - `item.started` with `mcp_tool_call` on server `manox` becomes a step with the texts Claude Code already uses, by tool name. Other tool names on that server, the harmless items of decision 3 and unknown events that are no items are skipped.
+   - `item.started` with `mcp_tool_call` on server `manox` becomes a step with the texts Claude Code already uses, by tool name. Other tool names on that server, which the hands refuse, and the harmless items of decision 3 are skipped.
    - `agent_message` becomes a step with its own text, and the last one before `turn.completed` is the result.
-   - An `item` of type `error` is a warning and does not end the job. `turn.failed` and a top-level `error` do. Their exact shape comes from the docs, not from a run.
+   - An `item` of type `error` is a warning and does not end the job. `turn.failed` does. A top-level `error` is only kept as the reason in case the stream ends without a result: in the source of 0.180.0 Codex goes on after it. The shapes come from that source (`exec_events.rs`), not from a run.
    - The end of the stream without `turn.completed` is a failure. stderr is read alongside: "Not logged in" and "required MCP servers failed to initialize" have their own reasons. Other stderr text is not shown.
 5. **helium loop** in the core, with a child `manox --mcp-hands` started through `spawn_tree` with `MANOX_ASK`.
    - `initialize`, `tools/list` and `tools/call` are JSON lines over stdio, about 100 lines of code. `rmcp` is not worth its weight for one known server.
@@ -130,4 +138,4 @@ No data to move. `settings.json` gets three fields with defaults. An older Manox
 
 ## Open Questions
 
-- Whether a job that asks for permission works from start to end with Codex. The parts were probed one by one; task 2.3 checks the whole.
+- Whether a job that asks for permission works from start to end with Codex. A call of 65 s went through with a stand-in for the hands; task 2.3 checks the whole.

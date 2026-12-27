@@ -117,6 +117,58 @@ impl Drop for Job {
     }
 }
 
+/// Whether the process at the other end of a loopback connection runs this executable. `peer` and
+/// `own` are the two ends as the accepting side sees them. Any doubt is a no.
+pub fn is_this_program(peer: std::net::SocketAddr, own: std::net::SocketAddr) -> bool {
+    owner(peer.port(), own.port())
+        .and_then(hands::program_of)
+        .is_some_and(|program| hands::program_of(std::process::id()) == Some(program))
+}
+
+/// The process that holds the IPv4 connection from `local` to `remote`.
+fn owner(local: u16, remote: u16) -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::*;
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+    const LOOPBACK: u32 = u32::from_ne_bytes([127, 0, 0, 1]);
+    const ROW: usize = size_of::<MIB_TCPROW_OWNER_PID>() / 4;
+    let mut size = 0;
+    let mut table: Vec<u32> = Vec::new();
+    // The table can grow between two calls.
+    for _ in 0..5 {
+        // SAFETY: `size` is the size of the buffer in bytes; nothing is written if it is too small.
+        let error = unsafe {
+            GetExtendedTcpTable(
+                table.as_mut_ptr().cast(),
+                &mut size,
+                0,
+                AF_INET.into(),
+                TCP_TABLE_OWNER_PID_CONNECTIONS,
+                0,
+            )
+        };
+        if error == 0 && !table.is_empty() {
+            // The number of rows, then the rows. A port is in network order in the low half.
+            let port = |v: u32| u16::from_be(v as u16);
+            return table[1..]
+                .as_chunks::<ROW>()
+                .0
+                .iter()
+                .take(table[0] as usize)
+                .find(|r| {
+                    r[1] == LOOPBACK
+                        && r[3] == LOOPBACK
+                        && port(r[2]) == local
+                        && port(r[4]) == remote
+                })
+                .map(|r| r[5]);
+        }
+        size += 1024;
+        table = vec![0; size as usize / 4 + 1];
+        size = table.len() as u32 * 4;
+    }
+    None
+}
+
 /// This executable as the launcher of `target`, without a console window. For the core only: a
 /// process started by the hands would die with the job.
 pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {

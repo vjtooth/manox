@@ -2,7 +2,8 @@
 //! tree, so cancelling a job stops it at once. It works in the background: no pointer, no focus.
 //!
 //! This code, not the model, decides which actions need the user's permission, from the live name
-//! of the control. It asks the core (`workers/ask.rs`); no answer means no.
+//! of the control. It asks the core (`workers/ask.rs`); no answer means no. The question before an
+//! address is opened comes from the core itself, with the rule from here.
 
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
@@ -10,7 +11,8 @@ use std::io::{BufRead, Write};
 use base64::Engine;
 use serde_json::{Value, json};
 
-use crate::{i18n, launcher, platform, workers::ask};
+use crate::workers::ask::{self, Opened};
+use crate::{i18n, launcher, platform};
 
 /// Longest field value shown to the worker, in characters.
 pub const VALUE_MAX: usize = 2000;
@@ -348,10 +350,10 @@ impl Target {
     }
 }
 
-struct Question {
-    text: String,
+pub struct Question {
+    pub text: String,
     /// A yes covers all further typing on this site.
-    site: Option<String>,
+    pub site: Option<String>,
 }
 
 /// The question for the user, or `None` when the action needs no permission. When in doubt it asks:
@@ -475,11 +477,22 @@ fn carries_data(target: &str) -> bool {
     !search && !bare
 }
 
-/// The host stands alone: a long address must not hide it. `launcher::allowed` has checked its form.
-fn question_open(target: &str) -> String {
+/// The question before an address is opened. The core asks it (`workers/ask.rs`): the address it opens
+/// is then the one the user read. The host stands alone: a long address must not hide it.
+/// `launcher::allowed` has checked its form.
+pub fn question_open(target: &str, _sites: &HashSet<String>) -> Option<Question> {
+    if !carries_data(target) {
+        return None;
+    }
     let site = site_of(target).unwrap_or_default();
     let host = site.rsplit('/').next().unwrap_or_default();
-    i18n::ask_open(&host_end(host), &quoted(target, 70))
+    let text = i18n::ask_open(&host_end(host), &quoted(target, 70));
+    Some(Question { text, site: None })
+}
+
+/// Whether the user could read in `question` which `site` it is about.
+pub fn names_site(question: &str, site: &str) -> bool {
+    web_host(site).is_some_and(|host| question.contains(&host))
 }
 
 /// One line of at most `max` characters.
@@ -582,7 +595,7 @@ fn text(t: impl Into<String>) -> Value {
     json!({ "type": "text", "text": t.into() })
 }
 
-impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> {
+impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D, A, O> {
     fn desktop(&mut self) -> Result<&mut D, String> {
         self.desktop.as_mut().map_err(|e| e.clone())
     }
@@ -621,7 +634,7 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
             return Err("refused: not in a terminal".into());
         }
         if let Some(question) = question(&target, action, &self.sites) {
-            if !(self.ask)(&question.text) {
+            if !(self.ask)(&question) {
                 self.declined = true;
                 return Err(DECLINED.into());
             }
@@ -664,16 +677,25 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
             "open_app" => {
                 let target = args["target"].as_str().unwrap_or_default();
                 if !launcher::allowed(target) {
-                    Err("refused: only an ordinary app name or an http(s) address \
+                    return Err("refused: only an ordinary app name or an http(s) address \
                          (its host in ASCII, as xn--)"
-                        .into())
-                } else if carries_data(target) && !(self.ask)(&question_open(target)) {
-                    self.declined = true;
-                    Err(DECLINED.into())
-                } else if (self.open)(target) {
-                    Ok(text("started; call windows"))
-                } else {
-                    Err("not found".into())
+                        .into());
+                }
+                let site = question_open(target, &self.sites).and_then(|q| q.site);
+                match (self.open)(target) {
+                    Opened::Yes => {
+                        self.sites.extend(site);
+                        Ok(text("started; call windows"))
+                    }
+                    Opened::Late => {
+                        self.sites.extend(site);
+                        Err(LATE.into())
+                    }
+                    Opened::No => {
+                        self.declined = true;
+                        Err(DECLINED.into())
+                    }
+                    Opened::Failed => Err("not found".into()),
                 }
             }
             "windows" => Ok(text(list(&self.windows()?))),
@@ -743,6 +765,9 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
 
 const DECLINED: &str =
     "the user did not allow this. Do nothing more, finish and say what was not done";
+
+const LATE: &str = "it did not report its start in time and may still appear. Do not open it again: \
+     call windows, and if it is not there, finish and say so";
 
 fn tools() -> Value {
     let tool = |name: &str, about: &str, properties: Value| {
@@ -1264,11 +1289,21 @@ mod tests {
             assert!(carries_data(asks), "{asks}");
         }
         let long = format!("https://google.com-{}.evil.example/x", "a".repeat(90));
-        assert!(question_open(&long).contains(".evil.example?"));
+        let sites = HashSet::new();
+        let q = question_open(&long, &sites).unwrap();
+        assert!(q.text.contains(".evil.example?"));
+        assert!(names_site(&q.text, site_of(&long).unwrap()));
+        assert!(!names_site(&q.text, "https://shop.example"));
+        assert!(question_open("https://ya.ru", &sites).is_none());
         let mut h = hands(false);
         let open = json!({ "target": "https://evil.example/?q=text" });
         assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
         assert!(h.declined);
+        // The core has asked by then; a slow start is no reason to try again.
+        let mut h = hands(true);
+        let slow = json!({ "target": "slow" });
+        assert_eq!(h.call("open_app", &slow).unwrap_err(), LATE);
+        assert!(!h.declined);
     }
 
     /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field.
@@ -1343,11 +1378,19 @@ mod tests {
         }
     }
 
-    fn hands(allow: bool) -> Hands<Fake, impl FnMut(&str) -> bool, impl FnMut(&str) -> bool> {
+    fn hands(
+        allow: bool,
+    ) -> Hands<Fake, impl FnMut(&Question) -> bool, impl FnMut(&str) -> Opened> {
         Hands {
             desktop: Ok(Fake::default()),
-            ask: move |_: &str| allow,
-            open: |t: &str| t == "notepad",
+            ask: move |_: &Question| allow,
+            open: move |t: &str| match t {
+                "notepad" => Opened::Yes,
+                "slow" => Opened::Late,
+                _ if carries_data(t) && allow => Opened::Yes,
+                _ if carries_data(t) => Opened::No,
+                _ => Opened::Failed,
+            },
             declined: false,
             sites: HashSet::from(["https://shop.example".into()]),
         }

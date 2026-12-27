@@ -12,6 +12,7 @@ use crate::{i18n, settings};
 
 pub mod ask;
 pub mod claude;
+pub mod codex;
 pub mod selftest;
 
 /// The longest a job may take.

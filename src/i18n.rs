@@ -52,6 +52,9 @@ pub fn worker_crashed(name: &str) -> String {
     format!("{name} завершился без результата")
 }
 pub const WORKER_CLAUDE_LOGIN: &str = "Войдите в Claude Code: запустите claude и выполните /login";
+pub const WORKER_CODEX_LOGIN: &str = "Войдите в Codex: выполните в терминале codex login";
+pub const WORKER_CODEX_FOREIGN: &str =
+    "Codex использовал посторонний инструмент, задача остановлена";
 pub const WORKER_NO_HANDS: &str = "Управление компьютером не запустилось";
 pub const WORKER_WORK_DIR: &str = "Не удалось создать рабочую папку";
 pub const WORKER_FAILED: &str = "Не удалось выполнить задачу";
