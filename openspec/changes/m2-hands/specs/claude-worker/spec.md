@@ -18,7 +18,7 @@ Every job SHALL run in its own Claude Code process, started for that job, so no 
 - **THEN** job #2 runs in a different Claude Code process from job #1
 
 ### Requirement: Restricted tools
-The Claude Code worker SHALL have no built-in tools (no shell, no file access). Its only tools SHALL be the hands, an MCP server in the Manox executable. Its tool `open_app` starts an app by name or opens an http(s) page, and refuses paths, arguments, other URL schemes, shells, script hosts and system tools. It SHALL run in its own work directory and SHALL NOT load the user's Claude Code settings, hooks, plugins or skills.
+The Claude Code worker SHALL have no built-in tools (no shell, no file access). Its only tools SHALL be the hands, an MCP server in the Manox executable. Its tool `open_app` starts an app by name or opens an http(s) page, and refuses paths, arguments, other URL schemes, hosts with letters outside ASCII (they go as `xn--`), shells, script hosts and system tools. It SHALL run in its own work directory and SHALL NOT load the user's Claude Code settings, hooks, plugins or skills.
 
 #### Scenario: Launcher refuses a command
 - **WHEN** the worker calls `open_app` with a path or a `file:` address

@@ -51,6 +51,15 @@ Manox SHALL ask before the first text on each site and in each frame of another 
 - **WHEN** the worker types on a site for the first time in a job
 - **THEN** Manox asks and names the site, and after a yes further typing there does not ask
 
+#### Scenario: Frame inside a frame
+- **WHEN** the worker types in a frame that lies inside a frame of another site
+- **THEN** the question names the outermost foreign frame and the one that gets the text, if their sites differ
+- **AND** if there are further sites, the question says so and the yes is not remembered
+
+#### Scenario: Page without a host
+- **WHEN** the worker types on a page whose address has no host, such as a local file
+- **THEN** Manox asks every time
+
 #### Scenario: Page moves the focus
 - **WHEN** a page passes the focus to another control before a key is sent
 - **THEN** no key is sent, and the worker is told

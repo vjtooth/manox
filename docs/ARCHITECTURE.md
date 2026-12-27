@@ -135,7 +135,7 @@ Planned: `open_app(name)` for the fast path (§6).
 
 Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-json --output-format stream-json --tools "" --allowedTools mcp__manox --permission-mode dontAsk --mcp-config mcp.json --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence --append-system-prompt <rules>`.
 
-- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain host, never a path, arguments, a shell, a system tool or any console program. The app starts outside the job's process tree and survives it.
+- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain ASCII host (other alphabets as `xn--`, because their letters can look the same), never a path, arguments, a shell, a system tool or any console program. The app starts outside the job's process tree and survives it.
 - `--setting-sources ""` keeps the user's hooks, plugins and skills out. The worker uses the user's own sign-in and gets no keys from Manox.
 - Stream mapping (`workers/claude.rs`): tool calls and assistant text become Russian step lines of at most 80 characters; typed text is not repeated. The `result` message ends the job.
 
@@ -149,12 +149,12 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - any button in a dialog except one named exactly "Cancel", and any press in Explorer, the Start menu or the search;
   - any press in the browser itself: downloads, suggestions of the address bar, internal and `file:` pages. Tabs, "Back" and "New tab" are free. What counts is the address of the outermost document, which a page cannot fake;
   - a checkbox or switch on web pages, and anything in the Windows settings that chooses a value, by a press or an arrow key;
-  - the first text on every site (scheme and host), and in every frame of another site; the yes covers that site until the job ends. Text for the address bar is free, because Enter and the suggestions ask;
+  - the first text on every site (scheme and host), and in every frame of another site; the yes covers that site until the job ends. An address without a host, such as a local file, asks every time. Text for the address bar is free, because Enter and the suggestions ask;
   - replacing the text of a document that is not empty, or more than 200 characters in a field; text in card or IBAN fields; a line break in a field of one line;
   - Enter outside a search field, and Delete;
   - a web address that could carry text away: everything but a bare domain of at most 30 characters and a plain search (known host, path and parameter, nothing else, no `!`).
 
-  The question names the site (and the frame), or the window and its program. Quotes, control and invisible characters are removed from foreign text. After the yes the control must be unchanged: name, role, dialog, text and site. A key goes out only while the control has the focus, because a page can pass the focus on. The word list cannot be complete: a page can name a button as it likes.
+  The question names the site, the outermost foreign frame and the frame that gets the text, or the window and its program. If there are further sites around the control, it says so and the yes is not remembered. Quotes, control and invisible characters are removed from foreign text. After the yes the control must be unchanged: name, role, dialog, text and site. A key goes out only while the control has the focus, because a page can pass the focus on. The word list cannot be complete: a page can name a button as it likes.
 - **The way of a question** (`workers/ask.rs`): the hands connect to a loopback port of the core and send a random token, which is only in the environment of the worker and the hands, not of the apps they open. The question goes through `Progress::Ask` and `Jobs` to the capsule and the panel. Every question has a number, and an answer to another number is ignored. A yes counts only 500 ms after the question appeared, so a click already on its way does not approve anything. `mcp.json` sets the time limit of a tool call to that of the job: a call that Claude Code had given up could otherwise act on a late yes. No answer within 60 s, a cancelled job or any error is a no. After a no the hands refuse everything but looking until the job ends.
 - **macOS:** only `open_app` until M4.
 
