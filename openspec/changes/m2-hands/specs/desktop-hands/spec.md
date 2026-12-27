@@ -45,7 +45,7 @@ Manox SHALL decide from the live control, not from the worker's words, whether a
 - **THEN** Manox asks
 
 ### Requirement: Permission for text, keys and addresses
-Manox SHALL ask before the first text on each site during a job, before replacing the text of a document or a long text in a field, before text in payment fields, before a line break in a field of one line, before Enter outside a search field, before Delete, and before opening a web address that could carry window text away.
+Manox SHALL ask before the first text on each site and in each frame of another site during a job, before a key that changes a value in the system settings, before replacing the text of a document or a long text in a field, before text in payment fields, before a line break in a field of one line, before Enter outside a search field, before Delete, and before opening a web address that could carry window text away.
 
 #### Scenario: New site
 - **WHEN** the worker types on a site for the first time in a job

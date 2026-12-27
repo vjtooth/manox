@@ -328,6 +328,10 @@ pub fn on_site(host: &str) -> String {
     format!("на сайте {host}")
 }
 
+pub fn in_frame(host: &str, frame: &str) -> String {
+    format!("на сайте {host} (вставка с сайта {frame})")
+}
+
 pub fn in_window(title: &str, app: &str) -> String {
     format!("в окне «{title}» ({app})")
 }
@@ -340,8 +344,8 @@ pub fn ask_press(name: &str, place: &str) -> String {
     }
 }
 
-pub fn ask_open(address: &str) -> String {
-    format!("Открыть страницу {address}?")
+pub fn ask_open(host: &str, address: &str) -> String {
+    format!("Открыть страницу на сайте {host}? Адрес: {address}")
 }
 
 pub fn ask_replace(text: &str, place: &str) -> String {

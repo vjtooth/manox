@@ -187,6 +187,8 @@ struct Around {
     terminal: bool,
     /// Address of the outermost document: a page cannot choose what that one says.
     page: Option<String>,
+    /// Address of the innermost one, if that is another.
+    frame: Option<String>,
 }
 
 /// What the walk carries down the tree.
@@ -372,6 +374,7 @@ impl WinDesktop {
             dialog: found.dialog,
             terminal: false,
             page: None,
+            frame: None,
         };
         let mut e = found.element.clone();
         // SAFETY: reads on live elements of this thread's client, from the control up to its window.
@@ -394,7 +397,9 @@ impl WinDesktop {
                     // Only the value: the text of a page is its own choice.
                     let value = pattern::<IUIAutomationValuePattern>(&e, UIA_ValuePatternId)
                         .and_then(|p| p.CurrentValue().ok());
-                    around.page = Some(value.unwrap_or_default().to_string());
+                    let outer = Some(value.unwrap_or_default().to_string());
+                    let inner = std::mem::replace(&mut around.page, outer);
+                    around.frame = around.frame.take().or(inner);
                 }
                 if e.CurrentNativeWindowHandle()? == hwnd(found.window) {
                     return Ok(around);
@@ -693,6 +698,7 @@ impl Desktop for WinDesktop {
                 .is_some(),
             browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
             page: around.page,
+            frame: around.frame,
         })
     }
 
