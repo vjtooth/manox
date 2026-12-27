@@ -302,21 +302,41 @@ fn searches(path: &str, name: &str, value: &str) -> bool {
 
 /// Opening the address does something, such as `/delete?id=1` or `?action=logout`.
 fn acts(url: &str) -> bool {
-    let action = |part: &str| mentions(part, i18n::ADDRESS_ACTIONS);
-    // A long part of the path is a title, such as `how-to-delete`.
-    let in_path = |part: &str| {
-        let mut words = part.split(|c: char| !c.is_alphanumeric());
-        let first = words.find(|w| !w.is_empty()).unwrap_or_default();
-        let more = words.filter(|w| !w.is_empty()).count();
-        more < 2 && action(part) || more < 3 && action(first)
+    let action = |word: &str| mentions(word, i18n::ADDRESS_ACTIONS);
+    // `title`: a longer part is one, and so is a word in the middle of three.
+    let test = |part: &str, title: bool| {
+        let words = words_of(part);
+        let last = words.len().saturating_sub(1);
+        let named = |(n, w): (usize, &String)| (!title || n == 0 || n == last) && action(w);
+        words.len() <= 3
+            && (words.iter().enumerate().any(named)
+                // `sign_out`
+                || words.windows(2).any(|pair| action(&pair.concat())))
     };
     let (path, fragment, mut query) = split_address(url);
-    address_has(path, in_path)
-        || address_has(fragment, in_path)
+    address_has(path, |part| test(part, true))
+        || address_has(fragment, |part| test(part, true))
         || query.any(|(name, value)| {
-            let test = |s: &str| decoded(s).is_none_or(|s| short(&s) && action(&s));
+            let test = |s: &str| decoded(s).is_none_or(|s| test(&s, false));
             test(name) || !searches(path, name, value) && test(value)
         })
+}
+
+/// The words of a part of an address, also of `accountDelete`.
+fn words_of(part: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut small = false;
+    for c in part.chars() {
+        if !c.is_alphanumeric() || small && c.is_uppercase() {
+            words.push(String::new());
+        }
+        if c.is_alphanumeric() {
+            words.last_mut().unwrap().push(c);
+        }
+        small = c.is_lowercase();
+    }
+    words.retain(|w| !w.is_empty());
+    words
 }
 
 /// The address can pass its text on to another site: one of its parameters names an address.
@@ -340,9 +360,17 @@ fn leads_away(url: &str) -> bool {
     }
     let (path, fragment, mut query) = split_address(rest);
     let other = |value: &str| {
-        let value = decoded(value).unwrap_or_default().to_lowercase();
-        let named = value.trim().split(['/', ':', '?', '#']).next();
-        let named = named.unwrap_or_default().trim_end_matches('.');
+        let value = decoded(&value.replace('+', " ")).unwrap_or_default();
+        let value = value.to_lowercase();
+        let named = value
+            .trim()
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        // Browsers go to what is behind the `@`.
+        let named = named.rsplit('@').next().unwrap_or_default();
+        let named = named.split(':').next().unwrap_or_default();
+        let named = named.trim_end_matches('.');
         named != host && is_host(named)
     };
     // `/redirect/evil.example` or `/url?q=evil.example`.
@@ -357,7 +385,8 @@ fn leads_away(url: &str) -> bool {
                 return true;
             };
             // `redirect=evil.php`, but not a path on the same site.
-            onward(&name) && decoded(value).is_none_or(|v| v.contains('.') && !v.starts_with('/'))
+            (leads || onward(&name))
+                && decoded(value).is_none_or(|v| v.contains('.') && !v.starts_with('/'))
                 || (leads || !name.starts_with("utm_") && !searched(path, &name, value))
                     && other(value)
         })
@@ -598,11 +627,12 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 || settings && matches!(t.role, "radio" | "row" | "slider");
             let button = t.dialog && matches!(t.role, "button" | "link" | "menuitem");
             let opens = mentions(&t.name, i18n::OPENS);
-            let changes = mentions(&t.name, i18n::ORDINARY) || switch;
+            let looks = opens && mentions(&t.name, i18n::PLACES_TO_LOOK);
+            let changes = mentions(&t.name, i18n::ORDINARY) || switch || opens && !looks;
             let known = changes || opens;
             let ordinary = known || button;
             let changes =
-                changes || button && !opens || !harmless && mentions(&t.name, i18n::CHANGES);
+                changes || button && !looks || !harmless && mentions(&t.name, i18n::CHANGES);
             // Links and choices with an unknown name only lead on to the button that decides.
             let decides = !harmless && !matches!(t.role, "link" | "radio" | "row" | "cell");
             let refuses = refuses(&t.name);
@@ -1610,6 +1640,9 @@ mod tests {
             ("Open account settings", false),
             ("Close account", true),
             ("Open and change password", true),
+            ("Open account", true),
+            ("Konto öffnen", true),
+            ("Einstellungen öffnen", false),
             ("New email", false),
             ("Open email", false),
             ("Donate", true),
@@ -1792,6 +1825,8 @@ mod tests {
             "dp/B0ABC?th=1&psc=1",
             "Natural-Elements-L-Carnitin/dp/B0ABC/ref=sr_1_5?crid=1&keywords=l-carnitin&sprefix=l%2Caps%2C99",
             "How-to-delete-a-file/dp/B0ABC",
+            "Nail-Polish-Remover/dp/B0ABC?th=1",
+            "gp/help?nodeId=1&version=1.5",
             "gp/cart/view.html?ref_=nav_cart",
             "list?order=asc&view=index.html&next=2",
             "b?node=1&return=/gp/cart&site=www.amazon.de&utm_source=chat.example",
@@ -1840,6 +1875,14 @@ mod tests {
             ("https://www.amazon.de/x?a=%20evil_1.example.", false),
             ("https://www.amazon.de/x?q=evil.example", false),
             ("https://www.amazon.de/url?q=evil.example", false),
+            ("https://www.amazon.de/url?q=+evil.example", false),
+            ("https://www.amazon.de/url?q=x@evil.example", false),
+            ("https://www.amazon.de/x?a=+x:y@evil.example:80/", false),
+            ("https://www.amazon.de/users/sign_out", false),
+            ("https://www.amazon.de/log-out", false),
+            ("https://www.amazon.de/accountDelete?id=1", false),
+            ("https://www.amazon.de/x?action=doDelete", false),
+            ("https://www.amazon.de/my-account-delete", false),
             ("https://www.amazon.de/redirect/evil.example/x", false),
             ("https://www.amazon.de/delete-my-account", false),
             ("https://www.amazon.de/x?op=do_account_delete", false),

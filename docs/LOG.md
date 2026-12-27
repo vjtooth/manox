@@ -394,7 +394,9 @@
   - The word list is split. Words with consequences ask every time. On a web page one yes per site and job covers typing, addresses, switches, refusals and names such as add, open, save, close, next. The question names what it covers.
   - The host is compared exactly, with its scheme: www.amazon.de and amazon.de are two sites.
   - An unknown button of a dialog asks once per button and site.
-  - Also on an allowed site an address asks every time (or, on Google, under `/amp/`) if it does something at once (`/delete?id=1`, `?action=logout`), or if a parameter names another host, also behind `\`, several layers of `%` codes or without `https://`. Titles, filters and searches do not count.
+  - Also on an allowed site an address asks every time (or, on Google, under `/amp/`) if it does something at once (`/delete?id=1`, `?action=logout`), or if a parameter names another host, also after `+` or `@`, behind `\`, several layers of `%` codes or without `https://`. Titles, filters and searches do not count.
+  - To open a menu or settings is no change, but to open an account or access is one and asks.
+  - The lists of words cannot be complete. This class of risk is accepted and stands in the design.
   - New questions every time: any button on a checkout, payment or sign-in page and in frames of Stripe, Klarna, Adyen, Braintree and PayPal; who gets access (members, keys, tokens, forwarding); changing an e-mail address, phone, card or plan; "Zur Kasse", "absenden", "kündigen", "upgrade", "renew", "reserve" and others. "Zur Kasse gehen" and "Use this payment method" did not ask before.
   - Fewer false questions, in every app: "Orders", "Bestellungen", "Мои покупки", "Не сейчас", "Placemat", "Verlängerungskabel" and "Open user menu" no longer count as consequences. "Done" is ordinary. Enter in a field named "… durchsuchen" counts as a search.
   - After the yes the rule is checked again: a page that became a checkout meanwhile gets no press.

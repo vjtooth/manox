@@ -321,8 +321,18 @@ pub const ORDINARY: &[&str] = &[
     "warenkorb$",
     "корзину$",
 ];
-/// Ordinary too, but no change: "Open user menu" is harmless.
+/// Ordinary too. Together with a word of `PLACES_TO_LOOK` no change: "Open user menu" is harmless, but
+/// to open an account or access is not.
 pub const OPENS: &[&str] = &["open", "откры", "öffn"];
+/// See `OPENS`.
+pub const PLACES_TO_LOOK: &[&str] = &[
+    "menu",
+    "settings",
+    "меню",
+    "настройк",
+    "menü",
+    "einstellung",
+];
 /// Ordinary words that ask every time in a dialog: there they can be the yes to anything.
 pub const ONWARD: &[&str] = &[
     "continue",
@@ -519,7 +529,7 @@ pub const ADDRESS_ACTIONS: &[&str] = &[
     "logout",
     "publish$",
     "purge$",
-    "remove",
+    "remove$",
     "send$",
     "signout",
     "submit$",
@@ -898,6 +908,8 @@ pub mod sample {
         "Да",
         "ОК",
         "Продолжить",
+        "Открыть доступ",
+        "Открыть счёт",
         "Изменить почту",
         "Добавить карту",
         "Подтвердить покупку",
