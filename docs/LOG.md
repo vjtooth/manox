@@ -422,3 +422,10 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — plan and mockups for the job history (OpenSpec `job-history`)
+
+- Requested by the owner: see what Manox does during a task and why, like the "Now" card of Freefall: task, total time, stop button, steps with marks and times. For now a spec and pictures of the screen, no application code.
+- Shipped: the change `job-history` with proposal, spec, design and tasks, and mockups of a running, a waiting and a finished task, dark and light, in `openspec/changes/job-history/mockup/`. The pictures come from `mockup.html` with the colours, sizes and fonts of the panel; they are not renderings of Manox.
+- Basis: the code of main `7e08df3`, the branches of pull requests 10 and 11, and the sources of Freefall (`9c899c0`) and Opensky (`7a1c332`), read only. No code was taken from them.
+- Verified: `openspec validate --all --strict` passes, 13 of 13. Not checked: that `tool_result` in the stream of Claude Code reports a failed action as the design expects (task 1.1).

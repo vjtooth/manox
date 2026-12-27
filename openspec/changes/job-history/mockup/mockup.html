@@ -1,0 +1,104 @@
+<!doctype html>
+<!-- Mockup of the job history for the owner, not application code. Colours, sizes and fonts follow
+     Rune's neutral theme and src/ui/. Usage: mockup.html?state=running|confirm|done&theme=dark|light -->
+<meta charset="utf-8">
+<style>
+  :root { --bg: oklch(.185 .004 265); --card: oklch(.232 .005 265); --line: rgb(255 255 255/.1); --text: oklch(.955 .003 265);
+    --muted: oklch(.72 .008 265); --accent: oklch(.66 .17 256); --ok: oklch(.75 .15 150); --warn: oklch(.75 .15 80);
+    --bad: oklch(.75 .15 25); --desk: #2b2f38; --shadow: rgb(0 0 0/.42); }
+  .light { --bg: oklch(.958 .004 265); --card: #fff; --line: rgb(0 0 0/.13); --text: oklch(.225 .006 265);
+    --muted: oklch(.5 .01 265); --accent: oklch(.6 .17 256); --ok: oklch(.5 .15 150); --warn: oklch(.5 .15 80);
+    --bad: oklch(.5 .15 25); --desk: #c9d1de; --shadow: rgb(20 24 34/.16); }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 480px; height: 840px; padding: 30px; background: var(--desk); font: 400 13px/20px Inter, "Segoe UI", sans-serif; color: var(--text); }
+  .panel { width: 420px; height: 640px; padding: 20px; background: var(--bg); overflow: hidden; border-radius: 8px; box-shadow: 0 8px 24px var(--shadow); }
+  .row { display: flex; align-items: center; gap: 10px; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); }
+  b { font-weight: 500; }
+  .btn { height: 24px; padding: 2px 12px; border-radius: 6px; font-weight: 500; background: var(--card); box-shadow: 0 1px 1.5px var(--shadow), 0 0 0 .5px var(--line); }
+  .btn.contrast { background: var(--text); color: var(--card); }
+  .tabs { display: flex; height: 28px; margin: 14px 0; border-radius: 6px; box-shadow: 0 0 0 .5px var(--line); }
+  .tabs span { flex: 1; text-align: center; line-height: 28px; color: var(--muted); border-radius: 6px; }
+  .tabs .on { background: var(--card); color: var(--text); box-shadow: 0 0 0 .5px var(--line); }
+  .job { padding-left: 12px; border-left: 3px solid var(--c); margin-bottom: 16px; }
+  .state { color: var(--c); margin: 6px 0; }
+  .steps { position: relative; margin-top: 8px; }
+  .fold { margin-top: 4px; font-weight: 500; }
+  .fold i { display: inline-block; width: 22px; color: var(--muted); font: 9px/20px Inter; text-align: center; margin-right: 6px; }
+  .step { display: flex; gap: 10px; padding-bottom: 8px; position: relative; }
+  .step:not(:last-child)::before { content: ""; position: absolute; left: 7.5px; top: 18px; bottom: -2px; width: 1px; background: var(--line); }
+  .step .small { line-height: 16px; font-size: 12px; }
+  .time { color: var(--muted); font-variant-numeric: tabular-nums; }
+  svg { width: 16px; height: 16px; margin-top: 2px; flex: none; }
+  .ask { margin: 6px 0 2px; }
+  .ask .row { gap: 8px; margin-top: 6px; }
+  .capsule { width: 320px; margin: 26px auto 0; padding: 10px 16px; border-radius: 22px; background: rgb(20 20 24/.93); border: 1px solid rgb(255 255 255/.18);
+    color: #f2f2f5; font-size: 14px; line-height: 18px; display: flex; flex-direction: column; gap: 5px; }
+  .capsule.amber { border-color: #ffb340; }
+  .capsule .old { color: #a9abb3; font-size: 13px; }
+  .capsule svg { width: 14px; height: 14px; margin: 0; }
+  .capsule .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .capsule .btn { background: #1c1d20; color: #eff0f2; font-size: 13px; line-height: 20px; }
+  .capsule .btn.contrast { background: #eff0f2; color: #1c1d20; }
+  .hidden { width: 320px; margin: 40px auto 0; text-align: center; color: var(--text); opacity: .7; }
+</style>
+<body>
+<script>
+const q = new URLSearchParams(location.search), state = q.get('state') || 'running';
+if (q.get('theme') === 'light') document.body.className = 'light';
+const mark = {
+  done: c => `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="${c}" opacity=".18"/><path d="M4.8 8.3l2.2 2.2 4.2-4.6" fill="none" stroke="${c}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  now: c => `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5" fill="none" stroke="${c}" stroke-width="2" opacity=".25"/><path d="M8 1.5a6.5 6.5 0 0 1 6.5 6.5" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round"/></svg>`,
+  ask: c => `<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="${c}" stroke-width="2.5"/></svg>`,
+};
+const allowed = '<div class="small muted">Спросил разрешение. Вы разрешили</div>';
+const question = 'Нажать «Отправить» на сайте mail.example.com?';
+const buttons = '<div class="row"><span class="btn contrast">Разрешить</span><span class="btn">Нет</span></div>';
+const steps = [
+  ['Открываю почту', 'Запускаю mail.example.com', '6,2 с'],
+  ['Ищу последнее письмо от Анны', 'Печатаю текст', '11 с', allowed],
+  ['Читаю, о чём она спрашивает', 'Нажимаю', '9,4 с'],
+  ['Пишу короткий ответ', 'Печатаю текст', '8,1 с'],
+  ['Отправляю ответ', 'Нажимаю', '12 с', `<div class="small muted">${question} Вы разрешили</div>`],
+  ['Проверяю, что письмо ушло', 'Смотрю на экран', '4,8 с'],
+];
+const view = {
+  running: { n: 4, last: 'now', live: '3 с', color: '--accent', text: 'Выполняется · 33 с' },
+  confirm: { n: 5, last: 'ask', live: '5 с', color: '--warn', text: 'Нужно ваше разрешение · 43 с' },
+  done: { n: 6, last: 'done', color: '--ok', text: 'Готово · 55 с' },
+}[state];
+const list = steps.slice(0, view.n).map(([why, what, time, extra], i) => {
+  const last = i === view.n - 1, kind = last ? view.last : 'done';
+  if (last && view.live) time = view.live;
+  if (last && kind === 'ask') extra = `<div class="ask">${question}${buttons}</div>`;
+  const color = { done: 'var(--ok)', now: 'var(--accent)', ask: 'var(--warn)' }[kind];
+  return `<div class="step">${mark[kind](color)}<div class="grow"><div class="row"><div class="grow">${last && kind !== 'done' ? `<b>${why}</b>` : why}</div><span class="time">${time}</span></div>
+    <div class="small muted">${what}</div>${extra || ''}</div></div>`;
+}).join('');
+const active = state !== 'done';
+document.body.innerHTML = `
+<div class="panel">
+  <div class="row"><span class="btn contrast">Начать прослушивание</span><span class="muted">Прослушивание выключено</span></div>
+  <div class="tabs"><span>Разговор</span><span class="on">Задачи</span><span>Настройки</span></div>
+  <div class="job" style="--c:var(${view.color})">
+    <b>#3 Ответь Анне на последнее письмо, что четверг подходит</b>
+    <div class="row state"><span class="grow">${view.text}</span>${active ? '<span class="btn" style="color:var(--text)">Отменить</span>' : ''}</div>
+    ${active ? '' : '<div>Ответил Анне, что четверг подходит. Письмо отправлено, открыта папка «Входящие».</div>'}
+    <div class="fold"><i>▼</i>Шаги: ${view.n}</div>
+    <div class="steps">${list}</div>
+  </div>
+  <div class="job" style="--c:var(--bad)"><b>#2 Запиши меня к врачу на пятницу</b><div class="state">Не удалось · 41 с</div>
+    <div>Claude Code завершился без результата</div><div class="fold"><i>▶</i>Шаги: 5</div></div>
+  <div class="job" style="--c:var(--ok)"><b>#1 Открой Блокнот</b><div class="state">Готово · 14 с</div>
+    <div>Открыл Блокнот.</div><div class="fold"><i>▶</i>Шаги: 2</div></div>
+</div>` + {
+  running: `<div class="capsule">
+    <div class="row old">${mark.done('#7ee0b0')}<span class="grow">Ищу последнее письмо от Анны</span><span>11 с</span></div>
+    <div class="row old">${mark.done('#7ee0b0')}<span class="grow">Читаю, о чём она спрашивает</span><span>9,4 с</span></div>
+    <div class="row">${mark.now('#6ea8ff')}<b style="font-weight:600">#3</b><span class="grow">Пишу короткий ответ</span></div></div>`,
+  confirm: `<div class="capsule amber"><div class="row">${mark.ask('#ffb340')}<b style="font-weight:600">#3</b><span class="grow">Нужно ваше разрешение</span></div>
+    <div>${question}</div><div class="row" style="gap:8px;margin:3px 0 4px"><span class="btn contrast">Разрешить</span><span class="btn">Нет</span></div></div>`,
+  done: '<div class="hidden">Задача закончена, капсула скрыта</div>',
+}[state];
+</script>
