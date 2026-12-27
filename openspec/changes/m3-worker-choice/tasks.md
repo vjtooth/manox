@@ -1,18 +1,19 @@
 # Tasks: M3 — worker choice
 
-Requires `m2-hands` to be archived. Build and verify on Windows. Tests must not need a key, a CLI or the desktop; the runs that do are named. Each group updates the parts of ARCHITECTURE it changes.
+Requires the merged code of `m2-hands`; its change is archived after PR 9, and this one only after that. Each group is its own pull request. Build and verify on Windows. Tests must not need a key, a CLI or the desktop; the runs that do are named. Each group updates the parts of ARCHITECTURE it changes.
 
 ## 1. Common ground
 
-- [ ] 1.1 Compare design "Context" with the merged code of `m2-hands` and correct this change where names or behaviour differ. Verify that `openspec validate m3-worker-choice --strict` passes.
-- [ ] 1.2 Move the rules, the step texts by tool name, `clip` and the work directory from `workers/claude.rs` to `workers/mod.rs`. Make the failure texts that name Claude Code fit each worker. Verify that `cargo test claude_` passes unchanged in meaning.
-- [ ] 1.3 Start apps from the core (design decision 1): a second message kind in `workers/ask.rs`, `launcher::allowed` checked again in the core, and no breakaway in `platform/windows.rs`. Test: a wrong token starts nothing; a refused target starts nothing; a process started this way survives the drop of the process tree. Verify with `cargo test ask_`, `process_tree`, and `manox --selftest worker` on this machine: Notepad stays open.
-- [ ] 1.4 Add the settings `worker`, `helium_model` and `worker_consents`, and the setter for the worker in `Jobs`. Test: an old `settings.json` loads without the damage warning and without a consent; a switch during a job leaves that job on its worker. Verify with `cargo test settings_` and `cargo test jobs_`.
+- [x] 1.1 Compare design "Context" with the merged code of `m2-hands` and correct this change where names or behaviour differ. Verify that `openspec validate m3-worker-choice --strict` passes.
+- [x] 1.2 Move the rules, the step texts by tool name, `clip` and the work directory from `workers/claude.rs` to `workers/mod.rs`. Make the failure texts that name Claude Code fit each worker. Verify that `cargo test claude_` passes unchanged in meaning.
+- [x] 1.3 Start apps from the core (design decision 1): a second message kind in `workers/ask.rs`, `launcher::allowed` checked again in the core, and no breakaway in `platform/windows.rs`. Test: a wrong token starts nothing; a refused target starts nothing; a process started this way survives the drop of the process tree. Verify with `cargo test ask_` and `process_tree`.
+- [x] 1.4 Add the settings `worker`, `helium_model` and `worker_consents`, and the setter for the worker in `Jobs`. Test: an old `settings.json` loads without the damage warning and without a consent; a switch during a job leaves that job on its worker. Verify with `cargo test settings_` and `cargo test jobs_`.
+- [ ] 1.5 Run `manox --selftest worker` with the real Claude Code: it passes, and Notepad stays open after the job. It needs the desktop of the owner, so only with their agreement.
 
 ## 2. Codex worker
 
 - [ ] 2.1 Repeat the probe of design "Context" with the installed Codex and the real hands on a test window: the tool list, a picture, a missing server. Save the event stream as a fixture without personal data. Verify that the command of decision 2 starts without a config error.
-- [ ] 2.2 Implement `workers/codex.rs`: command, events to steps, result, failures, and the end of the job on an unexpected tool. Test on the fixture and with a fake `codex.cmd`: all arguments arrive, also with an apostrophe in the path of the executable; a warning item does not end the job; a `command_execution` item does; "Not logged in" on stderr gives its reason. Verify that `cargo test codex_` passes.
+- [ ] 2.2 Implement `workers/codex.rs`: command, events to steps, result, failures, and the end of the job on an unexpected tool. Test on the fixture and with a fake `codex.cmd`: all arguments arrive, also with an apostrophe in the path of the executable; a warning item does not end the job; a `command_execution` item and an unknown item type do; "Not logged in" on stderr gives its reason. Verify that `cargo test codex_` passes.
 - [ ] 2.3 Check by hand with the real Codex:
   - a task with a "Delete" button in a test page, answered with yes after 50 s, with no, and not at all;
   - a cancel in the middle, and a normal end: no `codex`, `node` or `manox --mcp-hands` process of the job remains, and the opened app stays.
@@ -27,7 +28,7 @@ Requires `m2-hands` to be archived. Build and verify on Windows. Tests must not 
 
 ## 4. Settings, consent, diagnostics
 
-- [ ] 4.1 Add the consent per worker: texts that name the receiver, the drop of a waiting task on a switch, and the withdrawal for all. Verify with `cargo test voice_`: the first task after a switch asks, and a consent for Claude Code does not cover helium.
+- [ ] 4.1 Let the voice actor set the worker of `Jobs` from the settings, in the same step as the consent per worker (design decision 8): texts that name the receiver, the drop of a waiting task on a switch, and the withdrawal for all. Verify with `cargo test voice_`: the first task after a switch asks, and a consent for Claude Code does not cover helium.
 - [ ] 4.2 Add readiness (design decision 10), the worker picker with its status lines and the model field to the Settings tab. Add scenes: each worker selected, checking, not found, not signed in, no key, and the disclosure for Codex and for helium. Verify that `cargo test ui_` passes and the rendered images look right.
 - [ ] 4.3 Add the `codex` check, judge `claude`, `codex` and `openrouter_key` by the selected worker, and add `--worker` to both executables. Verify that `manox-cli --diagnose --json` reports `codex` `ok` on this machine, and exits with 1 when helium is selected without a key.
 - [ ] 4.4 Check the live panel with `agent-desktop`: the three options with their status; a switch to helium during a Claude Code job leaves that job running, and the next task asks for the new consent.

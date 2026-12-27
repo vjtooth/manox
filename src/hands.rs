@@ -810,7 +810,7 @@ pub fn serve() {
     let mut hands = Hands {
         desktop: platform::desktop(),
         ask: ask::ask,
-        open: |t: &str| platform::launch_detached(&["--launch", t]),
+        open: ask::open,
         declined: false,
         sites: HashSet::new(),
     };

@@ -8,12 +8,12 @@ PRD goal 4 says the user chooses the worker: Claude Code, Codex or helium. Today
 
 The goal holds without DeskDive. One old argument does not: helium is not shown to be the cheapest or fastest worker. Its lasting advantage is that it needs no external CLI and no subscription, only an OpenRouter key.
 
-This is change 4 of 6. It requires `m2-hands` to be archived.
+This is change 4 of 6. It requires `m2-hands`, which is merged and is archived after PR 9.
 
 ## What Changes
 
 - A Codex worker: one `codex exec --json` process per job, with the hands as its MCP server, Codex's own tools switched off, and its events turned into steps.
-- A helium worker: a small model loop in Manox over OpenRouter chat completions (default model `google/gemini-helium`), whose tools are the tool list of the hands.
+- A helium worker: a small model loop in Manox over OpenRouter chat completions (default model `google/gemini-helium`, until the cost of a real job is measured), whose tools are the tool list of the hands.
 - The same hands, questions, private windows and rules for all three workers. The code that decides what asks the user does not change.
 - Apps opened with `open_app` are started by the Manox core, not by the hands. Codex keeps its MCP servers in a process group that takes their children down with it, so a Notepad opened the present way would close with the job.
 - A worker picker in Settings with the readiness of each worker, and a field for the helium model. A change applies to the next job.

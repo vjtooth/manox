@@ -52,14 +52,11 @@ pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessT
         return Err(Error::last_os_error());
     }
     let tree_job = Job(job);
-    // BREAKAWAY_OK lets `launch_detached` start the user's apps outside the tree. Windows has no
-    // such right for one process only: anything in the job could ask for it. The worker has no
-    // shell, so only claude and Manox run in here, and only Manox asks.
+    // No breakaway: nothing in the job can leave it. The core starts the user's apps.
     // SAFETY: the struct is plain data, and the pointer and size match it.
     let ok = unsafe {
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags =
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -120,29 +117,13 @@ impl Drop for Job {
     }
 }
 
-/// Starts this executable with `args` outside the caller's process tree and waits for it.
-/// Apps the user asked for must survive the end of the job.
-pub fn launch_detached(args: &[&str]) -> bool {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-    use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW};
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    let run = |flags| {
-        Command::new(&exe)
-            .args(args)
-            // The app gets this environment, and the right to ask the user is not for it.
-            .env_remove(crate::workers::ask::ENV)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .creation_flags(flags)
-            .status()
-    };
-    // An outer job (some terminals, CI) can forbid breakaway; then start inside it.
-    run(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB)
-        .or_else(|_| run(CREATE_NO_WINDOW))
-        .is_ok_and(|s| s.success())
+/// This executable as the launcher of `target`, without a console window. For the core only: a
+/// process started by the hands would die with the job.
+pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
+    let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
+    cmd.args(["--launch", target])
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    Ok(cmd)
 }
 
 /// Opens an app by name or a web page, like the Run dialog. Never passes arguments.

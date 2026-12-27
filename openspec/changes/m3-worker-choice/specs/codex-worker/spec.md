@@ -18,7 +18,7 @@ When Codex is the selected worker, each job SHALL run in its own Codex process, 
 - **THEN** Notepad stays open, and no process of the job remains
 
 ### Requirement: Codex restricted to the hands
-A Codex job SHALL be able to act only through the hands of Manox. It SHALL have no shell, file access, web search or browser, and SHALL NOT load the user's Codex configuration, MCP servers, hooks, plugins or skills. If Codex uses another way to act, Manox SHALL end the job as `failed`.
+A Codex job SHALL be able to act only through the hands of Manox. It SHALL have no shell, file access, web search or browser, and SHALL NOT load the user's Codex configuration, MCP servers, hooks, plugins or skills. If Codex uses another way to act, or a tool that Manox does not know, Manox SHALL end the job as `failed`.
 
 #### Scenario: Task asks for a file
 - **WHEN** a task asks Codex to read or change a file directly
@@ -27,6 +27,10 @@ A Codex job SHALL be able to act only through the hands of Manox. It SHALL have 
 #### Scenario: Unexpected tool
 - **WHEN** the Codex event stream shows a shell command, a file change, a web search or a foreign MCP server
 - **THEN** the process tree is killed and the job ends `failed` with a Russian reason
+
+#### Scenario: New tool after a Codex update
+- **WHEN** the Codex event stream shows an item type or a tool that Manox does not know
+- **THEN** the job ends in the same way, without a change in Manox
 
 ### Requirement: Questions come from Manox only
 A Codex job SHALL never wait for a question of Codex itself. The permission for risky actions SHALL be asked by Manox as for every worker, and Codex SHALL wait for the answer for as long as the question is open.

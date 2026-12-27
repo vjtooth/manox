@@ -9,7 +9,14 @@ M2 left these parts to build on:
 - `manox --mcp-hands`: the MCP server with `open_app`, `windows`, `look`, `picture`, `press`, `write`, `key`, `scroll`. It decides what needs permission and asks the core through `workers/ask.rs` (`MANOX_ASK`, up to 70 s per call). After a no it only looks.
 - `Jobs` holds one fixed worker; `voice.rs` creates it as `Claude`. `worker_consent` is one flag, and its text names Anthropic.
 
-PR 4 with this code is still in review. Check names against the merged code before starting.
+Checked on 2026-12-27 against `main` at `5ffd05a` (PR 4 and PR 8 merged). PR 9, which changes the rules for questions, is still open; it does not touch the parts above.
+
+**Decided by the owner on 2026-12-27**, together with the approval of this plan:
+
+- helium works only with providers that do not collect data (decision 7).
+- 6 to 8 s to the first action of Codex are accepted.
+- If a new tool appears in Codex, the job stops by itself (decision 3).
+- `google/gemini-helium` stays the default model until the cost of a real job is measured (task 3.4).
 
 **Probed on 2026-12-27** with Codex CLI 0.180.0 on Windows 11, signed in with ChatGPT. A fake MCP server stood in for the hands, so nothing on the desktop was touched.
 
@@ -48,6 +55,7 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
 ## Decisions
 
 1. **The core starts apps.** `open_app` keeps its checks and its question in the hands. Then the hands send the target over the existing loopback connection of `workers/ask.rs`, as a second kind of message next to the question. The core checks `launcher::allowed` again and starts `--launch <target>` itself. The core is outside every worker's process tree, so the app survives the job.
+   - A message is one line, `<token> ask <question>` or `<token> open <target>`. One without its line break was cut off and does nothing: half an address is another address. The start has 60 s, like a question.
    - This applies to all workers: one path, and `JOB_OBJECT_LIMIT_BREAKAWAY_OK` is removed, which closes a gap M2 had accepted.
    - Rejected: the hands as an HTTP server in the core. A hanging app could then block Manox (M2 design decision 11).
    - Rejected: a different path for Codex only. It would be tested less than the common one.
@@ -77,9 +85,12 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
    - `tool_timeout_sec` must be longer than the 70 s of a question. Codex's default is 60 s.
    - `--ignore-user-config` keeps the user's MCP servers, model and hooks out. The sign-in still works.
    - Rejected: a profile file. It has to lie in the user's own `CODEX_HOME`.
-3. **Codex has no "no tools" switch.** Claude Code gets `--tools ""`; for Codex each tool is switched off by name, and an update can add a new one. Three things limit this: the read-only sandbox; a name that Codex no longer knows stops the start; and the event reader ends the job when it sees a `command_execution`, `file_change` or `web_search` item, or an MCP call to a server other than `manox` and Codex's own `codex`. The last one acts after the start of the call, not before it.
+3. **Codex has no "no tools" switch.** Claude Code gets `--tools ""`; for Codex each tool is switched off by name, and an update can add a new one. Three things limit this: the read-only sandbox; a name that Codex no longer knows stops the start; and the event reader, which knows the harmless items and ends the job on every other one.
+   - Harmless: `agent_message`, `reasoning`, `error`, an `mcp_tool_call` on the servers `manox` and Codex's own `codex`, and the `tool_call` items of Codex's tool lookup. Task 2.1 records the exact names from real runs.
+   - Everything else ends the job: `command_execution`, `file_change`, `web_search`, a foreign MCP server, and any item type or tool Manox does not know. So a new tool stops the job without a change in Manox.
+   - It acts after the start of the call, not before it.
 4. **Codex events to steps.**
-   - `item.started` with `mcp_tool_call` on server `manox` becomes a step with the texts Claude Code already uses, by tool name. Other tool names on that server, `tool_call` items and unknown events are skipped.
+   - `item.started` with `mcp_tool_call` on server `manox` becomes a step with the texts Claude Code already uses, by tool name. Other tool names on that server, the harmless items of decision 3 and unknown events that are no items are skipped.
    - `agent_message` becomes a step with its own text, and the last one before `turn.completed` is the result.
    - An `item` of type `error` is a warning and does not end the job. `turn.failed` and a top-level `error` do. Their exact shape comes from the docs, not from a run.
    - The end of the stream without `turn.completed` is a failure. stderr is read alongside: "Not logged in" and "required MCP servers failed to initialize" have their own reasons. Other stderr text is not shown.
@@ -94,8 +105,9 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
    - Retried once, after `Retry-After` (at most 10 s) or 2 s: network errors, 408, 429 and 5xx, and the same codes inside HTTP 200. Only the model request is repeated, never a tool call.
    - Not retried: 400, 401, 402, 403, 404.
    - Rejected: `ureq`. It blocks, so a cancel could not close the request.
-7. **`provider.data_collection: "deny"`** goes with every helium request: OpenRouter then uses only providers that do not collect the data. The default is `allow`, which includes training. Models without such a provider fail with a clear reason. The owner can still decide otherwise; it is one field and one requirement.
+7. **`provider.data_collection: "deny"`** goes with every helium request: OpenRouter then uses only providers that do not collect the data. The default is `allow`, which includes training. Models without such a provider fail with a clear reason. The owner decided this on 2026-12-27; there is no setting for it.
 8. **Which worker runs.** `Jobs` gets a setter for the worker; `delegate` takes the current one, and a running job keeps its own. The voice actor sets it at start and when the settings change. The orchestrator otherwise stays as it is.
+   - The voice actor starts to do so only together with the consent per worker (task 4.1). Before that every job runs on Claude Code, whatever `settings.json` says: the disclosure names only Anthropic until then.
 9. **Settings**: `worker` (`claude` | `codex` | `helium`), `helium_model`, and `worker_consents`, a list of workers. The old flag `worker_consent` is ignored, so Manox asks once more for Claude Code. Reading the old flag as a consent would need code for one user and one question.
    - Consent belongs to the worker, not to the helium model: its text names OpenRouter and "the provider of the chosen model".
    - Withdrawing clears all consents, so the button does what it says.
@@ -104,8 +116,8 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
 
 ## Risks / Trade-offs
 
-- [Codex needs 6 to 8 s to its first action] → Accepted. The 4 s target of PRD §6 is for Claude Code. The capsule shows the job from the start.
-- [A Codex update changes flags, events or tools] → Decision 3. The recorded stream is a test fixture, and `--selftest worker --worker codex` shows a break at once.
+- [Codex needs 6 to 8 s to its first action] → Accepted by the owner on 2026-12-27. The 4 s target of PRD §6 is for Claude Code. The capsule shows the job from the start.
+- [A Codex update changes flags, events or tools] → Decision 3. A harmless new item type also ends the job until Manox knows it; that is the price of failing closed. The recorded stream is a test fixture, and `--selftest worker --worker codex` shows a break at once.
 - [Codex marks `-c` as deprecated] → It works in 0.180.0. If it goes, a profile file is the way.
 - [helium has a cost per step, and every step sends the whole conversation again] → The 40-answer cap and the 600 s limit. Task 3.4 records the tokens of a real job.
 - [Tool lists and rules were tuned on Claude Code] → The success rate of each worker is measured in task 5.1. A worker below 9 of 10 is reported to the owner, not hidden.

@@ -1,5 +1,6 @@
 //! What `open_app` may start. The worker gets it instead of a shell, so it can start apps but cannot
-//! run commands or read files. Launched apps run outside the job's process tree and survive its end.
+//! run commands or read files. The core does the launch (`workers/ask.rs`), so the
+//! app is outside the process tree of the job and survives its end.
 
 use std::io::Read;
 

@@ -16,7 +16,7 @@ use tokio::task::JoinHandle;
 use crate::audio::{self, Capture, Playback, Resampler, Shared};
 use crate::jobs::{self, Job, JobState, Jobs};
 use crate::secrets::Secrets;
-use crate::settings::{self, ListenMode, LoadIssue, Settings};
+use crate::settings::{self, ListenMode, LoadIssue, Settings, WorkerKind};
 use crate::talker::protocol::{ENDPOINT, ServerEvent};
 use crate::talker::session::{self, Cmd, Event};
 use crate::workers::claude::Claude;
@@ -696,7 +696,9 @@ impl Actor {
 
     fn worker_consent_accept(&mut self) -> Outcome {
         let mut next = self.settings.clone();
-        next.worker_consent = true;
+        if !next.worker_consents.contains(&WorkerKind::Claude) {
+            next.worker_consents.push(WorkerKind::Claude);
+        }
         self.save_settings(&next)?;
         self.settings = next;
         if let Some((task, asked)) = self.pending_task.take() {
@@ -749,7 +751,9 @@ impl Actor {
                 if self.report_turn {
                     return json!({ "status": "refused", "reason": "tasks start only from the user's own words" });
                 }
-                if !self.settings.worker_consent {
+                // Until group 4 of m3-worker-choice the jobs run on Claude Code and the disclosure names
+                // Anthropic, whatever `settings.worker` says.
+                if !self.settings.worker_consents.contains(&WorkerKind::Claude) {
                     self.pending_task = Some((task.into(), Instant::now()));
                     self.ui.prompt(Prompt::WorkerConsent);
                     return json!({ "status": "needs_consent" });
@@ -819,10 +823,10 @@ impl Actor {
             self.settings.voice_consent,
             withdraw == Some(Prompt::Consent),
         );
-        new.worker_consent = next_consent(
-            self.settings.worker_consent,
-            withdraw == Some(Prompt::WorkerConsent),
-        );
+        new.worker_consents = match withdraw {
+            Some(Prompt::WorkerConsent) => Vec::new(),
+            _ => self.settings.worker_consents.clone(),
+        };
         new.hotkey = new.hotkey.trim().to_string();
         let hotkey_change = new.hotkey != self.settings.hotkey || self.hotkey_taken;
         // Register the new hotkey first: on a conflict the old one stays active.
@@ -1541,17 +1545,20 @@ mod tests {
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["status"], "no_job");
         // So is one the user stopped by voice while the dialog was open.
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         let stopped = a.tool_call("cancel_task", &serde_json::Value::Null);
         assert_eq!(stopped["status"], "cancelled");
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["status"], "no_job");
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["task"], "open notes");
-        assert!(settings::load(&a.path).0.worker_consent);
+        assert_eq!(
+            settings::load(&a.path).0.worker_consents,
+            [WorkerKind::Claude]
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1567,7 +1574,7 @@ mod tests {
         assert_eq!(a.jobs.status()["status"], "no_job", "too old to start");
         assert!(a.reports.pop_front().unwrap().contains("did not start"));
         // In time: it starts, and the talker hears that.
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert!(
@@ -1580,7 +1587,7 @@ mod tests {
         let same = a.settings.clone();
         assert_eq!(a.set_settings(same, Some(Prompt::WorkerConsent)), Ok(()));
         assert_eq!(a.jobs.status()["status"], "cancelled");
-        assert!(!settings::load(&a.path).0.worker_consent);
+        assert!(settings::load(&a.path).0.worker_consents.is_empty());
         assert_eq!(
             a.tool_call("delegate_task", &task)["status"],
             "needs_consent"
@@ -1592,7 +1599,7 @@ mod tests {
     fn voice_known_cancels_are_not_reported() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("quiet", &ui);
-        a.settings.worker_consent = true;
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
         // Two replaced and one stopped before the first news of any of them arrives.
@@ -1644,7 +1651,7 @@ mod tests {
     fn voice_worker_text_cannot_start_tasks() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("report", &ui);
-        a.settings.worker_consent = true;
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         a.settings.listen_mode = ListenMode::PushToTalk;
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
