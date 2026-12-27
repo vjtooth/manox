@@ -9,12 +9,12 @@ use std::pin::Pin;
 use std::process::Stdio;
 
 use serde_json::Value;
-use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::ask::{self, Desk};
-use super::{Outcome, Progress, RULES, Worker, clip, tool_step, work_dir};
+use super::{Outcome, Progress, RULES, TooLong, Worker, clip, next_line, tool_step, work_dir};
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
@@ -160,13 +160,13 @@ async fn events(
     stdout: impl AsyncRead + Unpin,
     progress: &UnboundedSender<Progress>,
 ) -> Result<Option<String>, Outcome> {
-    let mut lines = BufReader::new(stdout).split(b'\n');
+    let mut stdout = BufReader::new(stdout);
     let mut state = State::default();
-    while let Ok(Some(line)) = lines.next_segment().await {
+    while let Some(line) = next_line(&mut stdout).await.map_err(too_long)? {
         if line.trim_ascii().is_empty() {
             continue;
         }
-        let msg = serde_json::from_slice(&line).unwrap_or_default();
+        let msg = serde_json::from_slice(&line).map_err(|_| Err(i18n::worker_no_json(NAME)))?;
         if let Some((text, action)) = state.feed(&msg)? {
             let _ = progress.send(Progress::Step { text, action });
         }
@@ -174,11 +174,15 @@ async fn events(
     Ok(state.error)
 }
 
+fn too_long(_: TooLong) -> Outcome {
+    Err(i18n::worker_long_line(NAME))
+}
+
 /// The reason on stderr why Codex did not start. Its other lines are not for the user.
 async fn complaint(stderr: impl AsyncRead + Unpin) -> Result<Option<String>, Outcome> {
-    let mut lines = BufReader::new(stderr).split(b'\n');
+    let mut stderr = BufReader::new(stderr);
     let mut reason = None;
-    while let Ok(Some(line)) = lines.next_segment().await {
+    while let Some(line) = next_line(&mut stderr).await.map_err(too_long)? {
         let line = String::from_utf8_lossy(&line);
         if line.contains("Not logged in") {
             reason = Some(i18n::WORKER_CODEX_LOGIN.into());
@@ -191,7 +195,8 @@ async fn complaint(stderr: impl AsyncRead + Unpin) -> Result<Option<String>, Out
 
 #[derive(Default)]
 struct State {
-    /// The last message of the model: the result, once the turn is complete.
+    /// The last message of the model that can be the result: not one on the way (`commentary`), and
+    /// none before a later call of the hands.
     said: String,
     /// Codex also reports a lost connection that it then restores, so this does not end the job.
     error: Option<String>,
@@ -213,14 +218,17 @@ impl State {
                         if kind != "item.completed" || text.is_empty() {
                             return Ok(None);
                         }
-                        self.said = text.into();
+                        if item["phase"] != "commentary" {
+                            self.said = text.into();
+                        }
                         Ok(Some((clip(text), false)))
                     }
                     "mcp_tool_call" if item["server"] == "manox" => {
-                        let step = (kind == "item.started")
-                            .then(|| tool_step(tool, &item["arguments"]))
-                            .flatten();
-                        Ok(step.map(|text| (text, true)))
+                        if kind != "item.started" {
+                            return Ok(None);
+                        }
+                        self.said.clear();
+                        Ok(tool_step(tool, &item["arguments"]).map(|text| (text, true)))
                     }
                     "mcp_tool_call"
                         if item["server"] == "codex" && OWN_MCP_TOOLS.contains(&tool) =>
@@ -312,7 +320,40 @@ mod tests {
             assert_eq!(outcome, Err(i18n::WORKER_CODEX_FOREIGN.into()), "{event}");
         }
         let (_, outcome) = play("no json\n", "").await;
-        assert_eq!(outcome, Err(i18n::WORKER_CODEX_FOREIGN.into()));
+        assert_eq!(outcome, Err(i18n::worker_no_json(NAME)));
+    }
+
+    #[tokio::test]
+    async fn codex_message_on_the_way_is_no_result() {
+        let item = |kind: &str, item: Value| json!({"type": kind, "item": item}).to_string();
+        let open = item(
+            "item.started",
+            json!({"type": "mcp_tool_call", "server": "manox", "tool": "open_app",
+                "arguments": {"target": "notepad"}}),
+        );
+        let end = json!({"type": "turn.completed"});
+        for (phase, last) in [
+            (json!("commentary"), false),
+            (Value::Null, false),
+            (Value::Null, true),
+        ] {
+            let say = item(
+                "item.completed",
+                json!({"type": "agent_message", "text": "Opening Notepad", "phase": phase}),
+            );
+            let stream = if last {
+                format!("{open}\n{say}\n{end}")
+            } else {
+                format!("{say}\n{open}\n{end}")
+            };
+            let (steps, outcome) = play(&stream, "").await;
+            assert_eq!(steps.len(), 2, "the user still sees it");
+            let expected = match last {
+                true => Ok("Opening Notepad".into()),
+                false => Err(i18n::WORKER_FAILED.into()),
+            };
+            assert_eq!(outcome, expected, "{stream}");
+        }
     }
 
     #[tokio::test]
@@ -412,5 +453,43 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(outcome, Err(i18n::WORKER_CODEX_FOREIGN.into()));
         assert!(start.elapsed().as_secs() < 30);
+    }
+
+    /// A cancel drops the future in the middle of the task; nothing of the job may remain.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn codex_cancel_kills_the_job() {
+        let dir = std::env::temp_dir().join(format!("manox-codex-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let event = r#"{"type":"item.started","item":{"type":"mcp_tool_call","server":"manox","tool":"look"}}"#;
+        std::fs::write(dir.join("event"), event).unwrap();
+        let shim = dir.join("codex.cmd");
+        // `node` in the real one: a child of the batch file that goes on working.
+        let script = "Set-Content '%~dp0pid' $PID; Get-Content '%~dp0event'; Start-Sleep 60";
+        std::fs::write(
+            &shim,
+            format!("@echo off\r\npowershell -NoProfile -Command \"{script}\"\r\n"),
+        )
+        .unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let job = run(shim.to_string_lossy().into(), "x".into(), tx);
+        let step = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::select! {
+                outcome = job => panic!("ended by itself: {outcome:?}"),
+                step = rx.recv() => step,
+            }
+        })
+        .await
+        .unwrap();
+        assert!(matches!(step, Some(Progress::Step { action: true, .. })));
+        // `select!` has dropped the job. `taskkill` fails if the process is gone.
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let kill = Command::new("taskkill")
+            .args(["/F", "/PID", pid.trim()])
+            .output()
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!kill.status.success(), "the worker outlived the cancel");
     }
 }

@@ -48,6 +48,12 @@ pub fn worker_missing(name: &str) -> String {
 pub fn worker_start(name: &str) -> String {
     format!("{name} не запускается")
 }
+pub fn worker_no_json(name: &str) -> String {
+    format!("{name} прислал строку не в формате JSON, задача остановлена")
+}
+pub fn worker_long_line(name: &str) -> String {
+    format!("{name} прислал слишком длинную строку, задача остановлена")
+}
 pub fn worker_crashed(name: &str) -> String {
     format!("{name} завершился без результата")
 }

@@ -11,7 +11,7 @@ use std::io::{BufRead, Write};
 use base64::Engine;
 use serde_json::{Value, json};
 
-use crate::workers::ask::{self, Opened};
+use crate::workers::ask::{self, Reply};
 use crate::{i18n, launcher, platform};
 
 /// Longest field value shown to the worker, in characters.
@@ -350,10 +350,10 @@ impl Target {
     }
 }
 
-pub struct Question {
-    pub text: String,
+struct Question {
+    text: String,
     /// A yes covers all further typing on this site.
-    pub site: Option<String>,
+    site: Option<String>,
 }
 
 /// The question for the user, or `None` when the action needs no permission. When in doubt it asks:
@@ -480,19 +480,13 @@ fn carries_data(target: &str) -> bool {
 /// The question before an address is opened. The core asks it (`workers/ask.rs`): the address it opens
 /// is then the one the user read. The host stands alone: a long address must not hide it.
 /// `launcher::allowed` has checked its form.
-pub fn question_open(target: &str, _sites: &HashSet<String>) -> Option<Question> {
+pub fn question_open(target: &str) -> Option<String> {
     if !carries_data(target) {
         return None;
     }
     let site = site_of(target).unwrap_or_default();
     let host = site.rsplit('/').next().unwrap_or_default();
-    let text = i18n::ask_open(&host_end(host), &quoted(target, 70));
-    Some(Question { text, site: None })
-}
-
-/// Whether the user could read in `question` which `site` it is about.
-pub fn names_site(question: &str, site: &str) -> bool {
-    web_host(site).is_some_and(|host| question.contains(&host))
+    Some(i18n::ask_open(&host_end(host), &quoted(target, 70)))
 }
 
 /// One line of at most `max` characters.
@@ -582,6 +576,8 @@ struct Hands<D, A, O> {
     desktop: Result<D, String>,
     ask: A,
     open: O,
+    /// Asks the core for an earlier no in this job: these hands can have been started anew.
+    may_act: fn() -> Reply,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
     /// Sites where the user allowed typing.
@@ -595,7 +591,7 @@ fn text(t: impl Into<String>) -> Value {
     json!({ "type": "text", "text": t.into() })
 }
 
-impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D, A, O> {
+impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O> {
     fn desktop(&mut self) -> Result<&mut D, String> {
         self.desktop.as_mut().map_err(|e| e.clone())
     }
@@ -616,6 +612,18 @@ impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D,
             .ok_or_else(|| "no such window: call windows".into())
     }
 
+    /// Only a yes goes on. Without an answer nothing happens either, but that is no refusal.
+    fn allowed(&mut self, reply: Reply) -> Result<(), String> {
+        match reply {
+            Reply::Yes => Ok(()),
+            Reply::No => {
+                self.declined = true;
+                Err(DECLINED.into())
+            }
+            _ => Err(LOST.into()),
+        }
+    }
+
     fn act(&mut self, args: &Value, action: &Action) -> Answer {
         let number = args["control"]
             .as_u64()
@@ -634,10 +642,8 @@ impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D,
             return Err("refused: not in a terminal".into());
         }
         if let Some(question) = question(&target, action, &self.sites) {
-            if !(self.ask)(&question) {
-                self.declined = true;
-                return Err(DECLINED.into());
-            }
+            let reply = (self.ask)(&question.text);
+            self.allowed(reply)?;
             // The permission is for the control the user read about, not for what it became since.
             let now = self.desktop()?.target(number)?;
             if !now.same(&target) {
@@ -670,8 +676,13 @@ impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D,
 
     fn call(&mut self, name: &str, args: &Value) -> Answer {
         let looks = matches!(name, "windows" | "look" | "picture" | "scroll");
-        if self.declined && !looks {
-            return Err(DECLINED.into());
+        if !looks {
+            let reply = if self.declined {
+                Reply::No
+            } else {
+                (self.may_act)()
+            };
+            self.allowed(reply)?;
         }
         match name {
             "open_app" => {
@@ -681,21 +692,13 @@ impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D,
                          (its host in ASCII, as xn--)"
                         .into());
                 }
-                let site = question_open(target, &self.sites).and_then(|q| q.site);
                 match (self.open)(target) {
-                    Opened::Yes => {
-                        self.sites.extend(site);
+                    Reply::Late => Err(LATE.into()),
+                    Reply::Failed => Err("not found".into()),
+                    reply => {
+                        self.allowed(reply)?;
                         Ok(text("started; call windows"))
                     }
-                    Opened::Late => {
-                        self.sites.extend(site);
-                        Err(LATE.into())
-                    }
-                    Opened::No => {
-                        self.declined = true;
-                        Err(DECLINED.into())
-                    }
-                    Opened::Failed => Err("not found".into()),
                 }
             }
             "windows" => Ok(text(list(&self.windows()?))),
@@ -765,6 +768,9 @@ impl<D: Desktop, A: FnMut(&Question) -> bool, O: FnMut(&str) -> Opened> Hands<D,
 
 const DECLINED: &str =
     "the user did not allow this. Do nothing more, finish and say what was not done";
+
+const LOST: &str = "Manox itself could not be reached. The user has not refused anything. \
+     Do nothing more, finish and say that Manox had an error and what was not done";
 
 const LATE: &str = "it did not report its start in time and may still appear. Do not open it again: \
      call windows, and if it is not there, finish and say so";
@@ -836,6 +842,7 @@ pub fn serve() {
         desktop: platform::desktop(),
         ask: ask::ask,
         open: ask::open,
+        may_act: ask::may_act,
         declined: false,
         sites: HashSet::new(),
     };
@@ -1289,12 +1296,8 @@ mod tests {
             assert!(carries_data(asks), "{asks}");
         }
         let long = format!("https://google.com-{}.evil.example/x", "a".repeat(90));
-        let sites = HashSet::new();
-        let q = question_open(&long, &sites).unwrap();
-        assert!(q.text.contains(".evil.example?"));
-        assert!(names_site(&q.text, site_of(&long).unwrap()));
-        assert!(!names_site(&q.text, "https://shop.example"));
-        assert!(question_open("https://ya.ru", &sites).is_none());
+        assert!(question_open(&long).unwrap().contains(".evil.example?"));
+        assert!(question_open("https://ya.ru").is_none());
         let mut h = hands(false);
         let open = json!({ "target": "https://evil.example/?q=text" });
         assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
@@ -1378,19 +1381,18 @@ mod tests {
         }
     }
 
-    fn hands(
-        allow: bool,
-    ) -> Hands<Fake, impl FnMut(&Question) -> bool, impl FnMut(&str) -> Opened> {
+    fn hands(allow: bool) -> Hands<Fake, impl FnMut(&str) -> Reply, impl FnMut(&str) -> Reply> {
         Hands {
             desktop: Ok(Fake::default()),
-            ask: move |_: &Question| allow,
+            ask: move |_: &str| if allow { Reply::Yes } else { Reply::No },
             open: move |t: &str| match t {
-                "notepad" => Opened::Yes,
-                "slow" => Opened::Late,
-                _ if carries_data(t) && allow => Opened::Yes,
-                _ if carries_data(t) => Opened::No,
-                _ => Opened::Failed,
+                "notepad" => Reply::Yes,
+                "slow" => Reply::Late,
+                _ if carries_data(t) && allow => Reply::Yes,
+                _ if carries_data(t) => Reply::No,
+                _ => Reply::Failed,
             },
+            may_act: || Reply::Yes,
             declined: false,
             sites: HashSet::from(["https://shop.example".into()]),
         }
@@ -1420,6 +1422,38 @@ mod tests {
         assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
         assert!(h.call("look", &json!({ "window": 1 })).is_ok());
         assert_eq!(h.desktop.as_ref().unwrap().log, ["write 3 a"]);
+    }
+
+    #[test]
+    fn hands_do_nothing_without_a_yes_of_the_core() {
+        let write = json!({ "control": 3, "text": "a" });
+        let open = json!({ "target": "notepad" });
+        // Hands started anew after a no only look; a lost connection stops them too, but is no no.
+        let replies: [(fn() -> Reply, _, _); 2] = [
+            (|| Reply::No, DECLINED, true),
+            (|| Reply::Lost, LOST, false),
+        ];
+        for (may_act, error, declined) in replies {
+            let mut h = hands(true);
+            h.may_act = may_act;
+            assert_eq!(h.call("write", &write).unwrap_err(), error);
+            assert_eq!(h.call("open_app", &open).unwrap_err(), error);
+            assert_eq!(h.declined, declined);
+            assert!(h.call("look", &json!({ "window": 1 })).is_ok());
+            assert!(h.desktop.as_ref().unwrap().log.is_empty());
+        }
+        // The connection breaks at the question, or at the start.
+        let mut h = Hands {
+            desktop: Ok(Fake::default()),
+            ask: |_: &str| Reply::Lost,
+            open: |_: &str| Reply::Lost,
+            may_act: || Reply::Yes,
+            declined: false,
+            sites: HashSet::new(),
+        };
+        assert_eq!(h.call("press", &json!({ "control": 1 })).unwrap_err(), LOST);
+        assert_eq!(h.call("open_app", &open).unwrap_err(), LOST);
+        assert!(!h.declined && h.desktop.as_ref().unwrap().log.is_empty());
     }
 
     #[test]

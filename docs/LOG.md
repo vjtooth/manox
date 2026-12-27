@@ -419,3 +419,16 @@
 - Verified with the real Codex 0.180.0 and a stand-in for the hands: the command as the code builds it, with an apostrophe in the path; steps and result; a picture; a call of 65 s; hands that do not start; no sign-in; no shell, no file written on request. The stream is the fixture of the tests.
 - Also tried: a merge with PR 9 (`98c8462`) in a throwaway worktree. Its tests and those of this change pass together, and a yes for a site covers its addresses in the core as well.
 - Not run: tasks 2.3 and 2.4 and the real hands in 2.1, which need the desktop of the owner; the steps `diagnose` and `selftest voice`, which expect a machine without keys; macOS.
+
+## 2026-12-28 — M3 group 2: fixes from the reviews of PR 11
+
+- Requested: six points from two reviews without blockers. The owner also accepted that `open_app` does not work on macOS until M4.
+- Shipped:
+  - Codex: a message on the way ("I will open Notepad") is a step, not the result. A turn without a final message fails.
+  - A broken connection to the core, or hands it does not recognise, is an error of Manox for the worker and no longer a refusal by the user. Nothing is done in either case.
+  - The core remembers a no, and the hands ask it before every action, so hands started anew only look.
+  - A line that is no JSON and a line of more than 32 MB have reasons of their own; the limit holds for Claude Code too.
+  - The core keeps no yes for a site: the next change of the rules drops that yes.
+  - New test: a cancel in the middle of a Codex job leaves no process of it.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy, rustfmt, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
+- Not run: the live checks on the desktop of the owner (tasks 1.5, 2.1, 2.3, 2.4), `diagnose`, `selftest voice`, macOS.
