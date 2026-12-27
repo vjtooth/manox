@@ -89,7 +89,11 @@ On a page whose address tells of an account, keys, tokens, members or forwarding
 - **THEN** Manox asks for that press
 
 ### Requirement: Addresses on an allowed site
-Manox SHALL open an address on an allowed site without a question. It SHALL still ask every time if the address tells of a checkout, a payment, account security or access, if it loads a file or program, or if it contains the full address of another site.
+Manox SHALL open an address on an allowed site without a question. It SHALL still ask every time if the address tells of a checkout, a payment, account security or access, if it loads a file or program, if it names an action such as delete, send or log out, or if one of its parameters names another host.
+
+#### Scenario: Action in an address
+- **WHEN** the user has allowed the site, and the worker opens `/delete?id=1` there
+- **THEN** Manox asks
 
 #### Scenario: Look-alike host
 - **WHEN** the user has allowed www.amazon.de, and the worker opens an address on www.amazon.de.evil.example

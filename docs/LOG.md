@@ -394,8 +394,9 @@
   - The word list is split. Words with consequences ask every time. On a web page one yes per site and job covers typing, addresses, switches, refusals and names such as add, open, save, close, next. The question names what it covers.
   - The host is compared exactly, with its scheme: www.amazon.de and amazon.de are two sites.
   - An unknown button of a dialog asks once per button and site.
+  - Also on an allowed site an address asks every time (or, on Google, under `/amp/`) if it does something at once (`/delete?id=1`, `?action=logout`), or if a parameter names another host, also behind `\`, several layers of `%` codes or without `https://`. Titles, filters and searches do not count.
   - New questions every time: any button on a checkout, payment or sign-in page and in frames of Stripe, Klarna, Adyen, Braintree and PayPal; who gets access (members, keys, tokens, forwarding); changing an e-mail address, phone, card or plan; "Zur Kasse", "absenden", "kündigen", "upgrade", "renew", "reserve" and others. "Zur Kasse gehen" and "Use this payment method" did not ask before.
-  - Fewer false questions, in every app: "Orders", "Bestellungen", "Мои покупки", "Не сейчас", "Placemat" and "Verlängerungskabel" no longer count as consequences. "Done" is ordinary. Enter in a field named "… durchsuchen" counts as a search.
+  - Fewer false questions, in every app: "Orders", "Bestellungen", "Мои покупки", "Не сейчас", "Placemat", "Verlängerungskabel" and "Open user menu" no longer count as consequences. "Done" is ordinary. Enter in a field named "… durchsuchen" counts as a search.
   - After the yes the rule is checked again: a page that became a checkout meanwhile gets no press.
   - Local files, frames without an address, terminals, passwords, question numbers and the time limit work as before.
   - The capsule shows up to 13 rows of a question instead of 11. New scene `capsule-job-confirm-site`.
@@ -414,3 +415,8 @@
 - The risk that grew: after one yes the worker can change a basket, a switch or a saved entry on that site and open its addresses without a question of its own. A checkout is known only by words: one in French, Spanish, Italian or Polish, or on one page without a sign in its address, can be missed. All limits are in the risks of the design.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 111 passed, clippy with and without `ui-check`, build, all 34 scenes rendered and the new one looked at, `openspec validate --all --strict` 12 of 12.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: Manox on the real Amazon or in a real browser, because the owner was using it on this computer, and macOS.
+
+## 2026-12-27 — M2: the owner checked the questions by hand
+
+- Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
+- Not covered: the rules of PR 9, which are newer than that build.

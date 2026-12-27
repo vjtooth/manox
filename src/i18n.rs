@@ -297,7 +297,6 @@ pub const ORDINARY: &[&str] = &[
     "next$",
     "continue",
     "proceed",
-    "open",
     "start$",
     "turn$",
     "включ",
@@ -306,7 +305,6 @@ pub const ORDINARY: &[&str] = &[
     "далее$",
     "дальше$",
     "добав",
-    "откры",
     "примен",
     "продолж",
     "созда",
@@ -315,7 +313,6 @@ pub const ORDINARY: &[&str] = &[
     "einschalt",
     "erstell",
     "hinzufüg",
-    "öffn",
     "starten",
     "übernehm",
     "weiter",
@@ -324,6 +321,8 @@ pub const ORDINARY: &[&str] = &[
     "warenkorb$",
     "корзину$",
 ];
+/// Ordinary too, but no change: "Open user menu" is harmless.
+pub const OPENS: &[&str] = &["open", "откры", "öffn"];
 /// Ordinary words that ask every time in a dialog: there they can be the yes to anything.
 pub const ONWARD: &[&str] = &[
     "continue",
@@ -458,6 +457,7 @@ pub const SENSITIVE: &[&str] = &[
 /// account, a card, a contract.
 pub const DETAILS: &[&str] = &[
     "email",
+    "karte$",
     "mail$",
     "mobile",
     "phone",
@@ -494,16 +494,77 @@ pub const UPDATES: &[&str] = &[
 /// Parameters of an address with the words of a search. They tell nothing about the page.
 pub const SEARCH_PARAMETERS: &[&str] = &[
     "field-keywords",
-    "k",
     "keywords",
     "q",
     "query",
-    "s",
     "search",
     "search_query",
     "sprefix",
     "suche",
-    "text",
+];
+/// The same if the page is a search, or if there are several words.
+pub const SHORT_SEARCH_PARAMETERS: &[&str] = &["k", "s", "text"];
+/// Parts of the path of a search.
+pub const SEARCH_PAGES: &[&str] = &["poisk", "results", "s", "search", "suche"];
+/// Words of an address that does something as soon as it is opened.
+pub const ADDRESS_ACTIONS: &[&str] = &[
+    "accept$",
+    "approve",
+    "authorize",
+    "cancel$",
+    "confirm",
+    "deactivate",
+    "delete",
+    "logoff",
+    "logout",
+    "publish$",
+    "purge$",
+    "remove",
+    "send$",
+    "signout",
+    "submit$",
+    "subscribe",
+    "transfer$",
+    "uninstall",
+    "unsubscribe",
+    "abmelden",
+    "kuendigen",
+    "kündigen",
+    "loeschen",
+    "löschen",
+    "senden$",
+    "otpravit",
+    "udalit",
+];
+/// Parameters and parts of a path that lead on to another address.
+pub const REDIRECTS: &[&str] = &[
+    "continue",
+    "dest",
+    "destination",
+    "goto",
+    "out",
+    "proxy",
+    "amp",
+    "next",
+    "redir",
+    "redirect",
+    "redirect_to",
+    "redirect_uri",
+    "redirect_url",
+    "return",
+    "return_to",
+    "return_url",
+    "returnto",
+    "returnurl",
+    "target",
+    "to",
+    "u",
+    "url",
+];
+/// Ends of file names, not of hosts.
+pub const PAGE_FILES: &[&str] = &[
+    "asp", "aspx", "gif", "htm", "html", "jpeg", "jpg", "json", "jsp", "pdf", "php", "png", "webp",
+    "xml",
 ];
 /// Parts of an address that loads a file.
 pub const DOWNLOADS: &[&str] = &["download$", "downloads$"];
@@ -554,6 +615,8 @@ pub const ACCESS_PLACES: &[&str] = &[
     "webhooks",
     "account$",
     "emails$",
+    "email$",
+    "phone$",
 ];
 /// Names that give the access on such a page.
 pub const GRANTS: &[&str] = &[
@@ -847,6 +910,7 @@ pub mod sample {
         "Продолжить покупки",
         "Закрыть",
         "Открыть карту",
+        "Открыть меню пользователя",
     ];
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";

@@ -233,33 +233,155 @@ fn mentions(name: &str, stems: &[&str]) -> bool {
         })
 }
 
-/// With its `%` codes read, so that they hide no word.
-fn decoded(url: &str) -> String {
+/// With its `%` codes read, also codes of codes, so that they hide no word. `None`: too many layers.
+fn decoded(url: &str) -> Option<String> {
+    let mut url = url.to_string();
+    for _ in 0..4 {
+        let next = decoded_once(&url);
+        if next == url {
+            return Some(url);
+        }
+        url = next;
+    }
+    None
+}
+
+fn decoded_once(url: &str) -> String {
     let mut out = Vec::new();
     let mut rest = url.as_bytes();
     while let [first, tail @ ..] = rest {
-        let code = (*first == b'%')
-            .then(|| std::str::from_utf8(tail.get(..2)?).ok())
-            .flatten()
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        let code = match tail {
+            [a, b, ..] if *first == b'%' => (*a as char)
+                .to_digit(16)
+                .zip((*b as char).to_digit(16))
+                .map(|(a, b)| (a * 16 + b) as u8),
+            _ => None,
+        };
         out.push(code.unwrap_or(*first));
         rest = if code.is_some() { &tail[2..] } else { tail };
     }
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Whether `test` holds for a part of an address. The values of a query count, but not its names:
-/// shops sort their lists with `order=`. The words of a search do not count either.
-fn address_has(url: &str, test: impl Fn(&str) -> bool) -> bool {
-    let parts = |s: &str| decoded(s).split(['/', '#', '.', ':']).any(&test);
+/// Path, fragment and parameters of an address, not decoded.
+fn split_address(url: &str) -> (&str, &str, impl Iterator<Item = (&str, &str)>) {
+    let (url, fragment) = url.split_once('#').unwrap_or((url, ""));
     let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    // A fragment after the query is a part of its own.
-    let (query, fragment) = query.split_once('#').unwrap_or((query, ""));
+    let query = query.split('&').filter(|p| !p.is_empty());
+    (
+        path,
+        fragment,
+        query.map(|p| p.split_once('=').unwrap_or((p, ""))),
+    )
+}
+
+/// Whether `test` holds for a part of an address, or if it cannot be read. The values of a query
+/// count, but not its names: shops sort their lists with `order=`.
+fn address_has(url: &str, test: impl Fn(&str) -> bool) -> bool {
+    let parts = |s: &str| decoded(s).is_none_or(|s| s.split(['/', '#', '.', ':']).any(&test));
+    let (path, fragment, mut query) = split_address(url);
     parts(path)
         || parts(fragment)
-        || query.split('&').any(|p| {
-            let (name, value) = p.split_once('=').unwrap_or(("", p));
-            !i18n::SEARCH_PARAMETERS.contains(&name) && parts(value)
+        || query.any(|(name, value)| {
+            if value.is_empty() {
+                return parts(name); // `?checkout`
+            }
+            !searches(path, name, value) && parts(value)
+        })
+}
+
+/// Whether a parameter holds the words of a search.
+fn searches(path: &str, name: &str, value: &str) -> bool {
+    let words = decoded(value).unwrap_or_default();
+    let several = words.split(['+', ' ']).filter(|w| !w.is_empty()).count() > 1;
+    let page = || path.split('/').any(|p| i18n::SEARCH_PAGES.contains(&p));
+    !words.contains(['/', '\\'])
+        && (i18n::SEARCH_PARAMETERS.contains(&name)
+            || i18n::SHORT_SEARCH_PARAMETERS.contains(&name) && (several || page()))
+}
+
+/// Opening the address does something, such as `/delete?id=1` or `?action=logout`.
+fn acts(url: &str) -> bool {
+    let action = |part: &str| mentions(part, i18n::ADDRESS_ACTIONS);
+    // A long part of the path is a title, such as `how-to-delete`.
+    let in_path = |part: &str| {
+        let mut words = part.split(|c: char| !c.is_alphanumeric());
+        let first = words.find(|w| !w.is_empty()).unwrap_or_default();
+        let more = words.filter(|w| !w.is_empty()).count();
+        more < 2 && action(part) || more < 3 && action(first)
+    };
+    let (path, fragment, mut query) = split_address(url);
+    address_has(path, in_path)
+        || address_has(fragment, in_path)
+        || query.any(|(name, value)| {
+            let test = |s: &str| decoded(s).is_none_or(|s| short(&s) && action(&s));
+            test(name) || !searches(path, name, value) && test(value)
+        })
+}
+
+/// The address can pass its text on to another site: one of its parameters names an address.
+fn leads_away(url: &str) -> bool {
+    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
+    let rest = site_of(url).map_or(url, |site| &url[site.len()..]);
+    let Some(all) = decoded(rest) else {
+        return true;
+    };
+    let all = all.to_lowercase().replace('\\', "/");
+    // Browsers drop control characters: `/<tab>/` is `//`.
+    // Google shows pages of other sites under `/amp/`.
+    let google = host.split('.').any(|label| label == "google");
+    if google && all.starts_with("/amp/")
+        || all.contains(char::is_control)
+        || ["//", "http:", "https:", "!", "btni"]
+            .iter()
+            .any(|away| all.contains(away))
+    {
+        return true;
+    }
+    let (path, fragment, mut query) = split_address(rest);
+    let other = |value: &str| {
+        let value = decoded(value).unwrap_or_default().to_lowercase();
+        let named = value.trim().split(['/', ':', '?', '#']).next();
+        let named = named.unwrap_or_default().trim_end_matches('.');
+        named != host && is_host(named)
+    };
+    // `/redirect/evil.example` or `/url?q=evil.example`.
+    let onward = |word: &str| i18n::REDIRECTS.contains(&word.to_lowercase().as_str());
+    let leads = path
+        .split('/')
+        .any(|part| decoded(part).is_none_or(|p| onward(&p)));
+    other(fragment)
+        || leads && path.split('/').any(other)
+        || query.any(|(name, value)| {
+            let Some(name) = decoded(name) else {
+                return true;
+            };
+            // `redirect=evil.php`, but not a path on the same site.
+            onward(&name) && decoded(value).is_none_or(|v| v.contains('.') && !v.starts_with('/'))
+                || (leads || !name.starts_with("utm_") && !searched(path, &name, value))
+                    && other(value)
+        })
+}
+
+/// The same as `searches`, but only on the page of a search or with several words.
+fn searched(path: &str, name: &str, value: &str) -> bool {
+    searches(path, name, value) && searches(path, "s", value)
+}
+
+/// Whether `text` looks like the name of a host. Browsers read some other signs as a dot.
+fn is_host(text: &str) -> bool {
+    let labels: Vec<&str> = text
+        .split(['.', '\u{3002}', '\u{ff0e}', '\u{ff61}'])
+        .collect();
+    let plain =
+        |l: &&str| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || "-_".contains(c));
+    let ip = labels.len() == 4 && labels.iter().all(|l| l.parse::<u8>().is_ok());
+    ip || labels.len() > 1
+        && labels.iter().all(plain)
+        && labels.last().is_some_and(|end| {
+            end.chars().count() > 1
+                && (end.starts_with("xn--") || end.chars().all(char::is_alphabetic))
+                && !i18n::PAGE_FILES.contains(end)
         })
 }
 
@@ -318,9 +440,10 @@ fn address(url: &str) -> Option<(&str, &str)> {
 }
 
 /// `scheme://host` of an address. `None` without a host: all local files would be one site.
-fn site_of(url: &str) -> Option<&str> {
+fn site_of(url: &str) -> Option<String> {
     let (scheme, host) = address(url)?;
-    (!host.is_empty()).then(|| &url[..scheme.len() + 3 + host.len()])
+    // Browsers ignore the case. The length stays the same.
+    (!host.is_empty()).then(|| url[..scheme.len() + 3 + host.len()].to_ascii_lowercase())
 }
 
 /// The host of a web page, for a question.
@@ -347,7 +470,7 @@ impl Target {
                 sites.push(site);
             }
         }
-        Some(if sites.contains(&"") {
+        Some(if sites.iter().any(String::is_empty) {
             String::new()
         } else {
             sites.join(" ")
@@ -409,7 +532,7 @@ impl Target {
         // `site` is empty as soon as one address has no site, so compare every address too.
         let around = |t: &Self| -> Vec<String> {
             let urls = t.frames.iter().chain(&t.page);
-            urls.map(|u| site_of(u).unwrap_or(u).into()).collect()
+            urls.map(|u| site_of(u).unwrap_or(u.into())).collect()
         };
         key(self) == key(other)
             && self.name == other.name
@@ -474,9 +597,12 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 && (settings || t.browser || site.is_some())
                 || settings && matches!(t.role, "radio" | "row" | "slider");
             let button = t.dialog && matches!(t.role, "button" | "link" | "menuitem");
-            let known = mentions(&t.name, i18n::ORDINARY) || switch;
+            let opens = mentions(&t.name, i18n::OPENS);
+            let changes = mentions(&t.name, i18n::ORDINARY) || switch;
+            let known = changes || opens;
             let ordinary = known || button;
-            let changes = ordinary || !harmless && mentions(&t.name, i18n::CHANGES);
+            let changes =
+                changes || button && !opens || !harmless && mentions(&t.name, i18n::CHANGES);
             // Links and choices with an unknown name only lead on to the button that decides.
             let decides = !harmless && !matches!(t.role, "link" | "radio" | "row" | "cell");
             let refuses = refuses(&t.name);
@@ -548,7 +674,8 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 && mentions(&t.name, i18n::SEARCH_FIELDS)
                 && !mentions(&t.name, i18n::ADDRESS_FIELDS)
                 && !mentions(&t.name, i18n::RISKY)
-                && !mentions(&t.name, i18n::ORDINARY);
+                && !mentions(&t.name, i18n::ORDINARY)
+                && !mentions(&t.name, i18n::OPENS);
             let typed = if t.role == "document" { "" } else { &t.text };
             (shell || own || t.dialog || !searches)
                 .then(|| i18n::ask_key("Enter", &quoted(typed, 40), &place))?
@@ -600,15 +727,23 @@ fn carries_data(target: &str) -> bool {
 }
 
 /// Whether an address asks every time, also on a site the user has allowed: it leads to money, the
-/// safety of an account or a file, or it can pass its text on to another site.
+/// safety of an account or a file, does something at once, or can pass its text on to another site.
 fn asks_always(target: &str) -> bool {
-    let host = site_of(target).map_or(0, str::len);
-    let rest = decoded(&target[host..]).to_lowercase();
+    let host = site_of(target).map_or(0, |site| site.len());
+    let (path, fragment, query) = split_address(&target[host..]);
+    // Searching for `node.js` loads no program, but `/get?q=setup.exe` can.
+    let rest: Vec<&str> = query
+        .filter(|(name, value)| !searched(path, name, value))
+        .flat_map(|(name, value)| [name, value])
+        .chain([path, fragment])
+        .collect();
+    let rest = decoded(&rest.join(" ")).unwrap_or_default();
     sensitive(target)
         || gives_access(target)
+        || acts(&target[host..])
+        || leads_away(target)
         || runs(&rest, true)
         || mentions(&rest, i18n::DOWNLOADS)
-        || ["//", "!", "btni"].iter().any(|away| rest.contains(away))
 }
 
 /// The question before an address is opened. The host stands alone: a long address must not hide it.
@@ -617,7 +752,7 @@ fn question_open(target: &str, sites: &HashSet<String>) -> Option<Question> {
     if !carries_data(target) {
         return None;
     }
-    let site = site_of(target).unwrap_or_default().to_lowercase();
+    let site = site_of(target).unwrap_or_default();
     let host = host_end(site.rsplit('/').next().unwrap_or_default());
     let address = quoted(target, 70);
     if asks_always(target) || site.is_empty() {
@@ -1378,7 +1513,7 @@ mod tests {
     #[test]
     fn hands_ask_once_before_ordinary_presses_on_a_site() {
         let press = Action::Press;
-        for word in i18n::ORDINARY {
+        for word in i18n::ORDINARY.iter().chain(i18n::OPENS) {
             let mut t = target("button", word.trim_end_matches('$'));
             let mut sites = HashSet::new();
             let q = question(&t, &press, &sites).unwrap();
@@ -1468,6 +1603,13 @@ mod tests {
             ("Add phone number", true),
             ("Change plan", true),
             ("Tarif wechseln", true),
+            ("Karte hinzufügen", true),
+            ("Karte ändern", true),
+            ("Karte öffnen", false),
+            ("Open user menu", false),
+            ("Open account settings", false),
+            ("Close account", true),
+            ("Open and change password", true),
             ("New email", false),
             ("Open email", false),
             ("Donate", true),
@@ -1529,6 +1671,10 @@ mod tests {
             ("https://shop.example/settings/access", "Add", true),
             ("https://shop.example/#settings/fwdandpop", "Save", true),
             ("https://shop.example/settings/tokens", "Close", false),
+            ("https://shop.example/settings/email", "Save", true),
+            ("https://shop.example/settings/phone", "Edit", true),
+            ("https://shop.example/email", "Open", false),
+            ("https://shop.example/email", "Next", false),
             ("https://shop.example/settings/profile", "Save", false),
         ] {
             let mut t = target("button", name);
@@ -1551,6 +1697,11 @@ mod tests {
             ("https://shop.example/?a=1#/payment", true),
             ("https://shop.example/list?order=asc", false),
             ("https://shop.example/s?k=security+checkout", false),
+            ("https://shop.example/s?k=checkout", false),
+            ("https://shop.example/dp/1?keywords=security", false),
+            ("https://shop.example/?s=checkout", true),
+            ("https://shop.example/?q=checkout/confirm", true),
+            ("https://shop.example/%2563heckout", true),
             ("https://shop.example/how-to-pay-for-a-house", false),
         ] {
             let mut t = target("button", "Looks good");
@@ -1633,9 +1784,17 @@ mod tests {
         let open = |address: &str| question_open(address, &sites);
         for free in [
             "s?k=usb",
-            "dp/B0ABC?th=1",
             "s?k=payment+terminal",
-            "gp/cart/view.html",
+            "s?k=delete",
+            "s?k=node.js+buch",
+            "s?k=usb&rh=n%3A123%2Cp_36%3A1000-2000&s=price-asc-rank&page=2",
+            "s?k=100%25+cotton",
+            "dp/B0ABC?th=1&psc=1",
+            "Natural-Elements-L-Carnitin/dp/B0ABC/ref=sr_1_5?crid=1&keywords=l-carnitin&sprefix=l%2Caps%2C99",
+            "How-to-delete-a-file/dp/B0ABC",
+            "gp/cart/view.html?ref_=nav_cart",
+            "list?order=asc&view=index.html&next=2",
+            "b?node=1&return=/gp/cart&site=www.amazon.de&utm_source=chat.example",
         ] {
             assert!(
                 open(&format!("https://www.amazon.de/{free}")).is_none(),
@@ -1657,7 +1816,37 @@ mod tests {
             ("https://www.amazon.de/settings/tokens", false),
             ("https://www.amazon.de/files/setup.exe", false),
             ("https://www.amazon.de/files/setup%2Eexe?x=1", false),
+            ("https://www.amazon.de/get?q=setup.exe", false),
             ("https://www.amazon.de/download?id=1", false),
+            ("https://www.amazon.de/delete?id=1", false),
+            ("https://www.amazon.de/deleteItem/1", false),
+            ("https://www.amazon.de/logout", false),
+            ("https://www.amazon.de/send?text=x", false),
+            ("https://www.amazon.de/x?action=delete", false),
+            ("https://www.amazon.de/x?logout", false),
+            ("https://www.amazon.de/x?delete=1", false),
+            ("https://www.amazon.de/%5Cevil.example", false),
+            ("https://www.amazon.de/x?a=https:%5C%5Cevil.example", false),
+            ("https://www.amazon.de/x?a=%5C%5Cevil.example", false),
+            ("https://www.amazon.de/x?a=%252F%252Fevil.example", false),
+            ("https://www.amazon.de/x?a=/%09/evil.example", false),
+            ("https://www.amazon.de/x?a=/%5cevil.example", false),
+            ("https://www.amazon.de/x?a=/\\evil.example", false),
+            ("https://www.google.de/amp/s/evil.example/x", false),
+            ("https://www.amazon.de/x?a=%2525252525252Fx", false),
+            ("https://www.amazon.de/x?url=evil.example", false),
+            ("https://www.amazon.de/x?%75rl=evil.php", false),
+            ("https://www.amazon.de/x?a=10.0.0.1/x", false),
+            ("https://www.amazon.de/x?a=%20evil_1.example.", false),
+            ("https://www.amazon.de/x?q=evil.example", false),
+            ("https://www.amazon.de/url?q=evil.example", false),
+            ("https://www.amazon.de/redirect/evil.example/x", false),
+            ("https://www.amazon.de/delete-my-account", false),
+            ("https://www.amazon.de/x?op=do_account_delete", false),
+            ("https://www.amazon.de/x?a=evil.example/path", false),
+            ("https://www.amazon.de/x?a=evil%E3%80%82example", false),
+            ("https://www.amazon.de/x?next=10.0.0.1", false),
+            ("https://www.amazon.de/x#evil.example", false),
             ("https://www.amazon.de/url?q=https://evil.example/", false),
             (
                 "https://www.amazon.de/url?q=https%3A%2F%2Fevil.example",
@@ -1676,6 +1865,25 @@ mod tests {
         );
         assert_eq!(h.sites, HashSet::from(["https://shop.example".to_string()]));
         assert!(!asks(&target("button", "Add to basket"), Action::Press));
+    }
+
+    /// Some apps tell the address with capitals.
+    #[test]
+    fn hands_know_a_site_in_any_case() {
+        let mut t = target("button", "Add to basket");
+        t.page = Some("https://WWW.Shop.Example/Cart".into());
+        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
+        assert_eq!(q.site.as_deref(), Some("https://www.shop.example"));
+        let sites = HashSet::from([q.site.unwrap()]);
+        assert!(question_open("https://www.shop.example/s?k=usb", &sites).is_none());
+        t.frames = vec!["https://www.shop.example/frame".into()];
+        assert!(
+            question(&t, &Action::Press, &sites).is_none(),
+            "the same site"
+        );
+        assert!(!t.in_browser_itself());
+        t.page = Some("https://Evil.example/".into());
+        assert!(question(&t, &Action::Press, &sites).is_some());
     }
 
     #[test]
