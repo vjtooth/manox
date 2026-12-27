@@ -453,3 +453,11 @@
 - Not changed, as requested: long links, long addresses, Enter in a browser field of several lines.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 103 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Examples in three languages in `hands_*`.
 - Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M2: last findings of the reviews of PR 12
+
+- Requested: the last corrections before the merge; the reviews found nothing that blocks it.
+- Now asks: a file in Explorer with a type the lists do not know, such as an Excel add-in shown as `report.pdf`; Enter on a file while a program is selected too; "In Papierkorb verschieben"; "Подтвердить выбор" on a page that gives access.
+- No longer asks: buttons in folders such as "Быстрый доступ" or "Безопасность", because only the title of the firewall counts in Explorer; a local disk; "Delete from cart" and "Aus dem Warenkorb löschen" on web pages; "Удалить из корзины" on a page whose path names a basket. In the trash of a cloud drive it still asks.
+- Corrected in the risks: if Explorer tells no type, `report.pdf.exe` shown as `report.pdf` opens without a question.
+- Verified on Windows 11: the full local CI on the final code: `cargo test` 104 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).

@@ -486,15 +486,20 @@ fn question(t: &Target, action: &Action) -> Option<String> {
     let web = !own && t.page.as_deref().and_then(web_host).is_some();
     let place = t.place();
     let field = matches!(t.role, "field" | "combobox" | "document");
-    let security = (SETTINGS_APPS.contains(&app.as_str()) || app == EXPLORER)
+    // The control panel. Folders have titles of their own, such as "Quick access".
+    let panel = app == EXPLORER;
+    let titles = if panel {
+        i18n::PANEL_TITLES
+    } else {
+        i18n::SECURITY
+    };
+    let security = (SETTINGS_APPS.contains(&app.as_str()) || panel)
         && (t.toggle
             || matches!(
                 t.role,
                 "checkbox" | "button" | "radio" | "slider" | "combobox"
             ))
-        && [&t.name, &t.window.title]
-            .iter()
-            .any(|n| mentions(n, i18n::SECURITY));
+        && (mentions(&t.name, i18n::SECURITY) || mentions(&t.window.title, titles));
     // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
     let sends = || {
         let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
@@ -531,9 +536,10 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         Action::Key(Key::Enter) if shell && !field && !matches!(t.role, "row" | "cell") => {
             Some(ask_key("Enter"))
         }
-        // On a button it is a press.
+        // On a button it is a press, on a file it opens all that are selected.
         Action::Key(Key::Enter) if !field => {
-            (security || press_asks(t, shell, own, web)).then(|| ask_key("Enter"))
+            let others = t.file_types.iter().skip(1).any(|kind| file_runs(kind, ""));
+            (security || others || press_asks(t, shell, own, web)).then(|| ask_key("Enter"))
         }
         Action::Key(Key::Enter) => sends().then(|| ask_key("Enter")),
         Action::Key(key) => {
@@ -573,7 +579,13 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
     let app = t.window.app.to_lowercase();
     let signs_in = t.addresses().any(signs);
     let last_page = signs_in || t.addresses().any(pays);
-    if web && !last_page && is_one_of(&name, i18n::COOKIES) {
+    let access_page = t.addresses().any(gives_access);
+    if web
+        && (is_one_of(&name, i18n::FROM_BASKET)
+            || !last_page
+                && (!access_page && is_one_of(&name, i18n::COOKIES)
+                    || is_one_of(&name, i18n::FROM_BASKET_OR_TRASH) && shows_basket(t)))
+    {
         return false;
     }
     // A long link is the title of an article or a product.
@@ -609,7 +621,7 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
         // It can overwrite or drop a file.
         || t.dialog && !t.browser && is_one_of(&name, i18n::ANSWERS)
         || changes && has(i18n::SENSITIVE)
-        || changes && t.addresses().any(gives_access)
+        || changes && access_page
         // At a checkout or a sign-in a name that tells nothing can be the last step.
         || last_page && {
             let onward = has(i18n::ONWARD);
@@ -627,15 +639,16 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
         }
 }
 
-/// Whether opening a file can run code, by the type Explorer tells. Without a known one by its name:
-/// Explorer can hide the ending of a program, so a name without one asks. The end of "Setup 120.0" is
-/// none.
+/// Whether opening a file can run code, by the type Explorer tells: an unknown one can. Without a type
+/// by its name: Explorer can hide the ending of a program, so a name without one asks. The end of
+/// "Setup 120.0" is none.
 fn file_runs(kind: &str, name: &str) -> bool {
-    if mentions(kind, i18n::PROGRAM_TYPES) || runs(name, false) {
+    if runs(name, false) {
         return true;
     }
-    if mentions(kind, i18n::QUIET_TYPES) {
-        return false;
+    if !kind.trim().is_empty() {
+        return !is_one_of(kind, i18n::DISKS)
+            && (mentions(kind, i18n::PROGRAM_TYPES) || !mentions(kind, i18n::QUIET_TYPES));
     }
     let document = name.rsplit_once('.').is_some_and(|(_, end)| {
         (1..=5).contains(&end.len())
@@ -643,6 +656,17 @@ fn file_runs(kind: &str, name: &str) -> bool {
             && end.contains(char::is_alphabetic)
     });
     !document
+}
+
+/// Whether the path of the document with the control is that of a basket. Not so if it cannot be read.
+fn shows_basket(t: &Target) -> bool {
+    let url = t.frames.first().or(t.page.as_ref());
+    url.and_then(|url| parts(url.split(['?', '#']).next()?))
+        .is_some_and(|parts| {
+            parts
+                .iter()
+                .any(|p| i18n::BASKET_PAGES.contains(&&*stem(p).to_lowercase()))
+        })
 }
 
 /// A site for mail: there "Reply" only opens a draft, elsewhere it can publish.
@@ -1192,6 +1216,7 @@ mod tests {
         }
         for name in i18n::COOKIES {
             assert!(!press("news", name, true) && press("checkout", name, false));
+            assert!(press("settings/access", name, false), "{name}");
             assert!(asks(&native("setup", "button", name), Action::Press));
         }
         let long = "Pay now with the card that ends in 1234";
@@ -1229,6 +1254,42 @@ mod tests {
         assert!(!asks(&t, Action::Key(Key::Down)));
         t.name = "Search users".into();
         assert!(!asks(&t, Action::Key(Key::Down)));
+    }
+
+    #[test]
+    fn hands_tell_a_basket_from_the_trash() {
+        for name in i18n::FROM_BASKET_OR_TRASH {
+            for (page, asked) in [
+                ("cart", false),
+                ("gp/Cart/view.html?ref=1", false),
+                ("basket.php", false),
+                ("warenkorb", false),
+                ("einkaufswagen/#x", false),
+                ("trash", true),
+                ("trash?dir=/cart", true),
+                ("trash#/cart", true),
+                ("cartoons", true),
+                ("cart/%2525252525252F", true),
+                ("cart/checkout", true),
+                ("login/cart", true),
+            ] {
+                let t = on(&format!("https://shop.example/{page}"), "button", name);
+                assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+            }
+            let mut t = target("button", name);
+            t.frames = vec!["https://disk.example/trash".into()];
+            assert!(asks(&t, Action::Press), "the frame decides");
+            assert!(asks(&native("explorer", "button", name), Action::Press));
+        }
+        for name in i18n::FROM_BASKET {
+            for page in ["https://shop.example/", "https://shop.example/trash"] {
+                assert!(!asks(&on(page, "button", name), Action::Press), "{name}");
+            }
+            assert!(asks(&native("shop", "button", name), Action::Press));
+        }
+        for name in i18n::sample::DELETES {
+            assert!(asks(&target("button", name), Action::Press), "{name}");
+        }
     }
 
     #[test]
@@ -1343,6 +1404,19 @@ mod tests {
                 }
             }
         }
+        // An unknown type, whatever the name. Without a type the name decides.
+        for (kind, asked) in [("Add-in", true), ("XYZ File", true), ("", false)] {
+            let mut t = native("explorer", "row", "report.pdf");
+            t.file_types = vec![kind.into()];
+            assert_eq!(asks(&t, Action::Press), asked, "{kind}");
+        }
+        // Enter opens all selected files, a press only one.
+        for (other, asked) in [("Application", true), ("", true), ("Text Document", false)] {
+            let mut t = native("explorer", "row", "report.pdf");
+            t.file_types = vec!["PDF Document".into(), other.into()];
+            assert_eq!(asks(&t, Action::Key(Key::Enter)), asked, "{other}");
+            assert!(!asks(&t, Action::Press), "{other}");
+        }
         let mut t = native("explorer", "link", "Cancel");
         t.file_types = vec![FOLDER.into()];
         assert!(asks(&t, Action::Press), "the type is of another control");
@@ -1407,6 +1481,7 @@ mod tests {
             ("Settings", "Night light", false),
             ("Settings", "Real-time protection", true),
             ("Windows Security", "On", true),
+            ("Windows Defender Firewall", "OK", true),
         ] {
             let mut t = native("SystemSettings", "button", name);
             (t.toggle, t.window.title) = (true, title.into());
@@ -1414,9 +1489,19 @@ mod tests {
             t.role = "slider";
             assert_eq!(asks(&t, Action::Key(Key::Down)), asked, "{name}");
             t.role = "radio";
-            t.window.app = "explorer".into(); // the old control panel
             assert_eq!(asks(&t, Action::Press), asked, "{name}");
             assert!(!asks(&t, Action::Key(Key::Tab)));
+        }
+        // The control panel is in Explorer.
+        for (titles, asked) in [
+            (i18n::sample::FIREWALLS, true),
+            (i18n::sample::FOLDERS, false),
+        ] {
+            for title in titles {
+                let mut t = native("explorer", "button", "Up");
+                t.window.title = (*title).into();
+                assert_eq!(asks(&t, Action::Press), asked, "{title}");
+            }
         }
     }
 

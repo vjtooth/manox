@@ -416,8 +416,8 @@ impl WinDesktop {
             .ok_or_else(|| "unknown number: look at the window again".into())
     }
 
-    /// Explorer's own names for the types of the files an action is about: the file itself, or what is
-    /// selected in the window. Empty if they are unknown.
+    /// Explorer's own names for the types of the files an action is about: first the file itself, then
+    /// what else is selected in the window. An empty one is unknown.
     fn file_types(&self, found: &Found, kind: UIA_CONTROLTYPE_ID) -> Vec<String> {
         // The tree at the side holds folders only.
         if kind == UIA_TreeItemControlTypeId {
@@ -427,8 +427,9 @@ impl WinDesktop {
             // SAFETY: a read on a live element.
             unsafe { e.CurrentItemType() }.map_or(String::new(), |t| t.to_string())
         };
+        let mut types = Vec::new();
         if matches!(role(kind), "row" | "cell") {
-            return vec![type_of(&found.element)];
+            types.push(type_of(&found.element));
         }
         // SAFETY: a search below the window of this thread's client; errors mean "unknown".
         let selected = unsafe {
@@ -443,10 +444,11 @@ impl WinDesktop {
                 })
         };
         let Ok(selected) = selected else {
-            return Vec::new();
+            types.push(String::new());
+            return types;
         };
         // SAFETY: reads on the found elements.
-        unsafe {
+        let others = unsafe {
             (0..selected.Length().unwrap_or(0))
                 .filter_map(|i| selected.GetElement(i).ok())
                 .filter(|e| {
@@ -454,9 +456,14 @@ impl WinDesktop {
                         k == UIA_ListItemControlTypeId || k == UIA_DataItemControlTypeId
                     })
                 })
+                .filter(|e| {
+                    let same = self.uia.CompareElements(&found.element, e);
+                    !same.is_ok_and(|same| same.as_bool())
+                })
                 .map(|e| type_of(&e))
-                .collect()
-        }
+        };
+        types.extend(others);
+        types
     }
 
     fn scroll_now(&self, number: u32, down: bool) -> Result<(), String> {

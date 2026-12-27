@@ -79,10 +79,10 @@ On a page or frame whose address tells of a checkout, a payment or a sign-in, Ma
 - **THEN** Manox asks
 
 ### Requirement: Files in Explorer
-Manox SHALL ask before opening a file in Explorer that can run code, by the type Explorer tells, also through "Open" or Enter for selected files. Folders and documents SHALL NOT ask. Without a known type a name without an ending SHALL ask.
+Manox SHALL ask before opening a file in Explorer that can run code, by the type Explorer tells, also through "Open" or Enter for selected files. Folders and documents SHALL NOT ask. An unknown type SHALL ask. Without any type a name without an ending SHALL ask.
 
 #### Scenario: Hidden ending
-- **WHEN** Explorer shows the program `report.pdf.exe` as `report.pdf`, and the worker opens it
+- **WHEN** Explorer shows the program `report.pdf.exe` as `report.pdf` and tells its type, and the worker opens it
 - **THEN** Manox asks
 
 #### Scenario: Folder

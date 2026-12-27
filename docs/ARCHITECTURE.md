@@ -150,7 +150,7 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - a change or a switch that names an account, password, payment, subscription or who gets access (`CHANGES` with `SENSITIVE`), and every change on a page of keys, tokens, members or forwarding (`ACCESS_PAGES`);
   - on a page or frame of a checkout, payment or sign-in: a button without a name or with an unknown one. Delivery, payment method, saving an address, "Back" and "Next" are silent at a checkout (`SELECTS`, `STEPS`, `ONWARD`), and so is the way there. At a sign-in or a payment service "Continue" asks;
   - program files by name, downloads and prompts of the browser itself, and "Get" in the Microsoft Store;
-  - in Explorer files that can run code, by the type it tells (`ItemType`, `PROGRAM_TYPES`), also through "Open" or Enter for what is selected. Without a known type a name without an ending asks;
+  - in Explorer files that can run code, by the type it tells (`ItemType`, `PROGRAM_TYPES`), also through "Open" or Enter for what is selected. An unknown type asks; without any type a name without an ending does;
   - "Reply" on web pages except web mail (`REPLIES`, `MAIL_HOSTS`), and an arrow key in a list that chooses who gets access;
   - security in the Windows settings and the control panel (`SECURITY`), by the name of the control or its window;
   - an address, opened or in the address bar, with an action or a program in it (`/delete`, `?action=logout`, `/setup.exe`), but not in the words of a search;

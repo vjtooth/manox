@@ -260,6 +260,7 @@ pub const RISKY_FIRST: &[&str] = &[
 ];
 /// The same as a whole name, without punctuation.
 pub const RISKY_NAMES: &[&str] = &[
+    "in papierkorb verschieben",
     "repost",
     "retweet",
     "reposten",
@@ -352,6 +353,17 @@ pub const CLEARS: &[&str] = &[
 ];
 /// Whole names that delete, but not on a web page: there it is the basket of a shop.
 pub const TO_TRASH: &[&str] = &["переместить в корзину"];
+/// Whole names that take something out of the basket of a shop.
+pub const FROM_BASKET: &[&str] = &[
+    "delete from basket",
+    "delete from cart",
+    "aus dem einkaufswagen löschen",
+    "aus dem warenkorb löschen",
+];
+/// The same, but in a cloud drive it deletes for good. The address tells which it is.
+pub const FROM_BASKET_OR_TRASH: &[&str] = &["удалить из корзины"];
+/// See `FROM_BASKET_OR_TRASH`: whole parts of the path of an address.
+pub const BASKET_PAGES: &[&str] = &["basket", "cart", "einkaufswagen", "warenkorb"];
 /// See `CLEARS`.
 pub const FILTERS: &[&str] = &["filter", "фильтр", "preisfilter"];
 /// The same for the basket of a shop. Without the Russian name for emptying it, which also empties the
@@ -614,6 +626,8 @@ pub const SECURITY: &[&str] = &[
     "viren",
     "zugriff",
 ];
+/// The same for the title of a control panel, which is a window of Explorer.
+pub const PANEL_TITLES: &[&str] = &["defender", "firewall", "брандмауэр", "защитник"];
 /// At a checkout or a sign-in they choose something and do not finish it.
 pub const SELECTS: &[&str] = &[
     "pickup$",
@@ -802,6 +816,8 @@ pub const MAIL_HOSTS: &[&str] = &[
 pub const OPEN: &[&str] = &["open$", "открыть$", "öffnen$"];
 /// In the Microsoft Store: installing an app.
 pub const GETS: &[&str] = &["get$", "получить$", "abrufen$", "herunterladen$", "holen$"];
+/// Whole names of Explorer for a drive.
+pub const DISKS: &[&str] = &["local disk", "локальный диск", "lokaler datenträger"];
 /// Explorer's names for files that can run code.
 pub const PROGRAM_TYPES: &[&str] = &[
     "console",
@@ -1075,6 +1091,7 @@ pub mod sample {
     /// Buttons of a web page that ask.
     #[cfg(test)]
     pub const ASKS: &[&str] = &[
+        "In Papierkorb verschieben",
         "Pre-order now",
         "Comment",
         "Repost",
@@ -1097,7 +1114,6 @@ pub mod sample {
         "Комментировать",
         "Загрузить",
         "Загрузить файл",
-        "Удалить из корзины",
         "Ich stimme den AGB zu",
         "Ich akzeptiere die AGB",
         "Zugriff gewähren",
@@ -1235,6 +1251,9 @@ pub mod sample {
     /// The same for folders and documents.
     #[cfg(test)]
     pub const QUIET_FILES: &[&str] = &[
+        "Local Disk",
+        "Локальный диск",
+        "Lokaler Datenträger",
         "File folder",
         "Text Document",
         "Microsoft Word Document",
@@ -1247,6 +1266,30 @@ pub mod sample {
         "Textdokument",
         "Microsoft Word-Dokument",
         "Bilddatei",
+    ];
+    /// Titles of the firewall in the control panel.
+    #[cfg(test)]
+    pub const FIREWALLS: &[&str] = &["Windows Defender Firewall", "Брандмауэр Защитника Windows"];
+    /// Titles of folders with a word about security.
+    #[cfg(test)]
+    pub const FOLDERS: &[&str] = &[
+        "Quick access",
+        "Security",
+        "Быстрый доступ",
+        "Доступы",
+        "Безопасность",
+        "Schnellzugriff",
+        "Sicherheit",
+    ];
+    /// They delete, whatever the page.
+    #[cfg(test)]
+    pub const DELETES: &[&str] = &[
+        "Delete",
+        "Empty trash",
+        "Удалить",
+        "Очистить корзину",
+        "Löschen",
+        "Papierkorb leeren",
     ];
     /// Buttons that open the selected file.
     #[cfg(test)]
