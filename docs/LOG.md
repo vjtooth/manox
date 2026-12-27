@@ -429,3 +429,10 @@
 - Shipped: the change `job-history` with proposal, spec, design and tasks, and mockups of a running, a waiting and a finished task, dark and light, in `openspec/changes/job-history/mockup/`. The pictures come from `mockup.html` with the colours, sizes and fonts of the panel; they are not renderings of Manox.
 - Basis: the code of main `7e08df3`, the branches of pull requests 10 and 11, and the sources of Freefall (`9c899c0`) and Opensky (`7a1c332`), read only. No code was taken from them.
 - Verified: `openspec validate --all --strict` passes, 13 of 13. Not checked: that `tool_result` in the stream of Claude Code reports a failed action as the design expects (task 1.1).
+
+## 2026-12-27 — job history: decisions of the owner and failed actions
+
+- Decided by the owner: the view of the mockups is right; typed text is hidden in the steps and in the result, and the voice says that text was typed, not which; Manox stays the main way.
+- Changed in the change `job-history`: these decisions, a requirement for failed actions and one for the voice, and a rule for the talker as task 2.4. No application code.
+- Checked: how Claude Code reports a failed action. In its saved sessions on this computer 61 of 1295 results of MCP tools have `is_error: true`; the others lack the field. Only the structure was read. Not confirmed for the `stream-json` output that Manox reads, nor for Codex: this is now the first task (1.1).
+- Verified: `openspec validate --all --strict`.

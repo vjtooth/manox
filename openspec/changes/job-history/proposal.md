@@ -12,7 +12,9 @@ The reference is the "Now" card of Freefall: task, total time, stop button, and 
 - Each step says why, when the worker said so: the short text the worker writes before an action becomes the first line of that step. Hidden model reasoning is never read or shown.
 - An answered question stays with its step, together with the answer.
 - The capsule shows the last two finished steps above the current one.
-- Text that Manox typed is not shown in explanations, answered questions or the result. Nothing of the history is written to disk; it ends with Manox.
+- Text that Manox typed is hidden in the steps and in the result. The voice says that text was typed, not which. Nothing of the history is written to disk; it ends with Manox.
+
+The owner approved the view of `mockup/` and the hidden text on 2026-12-27.
 
 Not in this change:
 
@@ -31,8 +33,9 @@ None in `openspec/specs/`. `m2-hands` (not archived) says that each tool call an
 
 ## Impact
 
-- Code: `src/jobs.rs`, `src/voice.rs` (`JobLine`), `src/ui/panel.rs`, `src/ui/capsule.rs`, `src/ui/scenes.rs`, `src/i18n.rs`, `src/workers/` (stream adapters and one sentence in the shared rules).
+- Code: `src/jobs.rs`, `src/voice.rs` (`JobLine`), `src/ui/panel.rs`, `src/ui/capsule.rs`, `src/ui/scenes.rs`, `src/i18n.rs`, `src/workers/` (stream adapters and the shared rules).
 - `hands.rs`, and with it the rules on when Manox asks, stays as it is.
+- `src/i18n.rs` also holds the instructions of the talker, which get one rule about typed text.
 - Order: start after pull requests 10 and 11 are merged. They change `jobs.rs`, `workers/`, `panel.rs`, `scenes.rs` and `i18n.rs`.
 - No new dependency, setting, process, file or network traffic. The explanations cost the worker some output tokens; task 1.4 measures the time.
 - Mockups: `mockup/`.

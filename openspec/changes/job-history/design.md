@@ -24,17 +24,17 @@ What exists (main at `7e08df3`):
 
 1. **Time comes from the start times.** A step ends when the next one starts or the job ends. `Step.at` is enough, needs no message at the end of a tool call, and the steps add up to the total except for the start-up before the first step. The time therefore includes the model's thinking after the action. Alternative: exact tool time. It would show 0.1 s for a press and leave most of the total unexplained.
 
-2. **State is derived, except for a failed action.** The last step of an active job is running, or waiting while `confirm` is set. Earlier steps are done. The last step of a failed or cancelled job is failed or stopped. Only a tool error needs news from the worker: a `tool_result` with `is_error` from Claude Code, an item with `error` or a failed `status` from Codex. The adapter matches it to its call by id and sends `Progress::Failed` with that id; `jobs.rs` sets `Step.failed`. Without this, a refused action would get a tick, which is a false report.
+2. **State is derived, except for a failed action.** The last step of an active job is running, or waiting while `confirm` is set. Earlier steps are done. The last step of a failed or cancelled job is failed or stopped. Only a tool error needs news from the worker: see decision 11. The adapter matches it to its call by id and sends `Progress::Failed` with that id; `jobs.rs` sets `Step.failed`. Without this, a refused action would get a tick, which is a false report.
 
 3. **An explanation belongs to the next action.** The adapter keeps the last text of the worker and sends it as `why` with the next tool call: `Progress::Step { id, text, why, typed }`. A text with no action after it is the final message and is dropped, because it is the result. This also means that Manox knows the typed text when it first shows the explanation. The `action` flag goes away; the self-test counts every step.
    - Alternative: explanations as rows of their own. That doubles the list, and the reader has to pair them.
-   - The rules for all workers get one sentence: before a new part of the task, say in one short Russian sentence why; never repeat typed text, passwords or codes.
+   - The rules for all workers get one sentence: before a new part of the task, say in one short Russian sentence why; never repeat typed text, passwords or codes, also not in the final message.
 
 4. **`jobs.rs` removes private text.** `typed` is the `text` argument of `write`, set by the adapter. `jobs.rs` keeps these texts for the time of the run, outside `Job`, so they never reach the UI. One function masks a line:
    - whole-word matches of a typed line of three or more characters become "…";
    - a «…» quote that contains the first eight characters of a typed line (or all of it, if shorter) becomes «…», which covers window titles and shortened quotes.
 
-   It runs on each new explanation, on the settled question, on the result, and again on the explanations already stored when a new text is typed. Masking the result also changes what the talker reads aloud; it then says that text was typed, not which.
+   It runs on each new explanation, on the settled question, on the result, and again on the explanations already stored when a new text is typed. `Job.result` is stored masked, so the panel, `milestone` and `status` cannot differ. The talker knows the text from the request itself, so its instructions get a rule of their own: say that text was typed, not which. Decided by the owner on 2026-12-27.
    - `Progress` derives `Debug`. It must not print `typed`, so that a later log line cannot leak it.
    - Alternative: rely on the rule for the worker. A model can forget a rule.
 
@@ -49,6 +49,14 @@ What exists (main at `7e08df3`):
 9. **Repeats.** `jobs.rs` drops a step equal to the current one without a new `why`. The id still points to the current step, so a failure is not lost.
 
 10. **Time format.** Below 10 s one decimal with a comma ("6,2 с"), below 60 s whole seconds, then "1:24". Running times are always whole seconds.
+
+11. **How a failed action is recognised.** `hands.rs` already answers every refusal, every "no" of the user and every failure with `isError: true` (MCP).
+    - Claude Code: a line of type `user` whose `message.content` holds `{ type: "tool_result", tool_use_id, is_error: true, content }`. `tool_use_id` is the `id` of the `tool_use` block. On success `is_error` is absent for MCP tools, so only `true` means failure, and `content` can be a string or a list.
+    - What this rests on: 1295 results of MCP tools in saved sessions of Claude Code on this computer (versions up to 2.1.358). 61 have `is_error: true` with a string as content, the others have no such field. The API documentation defines `is_error` the same way ("Set to `true` if the tool failed").
+    - Still open: those are session files, not the `stream-json` output, and the documentation says neither which line of that output carries the result nor that `isError` of MCP becomes `is_error`. Task 1.1 settles this first.
+    - The `is_error` of the last line (`type: "result"`) is about the whole run, not about an action.
+    - Codex: the recorded stream has only successful calls (`status: "completed"`, `error: null`). Task 1.1 records a failed one; `error`, another `status` and `isError` inside `result` are the candidates.
+    - If a stream does not tell, the step would get a false tick. Then the core must learn it from the hands over the connection of `ask.rs`; that is a change of this design, to be agreed before group 2.
 
 ## Risks / Trade-offs
 
