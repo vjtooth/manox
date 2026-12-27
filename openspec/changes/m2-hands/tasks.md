@@ -76,7 +76,7 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 8.5 Run `manox --selftest worker` 10 times with the new hands: at least 9 pass. Done 2026-12-27 on the code of `0d93f7f`: 10 of 10.
 - [x] 8.6 Close the findings of the security and correctness reviews of PR 4. Verify with `cargo test hands_`, `jobs_`, `ui_`, and live on a test page in Edge, a harmless download, the terminal of VS Code, and a late answer with the real Claude Code.
 - [x] 8.7 Fewer questions: Manox asks only before what is hard to undo. Verify with `cargo test hands_`, which counts the questions of real tasks in three languages. The first version, one yes per site (PR 9), did not help the owner, because every spoken task is a new job.
-- [ ] 8.8 A live run of the new rule by the owner: basket, mail, order up to the last button, Notepad.
+- [ ] 8.8 A live run of the new rule by the owner: basket, mail, order up to the last button, Notepad. In Explorer: folders and documents open without a question, a program and a shortcut ask, also with "Open" and with hidden endings.
 
 ## Workflow follow-up
 

@@ -101,9 +101,12 @@ const PROGRAMS: &[&str] = &[
     "xll",
     "xlsm",
 ];
+/// What Explorer calls a folder.
+pub const FOLDER: &str = "File folder";
 /// Replacing more text than this asks: it can be somebody's draft.
 const REPLACE_MAX: usize = 200;
 /// The desktop shell: it can start any program.
+const EXPLORER: &str = "explorer";
 const SHELL_APPS: &[&str] = &[
     "explorer",
     "searchapp",
@@ -158,6 +161,8 @@ pub struct Target {
     pub page: Option<String>,
     /// The same for the documents inside that one, from the control outwards.
     pub frames: Vec<String>,
+    /// In Explorer: the types of the file, or of the selected ones, as it names them. Empty: unknown.
+    pub file_types: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -297,11 +302,15 @@ fn address_has(url: &str, test: impl Fn(&str) -> bool) -> bool {
     parts(url).is_none_or(|parts| parts.iter().any(|p| test(p)))
 }
 
+/// `/log-out.php` without its ending.
+fn stem(part: &str) -> &str {
+    part.split('.').next().unwrap_or_default()
+}
+
 /// Opening the address does something, such as `/delete?id=1` or `?action=logout`.
 fn acts(url: &str) -> bool {
     address_has(url, |part| {
-        // `/log-out.php`
-        let words = words(part.split('.').next().unwrap_or_default());
+        let words = words(stem(part));
         if words.len() > 3 {
             return false; // the title of an article
         }
@@ -333,20 +342,32 @@ fn pieces(word: &str) -> Vec<String> {
 
 /// The address of a checkout or a payment.
 fn pays(url: &str) -> bool {
+    takes_money(url) || address_has(url, |p| contains(p, i18n::CHECKOUTS))
+}
+
+/// The address of the payment itself.
+fn takes_money(url: &str) -> bool {
     address_has(url, |part| {
-        let part = part.to_lowercase();
-        i18n::CHECKOUTS.iter().any(|w| part.contains(w)) || i18n::PAY_PAGES.contains(&&*part)
+        contains(part, i18n::PAYMENTS) || i18n::PAY_PAGES.contains(&&*stem(part).to_lowercase())
     })
+}
+
+fn contains(part: &str, texts: &[&str]) -> bool {
+    let part = part.to_lowercase();
+    texts.iter().any(|t| part.contains(t))
 }
 
 /// The address of a sign-in or of a payment service. There even "Continue" finishes something.
 fn signs(url: &str) -> bool {
     let host = address(url).map_or("", |(_, host)| host).to_lowercase();
-    i18n::PAYMENT_HOSTS.iter().any(|w| host.contains(w))
+    contains(&host, i18n::PAYMENT_HOSTS)
+        || i18n::SIGN_IN_HOSTS.iter().any(|h| host.starts_with(h))
         || host
             .split('.')
             .any(|label| i18n::PAY_PAGES.contains(&label))
-        || address_has(url, |p| i18n::SIGN_IN_PAGES.contains(&&*p.to_lowercase()))
+        || address_has(url, |p| {
+            i18n::SIGN_IN_PAGES.contains(&&*stem(p).to_lowercase())
+        })
 }
 
 /// The address tells of a page that gives others access.
@@ -453,6 +474,7 @@ impl Target {
         };
         key(self) == key(other)
             && self.name == other.name
+            && self.file_types == other.file_types
             && self.text == other.text
             && self.in_page() == other.in_page()
             && (!self.in_page() || around(self) == around(other))
@@ -469,7 +491,7 @@ fn question(t: &Target, action: &Action) -> Option<String> {
     let web = !own && t.page.as_deref().and_then(web_host).is_some();
     let place = t.place();
     let field = matches!(t.role, "field" | "combobox" | "document");
-    let security = SETTINGS_APPS.contains(&app.as_str())
+    let security = (SETTINGS_APPS.contains(&app.as_str()) || app == EXPLORER)
         && (t.toggle
             || matches!(
                 t.role,
@@ -478,12 +500,14 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         && [&t.name, &t.window.title]
             .iter()
             .any(|n| mentions(n, i18n::SECURITY));
-    // Enter sends a message, and at a checkout or a sign-in the whole form.
+    // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
     let sends = || {
         let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
         shell
             || mentions(&t.name, i18n::MESSAGE_FIELDS)
-            || t.browser && (t.multiline || t.role == "document") && !searches
+            || t.browser
+                && !searches
+                && (t.multiline || t.role == "document" || mentions(&t.name, i18n::SENSITIVE))
             || !own && t.addresses().any(|url| pays(url) || signs(url))
             || own && opens_with_consequences(&t.text)
     };
@@ -508,15 +532,26 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                     .then(|| i18n::ask_write(&text, &name, &place))
             }
         }
+        // In a list of the shell it starts what is selected.
+        Action::Key(Key::Enter) if shell && !field && !matches!(t.role, "row" | "cell") => {
+            Some(ask_key("Enter"))
+        }
         // On a button it is a press.
         Action::Key(Key::Enter) if !field => {
             (security || press_asks(t, shell, own, web)).then(|| ask_key("Enter"))
         }
         Action::Key(Key::Enter) => sends().then(|| ask_key("Enter")),
         Action::Key(key) => {
-            // An arrow key chooses the next value at once. Delete removes a file or a mail.
-            let asks =
-                security && !matches!(key, Key::Tab | Key::Escape) || *key == Key::Delete && !field;
+            // An arrow key chooses the next value at once, also who gets access. Delete removes a file
+            // or a mail.
+            let access = matches!(t.role, "combobox" | "radio" | "slider")
+                && !mentions(&t.name, i18n::SEARCH_FIELDS)
+                && ([&t.name, &t.text]
+                    .iter()
+                    .any(|n| mentions(n, i18n::SENSITIVE))
+                    || t.addresses().any(gives_access));
+            let asks = (security || access) && !matches!(key, Key::Tab | Key::Escape)
+                || *key == Key::Delete && !field;
             let name = KEYS.iter().find(|(_, k)| k == key).map_or("", |(n, _)| n);
             asks.then(|| ask_key(name))
         }
@@ -525,28 +560,40 @@ fn question(t: &Target, action: &Action) -> Option<String> {
 
 /// See `question`. `own`: in the browser itself, `web`: on a web page.
 fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
+    let item = matches!(t.role, "link" | "row" | "cell");
+    let explorer = t.window.app.eq_ignore_ascii_case(EXPLORER);
+    if explorer && item {
+        // The name of a file says nothing about what it does: a program can be called "Cancel".
+        return file_runs(t.file_types.first().map_or("", String::as_str), &t.name);
+    }
     // Opening a list, choosing a tab and entering a field change nothing by themselves.
     if matches!(t.role, "tab" | "field" | "combobox" | "document")
         || is_one_of(&t.name, i18n::QUIET)
     {
         return false;
     }
-    let item = matches!(t.role, "link" | "row" | "cell");
     let name = t.name.to_lowercase();
+    let app = t.window.app.to_lowercase();
+    let signs_in = t.addresses().any(signs);
+    let last_page = signs_in || t.addresses().any(pays);
+    if web && !last_page && is_one_of(&name, i18n::COOKIES) {
+        return false;
+    }
     // A long link is the title of an article or a product.
-    let last_page = t.addresses().any(|url| pays(url) || signs(url));
     let title = item && !last_page && words(&name).len() > 5;
     let has = |stems: &[&str]| !title && mentions(&name, stems);
     let first = |stems: &[&str]| !title && words(&name).first().is_some_and(|w| stems.contains(w));
     let switch = t.toggle || t.role == "checkbox";
     let changes = switch || has(i18n::CHANGES) || has(i18n::OPENS) && !has(i18n::PLACES_TO_LOOK);
-    // Explorer hides the ending of a program, so a name without one can be a program.
-    let document = name
-        .rsplit_once('.')
-        .is_some_and(|(_, end)| (1..=5).contains(&end.len()));
+    let store = app.starts_with("winstore") || t.window.title == "Microsoft Store";
+    // Opens what is selected, also a program.
+    let opens_files = explorer
+        && has(i18n::OPEN)
+        && (t.file_types.is_empty() || t.file_types.iter().any(|kind| file_runs(kind, "")));
     let starts = runs(&name, web)
         || shell && (launcher::refused(&name) || has(i18n::TERMINALS) || has(i18n::FORMATS))
-        || t.window.app.eq_ignore_ascii_case("explorer") && item && !document
+        || opens_files
+        || store && has(i18n::GETS)
         // The name of a download is not on its button.
         || own
             && (has(i18n::FILES)
@@ -555,7 +602,10 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
         || has(i18n::RISKY)
         || first(i18n::RISKY_FIRST)
         || is_one_of(&name, i18n::RISKY_NAMES)
-        || has(i18n::CLEARS) && !has(i18n::FILTERS)
+        || !web && is_one_of(&name, i18n::TO_TRASH)
+        || has(i18n::CLEARS) && !has(i18n::FILTERS) && !(web && has(i18n::BASKETS))
+        // It publishes, but in a mail it only opens a draft.
+        || web && has(i18n::REPLIES) && !t.page.as_deref().is_some_and(is_mail)
         || has(i18n::NOT) && has(i18n::SAVES)
         // On the web a bare "Accept" is about cookies.
         || has(i18n::AGREES) && (!web || has(i18n::SENSITIVE))
@@ -566,10 +616,45 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
         // At a checkout or a sign-in a name that tells nothing can be the last step.
         || last_page && {
             let onward = has(i18n::ONWARD);
-            let last = onward && t.addresses().any(signs);
-            let chooses = switch || t.role == "radio" || onward || has(i18n::SELECTS);
-            last || name.trim().is_empty() || !item && !chooses
+            // "Use this card and place order"
+            let orders = has(&["place$"])
+                || words(&name)
+                    .last()
+                    .is_some_and(|w| i18n::RISKY_FIRST.contains(w));
+            // The "OK" of a payment is the last step.
+            let ok = name.trim() == "ok" || name.trim() == i18n::OK;
+            let saves = is_one_of(&name, i18n::STEPS)
+                || matches!(name.trim(), "+" | "-" | "−" | "–")
+                || ok && !t.dialog && !t.addresses().any(takes_money);
+            let chooses = switch
+                || t.role == "radio"
+                || !orders && (onward || has(i18n::SELECTS) || saves && !signs_in);
+            onward && signs_in || name.trim().is_empty() || !item && !chooses
         }
+}
+
+/// Whether opening a file can run code, by the type Explorer tells. Without a known one by its name:
+/// Explorer can hide the ending of a program, so a name without one asks. The end of "Setup 120.0" is
+/// none.
+fn file_runs(kind: &str, name: &str) -> bool {
+    if mentions(kind, i18n::PROGRAM_TYPES) {
+        return true;
+    }
+    if mentions(kind, i18n::QUIET_TYPES) {
+        return false;
+    }
+    let document = name.rsplit_once('.').is_some_and(|(_, end)| {
+        (1..=5).contains(&end.len())
+            && end.chars().all(char::is_alphanumeric)
+            && end.contains(char::is_alphabetic)
+    });
+    runs(name, false) || !document
+}
+
+/// A site for mail: there "Reply" only opens a draft, elsewhere it can publish.
+fn is_mail(url: &str) -> bool {
+    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
+    i18n::MAIL_HOSTS.iter().any(|h| host.starts_with(h))
 }
 
 /// Whether opening the address does by itself what asks as a press: deleting, sending, a download.
@@ -977,6 +1062,7 @@ mod tests {
             browser: true,
             page: Some("https://shop.example/cart?id=1".into()),
             frames: Vec::new(),
+            file_types: Vec::new(),
         }
     }
 
@@ -1050,6 +1136,11 @@ mod tests {
             ("gp/buy/spc", true),
             ("ap/signin?x=1", true),
             ("login/oauth/authorize", true),
+            ("login.php", true),
+            ("wp-login.php?x=1", true),
+            ("log-in", true),
+            ("anmelden", true),
+            ("kasse.html", true),
             ("list?order=asc", false),
             ("s?k=checkout", false),
             ("shop/buy-iphone", false),
@@ -1071,11 +1162,41 @@ mod tests {
             ("https://shop.example/checkout", false),
             ("https://www.paypal.com/checkoutnow", true),
             ("https://accounts.example/oauth/x", true),
+            ("https://shop.example/login.php", true),
+            ("https://login.live.com/oauth20_authorize.srf?id=1", true),
+            ("https://passport.yandex.ru/auth", true),
+            ("https://shop.example/passport", false),
         ] {
             for role in ["button", "link"] {
-                let t = on(page, role, "Continue");
-                assert_eq!(asks(&t, Action::Press), asked, "{page} {role}");
+                for name in i18n::sample::NEXT {
+                    let t = on(page, role, name);
+                    assert_eq!(asks(&t, Action::Press), asked, "{page} {role} {name}");
+                }
             }
+        }
+        // One question for the whole order: these do not buy, unless something says so.
+        let press = |page: &str, name: &str, dialog| {
+            let mut t = on(&format!("{shop}{page}"), "button", name);
+            t.dialog = dialog;
+            asks(&t, Action::Press)
+        };
+        for name in i18n::sample::STEPS {
+            assert!(!press("checkout/address", name, false), "{name}");
+        }
+        for ok in ["OK", i18n::OK] {
+            assert!(press("checkout", ok, true) && press("checkout/payment", ok, false));
+        }
+        for name in i18n::sample::LAST_STEPS {
+            for page in ["checkout/address", "checkout/payment"] {
+                assert!(press(page, name, false), "{page} {name}");
+            }
+        }
+        for name in ["Save", "+", "OK"] {
+            assert!(press("password", name, false), "{name}");
+        }
+        for name in i18n::COOKIES {
+            assert!(!press("news", name, true) && press("checkout", name, false));
+            assert!(asks(&native("setup", "button", name), Action::Press));
         }
         let long = "Pay now with the card that ends in 1234";
         for (page, asked) in [("checkout", true), ("news", false)] {
@@ -1098,6 +1219,38 @@ mod tests {
     }
 
     #[test]
+    fn hands_ask_before_a_choice_of_access() {
+        for text in i18n::sample::ACCESS {
+            let mut t = target("combobox", "Link");
+            t.text = (*text).into();
+            assert!(asks(&t, Action::Key(Key::Down)), "{text}");
+            assert!(!asks(&t, Action::Key(Key::Tab)));
+            assert!(asks(&target("row", text), Action::Press), "{text}");
+        }
+        let mut t = on("https://shop.example/settings/members", "combobox", "Level");
+        assert!(asks(&t, Action::Key(Key::Down)));
+        t.page = Some("https://shop.example/".into());
+        assert!(!asks(&t, Action::Key(Key::Down)));
+        t.name = "Search users".into();
+        assert!(!asks(&t, Action::Key(Key::Down)));
+    }
+
+    #[test]
+    fn hands_ask_before_a_reply_that_publishes() {
+        for name in i18n::sample::REPLY {
+            assert!(asks(&target("button", name), Action::Press), "{name}");
+            for mail in [
+                "https://mail.google.com/mail/u/0/",
+                "https://outlook.live.com/mail/0/",
+            ] {
+                assert!(!asks(&on(mail, "button", name), Action::Press), "{name}");
+            }
+        }
+        let t = on("https://otvet.mail.ru/question/1", "button", "Reply");
+        assert!(asks(&t, Action::Press));
+    }
+
+    #[test]
     fn hands_ask_before_risky_keys_and_text() {
         let write = |text, replace| Action::Write { text, replace };
         let mut t = target("field", "Name");
@@ -1113,6 +1266,13 @@ mod tests {
         for text in ["a\n", "a\rb", "\u{3}"] {
             assert!(asks(&t, write(text, false)), "{text:?}");
         }
+        for name in i18n::sample::SENDING_FIELDS {
+            t.name = (*name).into();
+            assert!(asks(&t, Action::Key(Key::Enter)), "{name}");
+        }
+        t.name = "Search users".into();
+        assert!(!asks(&t, Action::Key(Key::Enter)));
+        t.name = "Write a message".into();
         t.multiline = true;
         assert!(!asks(&t, write("a\nb", false)));
         t.name = String::new();
@@ -1145,6 +1305,12 @@ mod tests {
             ("explorer", "tool.com 12 KB", true),
             ("explorer", "Invoice.pdf.js", true),
             ("explorer", "setup", true),
+            ("explorer", "Firefox Setup 120.0", true),
+            ("explorer", "setup v1.2", true),
+            ("explorer", "OBS-Studio-30.0", true),
+            ("explorer", "cancel", true),
+            ("explorer", "Zurück", true),
+            ("explorer", "song.mp3", false),
             ("explorer", "report.pdf", false),
             ("SearchHost", "Notepad", false),
             ("SearchHost", "cmd /c del x", true),
@@ -1156,6 +1322,41 @@ mod tests {
                 asked,
                 "{name}"
             );
+        }
+        // Explorer tells the type.
+        for (kinds, asked) in [
+            (i18n::sample::PROGRAM_FILES, true),
+            (i18n::sample::QUIET_FILES, false),
+        ] {
+            for kind in kinds {
+                let mut t = native("explorer", "row", "report.pdf");
+                t.file_types = vec![(*kind).into()];
+                for name in ["report.pdf", "Cancel", "Delete 2.0"] {
+                    t.name = name.into();
+                    assert_eq!(asks(&t, Action::Press), asked, "{kind} {name}");
+                    assert_eq!(asks(&t, Action::Key(Key::Enter)), asked, "{kind} {name}");
+                }
+                for name in i18n::sample::OPEN {
+                    let mut t = native("explorer", "button", name);
+                    assert!(asks(&t, Action::Press), "nothing known");
+                    t.file_types = vec![FOLDER.into(), (*kind).into()];
+                    assert_eq!(asks(&t, Action::Press), asked, "{kind} {name}");
+                }
+            }
+        }
+        // Enter on the list starts what is selected.
+        for role in ["group", "button"] {
+            let t = native("explorer", role, "Items View");
+            assert!(asks(&t, Action::Key(Key::Enter)));
+        }
+        for name in i18n::sample::GET {
+            let store = native("WinStore.App", "button", name);
+            assert!(asks(&store, Action::Press), "{name}");
+            assert!(!asks(&target("button", name), Action::Press), "{name}");
+        }
+        for name in i18n::TO_TRASH {
+            assert!(asks(&native("explorer", "menuitem", name), Action::Press));
+            assert!(!asks(&target("button", name), Action::Press), "a basket");
         }
         // The browser itself: its downloads, prompts and address bar.
         for (page, name, asked) in [
@@ -1210,6 +1411,9 @@ mod tests {
             assert_eq!(asks(&t, Action::Press), asked, "{name}");
             t.role = "slider";
             assert_eq!(asks(&t, Action::Key(Key::Down)), asked, "{name}");
+            t.role = "radio";
+            t.window.app = "explorer".into(); // the old control panel
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
             assert!(!asks(&t, Action::Key(Key::Tab)));
         }
     }

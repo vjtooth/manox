@@ -64,7 +64,7 @@ Manox SHALL NOT ask before ordinary actions: opening a site or a page, a press w
 - **THEN** Manox asks once, before sending
 
 ### Requirement: Checkout and sign-in pages
-On a page or frame whose address tells of a checkout, a payment or a sign-in, Manox SHALL ask for a button that has no name or an unknown one. At a checkout the choice of delivery and payment, "Back" and "Next" SHALL NOT ask. At a sign-in or a payment service "Continue" SHALL ask. Going to the checkout SHALL NOT ask.
+On a page or frame whose address tells of a checkout, a payment or a sign-in, Manox SHALL ask for a button that has no name or an unknown one. At a checkout the choice of delivery and payment, saving an address, "Back" and "Next" SHALL NOT ask, unless the name also orders or pays. At a sign-in or a payment service "Continue" SHALL ask. Going to the checkout SHALL NOT ask.
 
 #### Scenario: Order
 - **WHEN** the worker goes to the checkout, chooses delivery and payment, presses "Continue" and then "Buy now"
@@ -74,8 +74,30 @@ On a page or frame whose address tells of a checkout, a payment or a sign-in, Ma
 - **WHEN** the worker presses a button without a name on a checkout page
 - **THEN** Manox asks
 
+#### Scenario: OK of a payment
+- **WHEN** the worker presses "OK" in a dialog of a checkout or on the page of the payment
+- **THEN** Manox asks
+
+### Requirement: Files in Explorer
+Manox SHALL ask before opening a file in Explorer that can run code, by the type Explorer tells, also through "Open" or Enter for selected files. Folders and documents SHALL NOT ask. Without a known type a name without an ending SHALL ask.
+
+#### Scenario: Hidden ending
+- **WHEN** Explorer shows the program `report.pdf.exe` as `report.pdf`, and the worker opens it
+- **THEN** Manox asks
+
+#### Scenario: Folder
+- **WHEN** the worker opens a folder
+- **THEN** Manox asks nothing
+
+### Requirement: Replies
+Manox SHALL ask before "Reply" on a web page, because it can publish, but not on a web mail, where it only opens a draft.
+
+#### Scenario: Reply in a mail
+- **WHEN** the worker presses "Reply" in a web mail, writes the answer and sends it
+- **THEN** Manox asks once, before sending
+
 ### Requirement: Accounts and access
-Manox SHALL ask for a change, a switch or an agreement whose name tells of an account, a password, a payment, a subscription, terms, or who gets access (members, keys, tokens, forwarding). On a page whose address tells of keys, tokens, members or forwarding it SHALL ask for every change.
+Manox SHALL ask for a change, a switch or an agreement whose name tells of an account, a password, a payment, a subscription, terms, or who gets access (members, keys, tokens, forwarding). On a page whose address tells of keys, tokens, members or forwarding it SHALL ask for every change. A key that chooses another value in such a list SHALL ask too.
 
 #### Scenario: New key
 - **WHEN** the worker presses "Add" on the page of SSH keys of a site
@@ -109,7 +131,7 @@ Manox SHALL ask before replacing more than 200 characters, before text in paymen
 - **THEN** no key is sent, and the worker is told
 
 ### Requirement: Security settings of Windows
-Manox SHALL ask before a switch, a button or a value in the Windows settings if its name or its window tells of security. Other settings SHALL NOT ask.
+Manox SHALL ask before a switch, a button or a value in the Windows settings or the control panel if its name or its window tells of security. Other settings SHALL NOT ask.
 
 #### Scenario: Protection and night light
 - **WHEN** the worker switches the real-time protection, and then the night light

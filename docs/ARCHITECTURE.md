@@ -148,9 +148,11 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - names of consequences: buy, order, pay, send, publish, delete, sign in, download, install, run (`RISKY`, `RISKY_FIRST`), dropping a document ("Don't save"), and the bare yes or no in a dialog of a program, which can overwrite or drop a file. A link of more than five words is a title and does not count;
   - agreeing (`AGREES`), on a web page only together with terms, access and the like (`SENSITIVE`), because a bare "Accept" is about cookies there;
   - a change or a switch that names an account, password, payment, subscription or who gets access (`CHANGES` with `SENSITIVE`), and every change on a page of keys, tokens, members or forwarding (`ACCESS_PAGES`);
-  - on a page or frame of a checkout, payment or sign-in: a button without a name or with an unknown one. Delivery, payment method, "Back" and "Next" are silent at a checkout (`SELECTS`, `ONWARD`), and so is the way there. At a sign-in or a payment service "Continue" asks;
-  - program files by name, downloads and prompts of the browser itself, and in Explorer names without an ending, because it hides the one of programs;
-  - security in the Windows settings (`SECURITY`), by the name of the control or its window;
+  - on a page or frame of a checkout, payment or sign-in: a button without a name or with an unknown one. Delivery, payment method, saving an address, "Back" and "Next" are silent at a checkout (`SELECTS`, `STEPS`, `ONWARD`), and so is the way there. At a sign-in or a payment service "Continue" asks;
+  - program files by name, downloads and prompts of the browser itself, and "Get" in the Microsoft Store;
+  - in Explorer files that can run code, by the type it tells (`ItemType`, `PROGRAM_TYPES`), also through "Open" or Enter for what is selected. Without a known type a name without an ending asks;
+  - "Reply" on web pages except web mail (`REPLIES`, `MAIL_HOSTS`), and an arrow key in a list that chooses who gets access;
+  - security in the Windows settings and the control panel (`SECURITY`), by the name of the control or its window;
   - an address, opened or in the address bar, with an action or a program in it (`/delete`, `?action=logout`, `/setup.exe`), but not in the words of a search;
   - replacing more than 200 characters, text in card or IBAN fields, Enter where it sends a message, submits a checkout or sign-in or runs a command of the desktop shell, and Delete outside text.
 

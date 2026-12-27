@@ -439,3 +439,17 @@
 - The risk that grew: a harmful page can mislead the worker to press ordinary buttons and to send text it has read to a site, without a question. Text in an address is not checked, because the hands do not know which sites the user named. All limits are in the risks of the design.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 101 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: the new rule in a real browser and on macOS. The owner has a build to try (task 8.8).
+
+## 2026-12-27 — M2: findings of the reviews of PR 12
+
+- Requested: fix the findings of the correctness and the security review of PR 12, without new questions on ordinary actions.
+- Now asks:
+  - Explorer: "Firefox Setup 120.0" is no document. The type Explorer tells decides, so `report.pdf.exe` with a hidden ending asks, also through "Open" or Enter on the list. A file named "cancel" is judged like any other.
+  - "Запуск от имени администратора"; "Ich stimme den AGB zu"; granting access in Russian and German; arrow keys in a list that chooses who gets access.
+  - Sign-in pages such as `/login.php`, `/log-in`, `/anmelden`, login.live.com and passport.yandex.ru.
+  - More names that order, publish, delete or upload, such as "Сделать заказ", "Comment", "Repost" and "Move to trash"; "Reply" on web pages except web mail; Enter in a field for a newsletter; "Get" in the Microsoft Store; the firewall in the control panel.
+- No longer asks: cookie choices such as "Confirm my choices"; "Save", "OK", pickup, a billing address, "+" and "-" at a checkout; emptying a basket or taking something out of it; folders and documents in Explorer, if it tells the type.
+- Where the two goals met, the question stays: "OK" in a dialog of a checkout or on the page of the payment, the cookie names at a checkout or a sign-in, "Очистить корзину" (it also empties the trash of a cloud drive), and names such as "Save and place order".
+- Not changed, as requested: long links, long addresses, Enter in a browser field of several lines.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 103 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Examples in three languages in `hands_*`.
+- Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).

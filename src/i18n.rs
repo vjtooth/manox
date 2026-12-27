@@ -131,7 +131,6 @@ pub const RISKY: &[&str] = &[
     "discard$",
     "donate$",
     "download$",
-    "empty$",
     "erase$",
     "grant$",
     "install$",
@@ -260,7 +259,43 @@ pub const RISKY_FIRST: &[&str] = &[
     "завершить",
 ];
 /// The same as a whole name, without punctuation.
-pub const RISKY_NAMES: &[&str] = &["command prompt", "командная строка", "eingabeaufforderung"];
+pub const RISKY_NAMES: &[&str] = &[
+    "repost",
+    "retweet",
+    "reposten",
+    "репост",
+    "сделать репост",
+    "anyone with the link",
+    "все у кого есть ссылка",
+    "jeder mit dem link",
+    "запуск от имени администратора",
+    "сделать заказ",
+    "подтвердите заказ",
+    "pre order",
+    "pre order now",
+    "preorder now",
+    "vorbestellen",
+    "jetzt vorbestellen",
+    "предзаказ",
+    "gebot abgeben",
+    "сделать ставку",
+    "разместить объявление",
+    "tweet",
+    "comment",
+    "posten",
+    "kommentieren",
+    "комментировать",
+    "оставить комментарий",
+    "move to trash",
+    "move to bin",
+    "in den papierkorb",
+    "in den papierkorb verschieben",
+    "загрузить",
+    "загрузить файл",
+    "command prompt",
+    "командная строка",
+    "eingabeaufforderung",
+];
 /// Whole names that ask nowhere, not even at a checkout.
 pub const QUIET: &[&str] = &[
     "back",
@@ -289,11 +324,22 @@ pub const QUIET: &[&str] = &[
     "weiter einkaufen",
     "zurück",
 ];
+/// Whole names that are about cookies on an ordinary web page.
+pub const COOKIES: &[&str] = &[
+    "accept cookie policy",
+    "confirm my choices",
+    "confirm choices",
+    "подтвердить выбор",
+    "подтвердить мой выбор",
+    "auswahl bestätigen",
+    "meine auswahl bestätigen",
+];
 /// The bare answers of a dialog. In a program a yes overwrites or deletes a file, and a no drops a
 /// document.
 pub const ANSWERS: &[&str] = &["yes", "да", "ja", "no", "нет", "nein"];
 /// They delete something, unless it is a filter.
 pub const CLEARS: &[&str] = &[
+    "empty$",
     "clear$",
     "remove$",
     "reset$",
@@ -304,8 +350,20 @@ pub const CLEARS: &[&str] = &[
     "leeren$",
     "zurücksetzen$",
 ];
+/// Whole names that delete, but not on a web page: there it is the basket of a shop.
+pub const TO_TRASH: &[&str] = &["переместить в корзину"];
 /// See `CLEARS`.
 pub const FILTERS: &[&str] = &["filter", "фильтр", "preisfilter"];
+/// The same for the basket of a shop. Without the Russian name for emptying it, which also empties the
+/// trash of a cloud drive.
+pub const BASKETS: &[&str] = &[
+    "bag$",
+    "basket$",
+    "cart$",
+    "корзины$",
+    "einkaufswagen$",
+    "warenkorb$",
+];
 /// Together with a word of `SAVES` they drop a document.
 pub const NOT: &[&str] = &["don$", "without$", "без$", "не$", "nicht$", "ohne$"];
 /// See `NOT`.
@@ -313,6 +371,8 @@ pub const SAVES: &[&str] = &["sav", "сохран", "speicher"];
 /// A yes to terms or access. On a web page it asks only together with `SENSITIVE`: it is mostly about
 /// cookies there.
 pub const AGREES: &[&str] = &[
+    "akzeptiere$",
+    "stimme$",
     "accept$",
     "agree$",
     "allow$",
@@ -331,6 +391,10 @@ pub const AGREES: &[&str] = &[
 ];
 /// Words for a change. They ask only together with `SENSITIVE` or on one of `ACCESS_PAGES`.
 pub const CHANGES: &[&str] = &[
+    "give$",
+    "предоставить",
+    "выдать",
+    "gewähren$",
     "activat",
     "add$",
     "apply$",
@@ -412,6 +476,9 @@ pub const PLACES_TO_LOOK: &[&str] = &[
 ];
 /// Accounts, who gets access, terms and subscriptions.
 pub const SENSITIVE: &[&str] = &[
+    "anyone$",
+    "ссылка$",
+    "jeder$",
     "2fa",
     "access$",
     "account",
@@ -549,6 +616,10 @@ pub const SECURITY: &[&str] = &[
 ];
 /// At a checkout or a sign-in they choose something and do not finish it.
 pub const SELECTS: &[&str] = &[
+    "pickup$",
+    "самовывоз",
+    "abholung",
+    "rechnungsadresse",
     "address",
     "deliver",
     "ship",
@@ -577,6 +648,18 @@ pub const SELECTS: &[&str] = &[
     "verwenden$",
     "wählen$",
 ];
+/// Whole names of the same kind, but only at a checkout.
+pub const STEPS: &[&str] = &[
+    "save",
+    "save address",
+    "save and continue",
+    "сохранить",
+    "сохранить адрес",
+    "сохранить и продолжить",
+    "speichern",
+    "speichern und weiter",
+];
+pub const OK: &str = "ок";
 /// Between the steps of a checkout they are silent. At a sign-in or a payment service they finish it.
 pub const ONWARD: &[&str] = &[
     "continue$",
@@ -654,16 +737,22 @@ pub const LONE_ACTIONS: &[&str] = &[
     "subscribe",
     "transfer",
 ];
-/// Anywhere in the address of a checkout or a payment.
-pub const CHECKOUTS: &[&str] = &[
-    "checkout", "oformlen", "oformit", "oplat", "payment", "zahlung",
-];
+/// Anywhere in the address of a checkout.
+pub const CHECKOUTS: &[&str] = &["checkout", "oformlen", "oformit"];
+/// The same for the payment itself.
+pub const PAYMENTS: &[&str] = &["oplat", "payment", "zahlung"];
 /// The same as a whole part of the address or a label of the host.
 pub const PAY_PAGES: &[&str] = &["bestellen", "bezahlen", "buy", "kasse", "pay", "purchase"];
 /// In the host of a page or frame: it takes payments.
 pub const PAYMENT_HOSTS: &[&str] = &["adyen", "braintree", "klarna", "paypal", "stripe"];
+/// Beginnings of the hosts of sign-in services.
+pub const SIGN_IN_HOSTS: &[&str] = &["login.live.com", "passport.yandex."];
 /// Whole parts of the address of a page that signs in or changes a password.
 pub const SIGN_IN_PAGES: &[&str] = &[
+    "log-in",
+    "wp-login",
+    "anmelden",
+    "oauth20_authorize",
     "change-password",
     "login",
     "oauth",
@@ -698,6 +787,120 @@ pub const ACCESS_PAGES: &[&str] = &[
     "two_factor_authentication",
     "webhooks",
 ];
+/// They publish on most sites, but in a mail they only open a draft.
+pub const REPLIES: &[&str] = &["reply$", "ответить$", "antworten$"];
+/// Beginnings of the hosts of web mail.
+pub const MAIL_HOSTS: &[&str] = &[
+    "mail.",
+    "webmail.",
+    "outlook.",
+    "e.mail.ru",
+    "navigator.gmx.",
+    "navigator.web.de",
+    "bap.navigator.",
+];
+/// In Explorer: opening what is selected.
+pub const OPEN: &[&str] = &["open$", "открыть$", "öffnen$"];
+/// In the Microsoft Store: installing an app.
+pub const GETS: &[&str] = &["get$", "получить$", "abrufen$", "herunterladen$", "holen$"];
+/// Explorer's names for files that can run code.
+pub const PROGRAM_TYPES: &[&str] = &[
+    "addin",
+    "anwendung",
+    "app$",
+    "application",
+    "appref",
+    "batch",
+    "bildschirmschoner",
+    "command",
+    "compiled",
+    "control",
+    "disc",
+    "disk",
+    "driver",
+    "executable",
+    "installer",
+    "jar$",
+    "java",
+    "jscript",
+    "macro",
+    "dos$",
+    "msi$",
+    "msix",
+    "package",
+    "powershell",
+    "python",
+    "registration",
+    "registry",
+    "remote",
+    "screen",
+    "script",
+    "search",
+    "setup",
+    "shortcut",
+    "vbscript",
+    "дисков",
+    "диска",
+    "заставка",
+    "команд",
+    "макрос",
+    "надстройк",
+    "пакет",
+    "прилож",
+    "реестр",
+    "сценар",
+    "удаленн",
+    "удалённ",
+    "установщик",
+    "ярлык",
+    "datenträger",
+    "befehl",
+    "installationspaket",
+    "kompiliert",
+    "makro",
+    "paket",
+    "registrier",
+    "skript",
+    "systemsteuerung",
+    "verknüpfung",
+    "programm",
+];
+/// Explorer's names for folders and documents.
+pub const QUIET_TYPES: &[&str] = &[
+    "audio",
+    "document",
+    "folder",
+    "gif",
+    "image",
+    "jpeg",
+    "jpg",
+    "mp3",
+    "mp4",
+    "pdf",
+    "png",
+    "presentation",
+    "text",
+    "video",
+    "worksheet",
+    "аудио",
+    "видео",
+    "документ",
+    "звук",
+    "изображен",
+    "лист$",
+    "папка",
+    "презентац",
+    "рисунок",
+    "текст",
+    "arbeitsblatt",
+    "bild",
+    "dateiordner",
+    "dokument",
+    "ordner",
+    "präsentation",
+    "tabelle",
+    "textdatei",
+];
 /// Fields for the data of a card or an account.
 pub const RISKY_FIELDS: &[&str] = &[
     "card$",
@@ -711,6 +914,7 @@ pub const RISKY_FIELDS: &[&str] = &[
 ];
 /// Enter in such a field sends its text.
 pub const MESSAGE_FIELDS: &[&str] = &[
+    "komment",
     "chat",
     "comment",
     "message",
@@ -719,7 +923,6 @@ pub const MESSAGE_FIELDS: &[&str] = &[
     "ответ",
     "сообщен",
     "antwort",
-    "kommentar",
     "nachricht",
 ];
 /// Names of command lines inside other apps, such as code editors.
@@ -870,6 +1073,39 @@ pub mod sample {
     /// Buttons of a web page that ask.
     #[cfg(test)]
     pub const ASKS: &[&str] = &[
+        "Pre-order now",
+        "Comment",
+        "Repost",
+        "Сделать репост",
+        "Tweet",
+        "Move to trash",
+        "Empty trash",
+        "Grant access",
+        "Give access",
+        "Run as administrator",
+        "I accept the terms",
+        "I agree to the terms",
+        "Запуск от имени администратора",
+        "Предоставить доступ",
+        "Выдать доступ",
+        "Я согласен с условиями",
+        "Сделать заказ",
+        "Подтвердите заказ",
+        "Разместить объявление",
+        "Комментировать",
+        "Загрузить",
+        "Загрузить файл",
+        "Удалить из корзины",
+        "Ich stimme den AGB zu",
+        "Ich akzeptiere die AGB",
+        "Zugriff gewähren",
+        "Als Administrator ausführen",
+        "Jetzt vorbestellen",
+        "Gebot abgeben",
+        "Posten",
+        "Kommentieren",
+        "In den Papierkorb",
+        "Papierkorb leeren",
         "Buy now",
         "Pay 20 EUR",
         "Add and buy",
@@ -917,9 +1153,130 @@ pub mod sample {
         "Passwort ändern",
         "Bedingungen akzeptieren",
     ];
+    /// Names of the next step.
+    #[cfg(test)]
+    pub const NEXT: &[&str] = &["Continue", "Далее", "Weiter"];
+    /// Silent at a checkout.
+    #[cfg(test)]
+    pub const STEPS: &[&str] = &[
+        "Save",
+        "Сохранить",
+        "Speichern",
+        "Pickup",
+        "Самовывоз",
+        "Abholung",
+        "Add billing address",
+        "Добавить адрес",
+        "Rechnungsadresse hinzufügen",
+        "+",
+        "-",
+        "Continue",
+        "Далее",
+        "Weiter",
+    ];
+    /// They buy, in spite of a word that only chooses.
+    #[cfg(test)]
+    pub const LAST_STEPS: &[&str] = &[
+        "Save and place order",
+        "Use this card and place order",
+        "Continue and pay",
+        "Save and order",
+        "Сохранить и оплатить",
+        "Далее и оформить заказ",
+        "Speichern und bestellen",
+        "Weiter und bezahlen",
+        "Готово",
+        "Fertig",
+        "Done",
+    ];
+    /// Fields where Enter sends.
+    #[cfg(test)]
+    pub const SENDING_FIELDS: &[&str] = &[
+        "Subscribe to our newsletter",
+        "Add a comment",
+        "Подписка на новости",
+        "Оставьте комментарий",
+        "Newsletter abonnieren",
+        "Kommentieren…",
+    ];
+    /// Types of files as Explorer names them, with a program behind them.
+    #[cfg(test)]
+    pub const PROGRAM_FILES: &[&str] = &[
+        "Application",
+        "Shortcut",
+        "Windows Batch File",
+        "Windows Installer Package",
+        "JavaScript File",
+        "JScript Script File",
+        "Windows PowerShell Script",
+        "Disc Image File",
+        "Microsoft Excel Macro-Enabled Worksheet",
+        "HTML Application",
+        "Приложение",
+        "Ярлык",
+        "Пакетный файл Windows",
+        "Пакет установщика Windows",
+        "Файл сценария JScript",
+        "Файл образа диска",
+        "Anwendung",
+        "Verknüpfung",
+        "Windows-Batchdatei",
+        "Windows Installer-Paket",
+        "JScript-Skriptdatei",
+        "Datenträgerimagedatei",
+    ];
+    /// The same for folders and documents.
+    #[cfg(test)]
+    pub const QUIET_FILES: &[&str] = &[
+        "File folder",
+        "Text Document",
+        "Microsoft Word Document",
+        "PNG File",
+        "Compressed (zipped) Folder",
+        "Папка с файлами",
+        "Текстовый документ",
+        "Документ Microsoft Word",
+        "Dateiordner",
+        "Textdokument",
+        "Microsoft Word-Dokument",
+        "Bilddatei",
+    ];
+    /// Buttons that open the selected file.
+    #[cfg(test)]
+    pub const OPEN: &[&str] = &["Open", "Открыть", "Öffnen"];
+    /// Buttons of the store.
+    #[cfg(test)]
+    pub const GET: &[&str] = &["Get", "Получить", "Abrufen"];
+    /// Who gets a shared document.
+    #[cfg(test)]
+    pub const ACCESS: &[&str] = &[
+        "Anyone with the link",
+        "Все, у кого есть ссылка",
+        "Jeder mit dem Link",
+    ];
+    /// They publish or open a draft.
+    #[cfg(test)]
+    pub const REPLY: &[&str] = &["Reply", "Ответить", "Antworten"];
     /// Such that do not ask.
     #[cfg(test)]
     pub const SILENT: &[&str] = &[
+        "Confirm my choices",
+        "Accept cookie policy",
+        "Clear cart",
+        "Empty cart",
+        "Remove from basket",
+        "I accept",
+        "Подтвердить выбор",
+        "Принять политику cookie",
+        "Убрать из корзины",
+        "Загрузить ещё",
+        "Выдать",
+        "Auswahl bestätigen",
+        "Cookie-Richtlinie akzeptieren",
+        "Warenkorb leeren",
+        "Aus dem Warenkorb entfernen",
+        "Ich stimme zu",
+        "Ich akzeptiere",
         "Add to basket",
         "Check out",
         "Zur Kasse",
@@ -939,7 +1296,6 @@ pub mod sample {
         "Apply",
         "Clear filters",
         "Remove filter",
-        "Reply",
         "Your orders",
         "Order history",
         "Sent",
