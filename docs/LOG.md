@@ -451,3 +451,10 @@
 - Shipped, in the plan only: `web_search` through `gemini-helium` with the existing key; summary by voice, full answer with sources in the window; cancel, 60 s limit and errors; a search beside a job and as its first step. The line stays. The fixture of the first probe is removed, because the search in the voice model is no longer used.
 - Checked in the documentation of Google: this search needs the paid tier; sources come with the answer; no page states a time. A line of our own is not enough by the documentation, and passing the answer to Claude Code or Codex is not on the list of allowed copies. Both are open before Manox is given to others.
 - Verified: `openspec validate --all --strict`. No build and no live request. Cost and time in the design are estimates until task 1.1.
+
+## 2026-12-28 — Web search: probe with the strong model, task 1.1
+
+- Requested: the owner approved the plan and one probe below $1, and decided that for "найди и запиши" the worker gets the found text.
+- Result: the key may search. `gemini-helium` at `medium` needs 23 to 24 s and $0.03 for the keyboards, 8 s and $0.01 for the weather, with sources each time. `low` is faster but found less and gave the weather of the wrong day. The voice model chose the right function in nine of nine turns, went on talking during the search and summed up in three sentences.
+- Changed in the plan: `medium`; today's date in the instruction; 6,000 characters for the report; every source address once; task 3.1 has no open question.
+- Verified: seven live connections, about $0.17 of tokens and 23 Google queries; `openspec validate --all --strict`. Not checked: speech, prices in the shops, the errors of a key without the paid tier. No build.

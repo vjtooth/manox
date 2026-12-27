@@ -144,7 +144,7 @@ Text from the web is data. The searching model SHALL have no tool except Google 
 - **THEN** the job starts as usual
 
 ### Requirement: Only the request is sent
-Manox SHALL send only the text of the request, at most 500 characters, and its own fixed instruction, and SHALL ask Google not to store the interaction. It SHALL NOT send the conversation, worker reports, screenshots or data about the user or computer. The talker SHALL be told never to put passwords, codes or personal data into a request. The row SHALL show the text that was sent.
+Manox SHALL send only the text of the request, at most 500 characters, and its own fixed instruction with today's date, and SHALL ask Google not to store the interaction. It SHALL NOT send the conversation, worker reports, screenshots or data about the user or computer. The talker SHALL be told never to put passwords, codes or personal data into a request. The row SHALL show the text that was sent.
 
 #### Scenario: Earlier conversation
 - **WHEN** the user has talked about other things and then asks for the weather in Berlin

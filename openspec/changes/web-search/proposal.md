@@ -33,7 +33,7 @@ None in `openspec/specs/`. `m2-hands` (not archived) says that worker text canno
 
 - Code: a new `search.rs` (request, parser, errors); `talker/protocol.rs` (two function descriptions and `web_search`), `voice.rs` (call, report, block), `jobs.rs` (search beside a job and as its first step), `i18n.rs`, `ui/capsule.rs`, `ui/mod.rs`, `ui/panel.rs`, `ui/scenes.rs`.
 - Dependency: `reqwest`, exactly as task 3.1 of `m3-worker-choice` plans it. The change that is built first adds it, the other one uses it.
-- Key: the existing Gemini key. Google offers this search on the **paid tier** only. Whether the owner's key is on it is checked by the probe.
-- Cost: about $0.02 to $0.06 for a question like the keyboards, estimate; about $0.07 more once the 5,000 free queries of a month are used up (design, "Cost").
-- Privacy: only the text of the request goes to Google, without the conversation.
+- Key: the existing Gemini key. Google offers this search on the **paid tier** only. The owner's key is on it (probe of 2026-12-28).
+- Cost: about $0.03 for a question like the keyboards, measured; $0.13 to $0.16 once the 5,000 free queries of a month are used up (design, "Cost"). Such an answer takes about 24 s, the weather 8 s.
+- Privacy: only the text of the request and today's date go to Google, without the conversation. For "найди и запиши" the found text also goes to the provider of the worker, as decided by the owner.
 - Other work: start after pull request 12, which rewrites `i18n.rs`. `job-history` changes the same rows of the Jobs tab; the second one adapts.
