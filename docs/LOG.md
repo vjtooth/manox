@@ -384,3 +384,10 @@
   - The capsule shows up to 11 rows of a question instead of 7, because two frames made it longer than that. New scene `capsule-job-confirm-frames`.
 - Verified on Windows 11: `cargo test` on the merged `ed0ddb0` (101 passed); on this change the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing; the new scene looked at.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: nested frames in a real browser, macOS.
+
+## 2026-12-27 — M3 plan revised for Manox's own hands
+
+- Requested: rewrite the plan of `m3-worker-choice` for what M2 really built. No code.
+- Shipped: new proposal, design, specs and tasks. The goal stays: Claude Code, Codex or helium, chosen in Settings. New against the old plan: `open_app` starts apps from the core, consent per worker, Codex's own tools switched off, helium only with providers that do not collect data.
+- Verified: `openspec validate m3-worker-choice --strict`. Codex CLI 0.180.0 was probed with a fake MCP server: flags, events, pictures, sign-in errors, and 5.9 to 7.9 s to the first tool call (4 runs). It kills the children of its MCP servers at the end and refuses breakaway, so an app opened the M2 way would close with the job. The results are in the design. OpenRouter facts come from its docs and public model list.
+- Not checked: Codex with the real hands, a question that stays open during a Codex job, any request to OpenRouter with a key, and macOS.

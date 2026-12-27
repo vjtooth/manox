@@ -1,31 +1,43 @@
 # Proposal: M3 — worker choice
 
-> 2026-12-27: Manox no longer uses DeskDive; it has its own hands (`m2-hands`, design decision 11). This plan still names DeskDive. Revise it before starting.
+> Revised 2026-12-27 for Manox's own hands. The first version was written for DeskDive.
 
 ## Why
 
-PRD goal 4 says the user chooses the worker: Claude Code, Codex or helium. Some users pay for Codex rather than Claude, and the helium loop (OpenRouter + DeskDive MCP, no external CLI) is the cheapest and fastest per step. M2 built the orchestrator around a `Worker` trait, so adding these two workers is additive. This is change 4 of 6. It requires `m2-hands` to be archived.
+PRD goal 4 says the user chooses the worker: Claude Code, Codex or helium. Today only Claude Code works, so a user who pays for Codex, or has neither CLI, cannot give Manox any task. The hands (`m2-hands`) are a plain MCP server inside Manox and do not depend on the worker, so another worker is only another brain for the same hands.
+
+The goal holds without DeskDive. One old argument does not: helium is not shown to be the cheapest or fastest worker. Its lasting advantage is that it needs no external CLI and no subscription, only an OpenRouter key.
+
+This is change 4 of 6. It requires `m2-hands` to be archived.
 
 ## What Changes
 
-- A Codex worker: `codex exec --json` per job, with DeskDive MCP configured, no interactive approvals, and progress parsed from JSON events.
-- A helium worker: a built-in Rust agent loop over OpenRouter chat completions (default model `google/gemini-helium`), whose tools are the DeskDive MCP tool list over stdio.
-- A worker picker in Settings (Claude Code | Codex | helium) and a helium model id field. A change applies to the next job.
-- Diagnose gains `codex` and `openrouter` checks, and the worker self-test accepts `--worker`.
+- A Codex worker: one `codex exec --json` process per job, with the hands as its MCP server, Codex's own tools switched off, and its events turned into steps.
+- A helium worker: a small model loop in Manox over OpenRouter chat completions (default model `google/gemini-helium`), whose tools are the tool list of the hands.
+- The same hands, questions, private windows and rules for all three workers. The code that decides what asks the user does not change.
+- Apps opened with `open_app` are started by the Manox core, not by the hands. Codex keeps its MCP servers in a process group that takes their children down with it, so a Notepad opened the present way would close with the job.
+- A worker picker in Settings with the readiness of each worker, and a field for the helium model. A change applies to the next job.
+- Consent per worker, because window contents go to another company: Anthropic, OpenAI, or OpenRouter and the provider of the chosen model.
+- `--diagnose` gains `codex` and judges `claude`, `codex` and `openrouter_key` by the selected worker. `--selftest worker` accepts `--worker`.
 
 ## Capabilities
 
 ### New Capabilities
-- `codex-worker`: running desktop tasks through the Codex CLI with DeskDive MCP.
-- `helium-worker`: running desktop tasks through Manox's own model loop on OpenRouter with DeskDive MCP.
+- `codex-worker`: running desktop tasks through the user's Codex CLI with the hands of Manox.
+- `helium-worker`: running desktop tasks through Manox's own model loop on OpenRouter with the hands of Manox.
 
 ### Modified Capabilities
-- `settings`: adds the worker choice and the helium model id.
-- `diagnostics`: adds the Codex and OpenRouter checks, and lets the self-test pick the worker.
+- `settings`: adds the worker choice, the readiness of each worker and the helium model id.
+- `job-orchestrator`: the worker consent names the receiver of the window contents and is given per worker.
+- `diagnostics`: adds the Codex check, judges the OpenRouter key by selection, and lets the self-test pick the worker.
+
+`job-orchestrator` is created by `m2-hands`; it is in `openspec/specs/` once that change is archived.
 
 ## Impact
 
-- New Rust modules: `workers/codex.rs`, `workers/helium.rs`, and the MCP stdio client (`rmcp` crate, ARCHITECTURE §1).
-- New dependency: `reqwest` (rustls) for OpenRouter, unless the talker's HTTP stack already covers it.
-- The OpenRouter key is read from the keychain and sent only in the `Authorization` header.
-- Docs: ARCHITECTURE §5 (as built), ROADMAP open question on Codex streaming, LOG.
+- New Rust modules: `workers/codex.rs`, `workers/helium.rs`. Shared parts of `workers/claude.rs` (rules, step texts, work directory) move to `workers/mod.rs`.
+- Changed: `workers/ask.rs` and `hands.rs` (starting apps through the core), `platform/windows.rs` (no breakaway from the process tree any more), `jobs.rs` (the worker can be replaced between jobs), `voice.rs`, `settings.rs`, `diagnostics.rs`, `workers/selftest.rs`, `ui/panel.rs`, `ui/scenes.rs`, `i18n.rs`, both `main` files.
+- New dependency: `reqwest`, for HTTPS requests to OpenRouter. No MCP library: the client side is a few JSON lines over stdio.
+- After the update Manox asks for the Claude Code consent once more.
+- Cost: Codex jobs use the user's ChatGPT plan or API account, helium jobs their OpenRouter balance.
+- Docs: PRD §7 (receivers of window contents), ARCHITECTURE §1, §2, §4 and §5, DESIGN §3, ROADMAP, LOG.
