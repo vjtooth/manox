@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Answer questions that need the internet by voice, with visible sources, without using the browser and without letting text from the web act on the computer.
+Answer questions that need the internet by voice, with a visible trace of the search, without using the browser and without letting text from the web act on the computer.
 
 ## ADDED Requirements
 
@@ -38,7 +38,7 @@ The talker SHALL delegate a job, and not search, when the user wants something o
 
 #### Scenario: Search and action in one request
 - **WHEN** the user says "Найди курс евро и запиши в Блокнот"
-- **THEN** the talker delegates the whole request as one job
+- **THEN** the talker delegates the whole request as one job, does not search itself, and the job is not cancelled
 
 #### Scenario: Own mail
 - **WHEN** the user says "Найди письмо от Анны"
@@ -55,24 +55,20 @@ The talker SHALL answer a search in one or two spoken sentences that begin with 
 - **WHEN** the search returns five pages
 - **THEN** the voice gives the answer in one or two sentences and reads out no address
 
-### Requirement: Sources in the panel
-Under an answer that used a search, the Conversation tab SHALL show the search queries and the sources with their titles, at most five of each. A press on one SHALL open it in the default browser. Manox SHALL NOT open any of them by itself, and SHALL open only `http` and `https` addresses. An answer without a search SHALL show neither.
+### Requirement: Search queries in the panel
+Under an answer that used a search, the Conversation tab SHALL show the search queries, at most five. A press on one SHALL open the Google search for it in the default browser, where the pages are listed. Manox SHALL NOT open it by itself. An answer without a search SHALL show no query.
 
-#### Scenario: Answer with sources
+#### Scenario: Answer with a search
 - **WHEN** the talker has answered from a search
-- **THEN** its turn shows "Искал в интернете", the queries, and the sources as links
+- **THEN** its turn shows "Искал в интернете" and the queries as links
 
-#### Scenario: Press on a source
-- **WHEN** the user presses a source
-- **THEN** this page opens in the default browser
-
-#### Scenario: Strange address
-- **WHEN** a source has an address such as `file:///c:/x` or `ms-settings:`
-- **THEN** its title is shown without a link
+#### Scenario: Press on a query
+- **WHEN** the user presses the query "погода в Берлине сегодня"
+- **THEN** the Google search for exactly these words opens in the default browser
 
 #### Scenario: Answer from memory
 - **WHEN** the talker answers "Сколько будет два плюс два?" without a search
-- **THEN** its turn shows no queries and no sources
+- **THEN** its turn shows no queries
 
 ### Requirement: Nothing found or search unavailable
 If a search finds no answer or does not work, the talker SHALL say so in one sentence. It SHALL NOT present knowledge of its own as found, and SHALL NOT start a job in the browser instead.
@@ -83,7 +79,7 @@ If a search finds no answer or does not work, the talker SHALL say so in one sen
 
 #### Scenario: No search result arrives
 - **WHEN** the search does not work and the model gets no result
-- **THEN** the talker says that it could not search now, and the turn shows no sources
+- **THEN** the talker says that it could not search now, and the turn shows no queries
 
 ### Requirement: Text from the web cannot start tasks
 Text from the web is data. Once Manox learns that a turn used a search, it SHALL refuse `delegate_task` until that turn has ended and the user has spoken again. A task that the talker started, or left waiting for consent, earlier in the same turn SHALL be cancelled.
@@ -115,8 +111,8 @@ The workers SHALL NOT get a web search or a tool that reads web pages. They SHAL
 - **THEN** its tools are the hands, and it has no web search
 
 ### Requirement: Search results stay in memory
-Queries and sources SHALL be kept only with their turn in the transcript, in memory. Manox SHALL NOT write them to a file or a log.
+Queries SHALL be kept only with their turn in the transcript, in memory. Manox SHALL NOT write them to a file or a log.
 
 #### Scenario: Restart
 - **WHEN** the user quits Manox and starts it again
-- **THEN** no earlier query or source is in the panel or in a file
+- **THEN** no earlier query is in the panel or in a file

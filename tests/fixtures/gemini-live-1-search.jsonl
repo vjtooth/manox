@@ -1,0 +1,38 @@
+{"setupComplete":{}}
+{"sessionResumptionUpdate":{"newHandle":"<36 chars>","resumable":true}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"groundingMetadata":{"searchEntryPoint":{"renderedContent":"<4594 chars>"},"webSearchQueries":["погода в Берлине сегодня"]}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":519,"promptTokensDetails":[{"modality":"TEXT","tokenCount":519}],"responseTokenCount":141,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":141}],"thoughtsTokenCount":248,"totalTokenCount":908}}
+{"serverContent":{"outputTranscription":{"text":"Два плюс два "}}}
+{"serverContent":{"outputTranscription":{"text":"будет четыре."}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"promptTokenCount":729,"promptTokensDetails":[{"modality":"TEXT","tokenCount":588},{"modality":"AUDIO","tokenCount":141}],"responseTokenCount":55,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":55}],"thoughtsTokenCount":32,"totalTokenCount":816}}
+{"serverContent":{"outputTranscription":{"text":"Сейчас открою "}}}
+{"serverContent":{"outputTranscription":{"text":"нужный сайт"}}}
+{"toolCall":{"functionCalls":[{"args":{"task":"Открыть сайт example.com"},"id":"call_15445766399571300617","name":"delegate_task"}]}}
+{"serverContent":{"outputTranscription":{"text":" на компьютере."}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"cacheTokensDetails":[{"modality":"TEXT","tokenCount":508},{"modality":"AUDIO","tokenCount":161}],"cachedContentTokenCount":669,"promptTokenCount":814,"promptTokensDetails":[{"modality":"TEXT","tokenCount":618},{"modality":"AUDIO","tokenCount":196}],"responseTokenCount":75,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":59},{"modality":"TEXT","tokenCount":16}],"thoughtsTokenCount":113,"totalTokenCount":1002}}
+{"serverContent":{"outputTranscription":{"text":"Угу... "}}}
+{"serverContent":{"outputTranscription":{"text":"так..."}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"cacheTokensDetails":[{"modality":"TEXT","tokenCount":554},{"modality":"AUDIO","tokenCount":207}],"cachedContentTokenCount":761,"promptTokenCount":936,"promptTokensDetails":[{"modality":"TEXT","tokenCount":681},{"modality":"AUDIO","tokenCount":255}],"responseTokenCount":88,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":88}],"totalTokenCount":1024}}
+{"toolCall":{"functionCalls":[{"args":{"task":"Найти курс евро к доллару в интернете и записать его в Блокнот"},"id":"call_10463869898499422344","name":"delegate_task"}]}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"groundingMetadata":{"searchEntryPoint":{"renderedContent":"<4554 chars>"},"webSearchQueries":["курс евро к доллару"]}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"cacheTokensDetails":[{"modality":"TEXT","tokenCount":572},{"modality":"AUDIO","tokenCount":276}],"cachedContentTokenCount":848,"promptTokenCount":1052,"promptTokensDetails":[{"modality":"TEXT","tokenCount":709},{"modality":"AUDIO","tokenCount":343}],"responseTokenCount":88,"responseTokensDetails":[{"modality":"TEXT","tokenCount":29},{"modality":"AUDIO","tokenCount":59}],"thoughtsTokenCount":192,"totalTokenCount":1332}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"outputTranscription":{"text":"…"}}}
+{"serverContent":{"generationComplete":true}}
+{"serverContent":{"turnComplete":true},"usageMetadata":{"cacheTokensDetails":[{"modality":"TEXT","tokenCount":334},{"modality":"AUDIO","tokenCount":164}],"cachedContentTokenCount":498,"promptTokenCount":1218,"promptTokensDetails":[{"modality":"TEXT","tokenCount":816},{"modality":"AUDIO","tokenCount":402}],"responseTokenCount":116,"responseTokensDetails":[{"modality":"AUDIO","tokenCount":116}],"thoughtsTokenCount":107,"totalTokenCount":1441}}

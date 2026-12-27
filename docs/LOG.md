@@ -429,3 +429,10 @@
 - Shipped: the OpenSpec change `web-search`, a plan only, no code. The voice model gets Google Search; the workers stay without web search; the panel shows queries and sources; text from the web cannot start a task.
 - Checked on the official pages of Google, Anthropic, OpenAI and OpenRouter; the sources and what they do not state are in the design. Times are estimates, except those measured in M2 and M3.
 - Verified: `openspec validate --all --strict`. Not run: any request to Gemini or a worker. Task 1.1 tries the search with the real key first.
+
+## 2026-12-27 — Web search: probe with the real voice model
+
+- Requested by the owner, who approved the plan `web-search` and one short session with their key: task 1.1 only.
+- Result: `gemini-live-1` takes Google Search together with the task functions. It searched by itself, first audio after 704 ms (407 ms without a search), and "open a site" still called `delegate_task`.
+- Two things differ from the plan. The session sends the search queries but no sources, so the plan now shows the queries as links. The news of a search comes at the end of the turn, after the tool call, and one request with a search and an action did both, so task 1.3 checks the new instructions first. The owner has to confirm both.
+- Verified: one session, four text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found facts were right. The probe code is not in the repository; its messages are a test fixture.
