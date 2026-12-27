@@ -368,4 +368,5 @@
   - `mcp.json` sets the time limit of a tool call. With `MCP_TOOL_TIMEOUT=5000` in the environment Claude Code gave up after 5 s while the question stayed open, so a late yes would have acted.
   - The token comes from the random source of `rustls`. `--selftest worker` now fails when the job had to ask; before, a refused job counted as passed.
 - Verified live on Windows 11: a test page in a separate Edge (one question per site, a page that moves the focus gets no key, a faked address does not help, switches, the address bar); a downloaded text file (the old build asked for the link "Открыть файл" but not for the row, which it only selected; now both ask); the terminal of a portable VS Code (refused; with the old build the text did not run there either, so that danger is not confirmed); an answer after 50 s with the real Claude Code.
+- `--selftest worker`, 10 runs one after another with the release build of `2f83a0c`: 10 passed, first action 1.3 to 2.0 s, 7.2 to 10.2 s in total.
 - Not checked: Chrome and Firefox, the Windows settings app, terminals of other editors, a real mouse press on the capsule (task 8.4, by the owner after the merge).
