@@ -436,3 +436,11 @@
 - Result: `gemini-live-1` takes Google Search together with the task functions. It searched by itself, first audio after 704 ms (407 ms without a search), and "open a site" still called `delegate_task`.
 - Two things differ from the plan. The session sends the search queries but no sources, so the plan now shows the queries as links. The news of a search comes at the end of the turn, after the tool call, and one request with a search and an action did both, so task 1.3 checks the new instructions first. The owner has to confirm both.
 - Verified: one session, four text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found facts were right. The probe code is not in the repository; its messages are a test fixture.
+
+## 2026-12-28 — Web search: new instructions tried, nothing shown
+
+- Requested by the owner: show neither queries nor sources, nothing in their place; one more short session with their key to try the new instructions (task 1.3).
+- Result: six of six requests took the right way. A price was searched without a task; "find and write into Notepad" made one task and no search; site, YouTube and order made a task; small talk neither. The tested texts are in the design.
+- The display is out of the plan, so the UI does not change. Google's terms ask for the search suggestions next to such an answer; the wording is in the design, and the owner has to settle it before a release.
+- Corrected: sources do come for some searches. The first session had none.
+- Verified: one session, six text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found price was right.
