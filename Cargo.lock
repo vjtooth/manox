@@ -493,6 +493,7 @@ dependencies = [
  "embed-resource",
  "futures-util",
  "keyring",
+ "libc",
  "rune",
  "rune-kit",
  "rustls",
@@ -500,6 +501,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-tungstenite",
+ "windows",
  "windows-sys 0.101.0",
 ]
 

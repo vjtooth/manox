@@ -13,7 +13,7 @@ Existing desktop agents (DeskDive 0.4.1) use one model for both listening and ac
 Split the two jobs between two agents:
 
 - **Voice** (the talker): Gemini Live. It listens, answers out loud at once and never waits for the work to finish.
-- **Hands** (the worker): Claude Code, Codex or a direct model loop (`google/gemini-helium` via OpenRouter). The worker operates the desktop through the DeskDive MCP server.
+- **Hands** (the worker): Claude Code, Codex or a direct model loop (`google/gemini-helium` via OpenRouter). The worker operates the desktop through Manox's own background tools.
 
 The talker delegates tasks, relays progress and results by voice, and lets the user change a task mid-way.
 
@@ -31,7 +31,7 @@ One person, a power user, working at their own Windows or macOS computer. They t
 
 ## 5. Non-goals for v1
 
-- Its own screen-control engine. The hands are DeskDive MCP only.
+- Moving the user's pointer or typing with the keyboard shortcuts of an app. The hands work in the background through the accessibility interface of the OS.
 - Mobile, cloud sync, multi-user.
 - Wake word. Push-to-talk and always-listening are enough.
 
@@ -49,9 +49,9 @@ One person, a power user, working at their own Windows or macOS computer. They t
 
 ## 7. Constraints and risks
 
-- DeskDive confirm cards cannot be approved over MCP. Risky actions wait for a click on screen.
-- DeskDive [#161](https://github.com/lymvista/DeskDive/issues/161): on Windows, launched windows can stay behind others (foreground lock).
+- Risky actions wait for a press on "Разрешить" in Manox. Which action is risky is decided by our own rules (names of controls), which cannot be complete.
+- Background control reaches only what an app offers to accessibility tools: no keyboard shortcuts, no canvas-drawn apps, no terminals.
 - Worker cost comes from the user's Claude Code or Codex subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
-- The talker sends audio to Google, and the worker sends screenshots to the worker's provider. Treat both as a privacy disclosure in onboarding.
+- The talker sends audio to Google, and the worker sends the text and pictures of windows to the worker's provider. Treat both as a privacy disclosure in onboarding.
 
 Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). UI: [DESIGN.md](DESIGN.md). Plan: [ROADMAP.md](ROADMAP.md).

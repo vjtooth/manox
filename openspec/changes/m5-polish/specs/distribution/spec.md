@@ -27,6 +27,13 @@ Each installer file SHALL be smaller than 15 MB.
 - **WHEN** release bundles are built
 - **THEN** both the Windows `.exe` installer and the macOS `.dmg` are below 15 MB
 
+### Requirement: Licence notices
+Both packages SHALL contain the files of `licenses/`, the notices of code that Manox has adapted.
+
+#### Scenario: Notice shipped
+- **WHEN** Manox is installed
+- **THEN** `freefall-MIT.txt` is among the installed files
+
 ### Requirement: Visible version
 Settings SHALL show the app version (semantic version), and `manox --version` SHALL print it.
 

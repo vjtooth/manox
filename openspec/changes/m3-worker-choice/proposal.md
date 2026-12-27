@@ -1,5 +1,7 @@
 # Proposal: M3 — worker choice
 
+> 2026-12-27: Manox no longer uses DeskDive; it has its own hands (`m2-hands`, design decision 11). This plan still names DeskDive. Revise it before starting.
+
 ## Why
 
 PRD goal 4 says the user chooses the worker: Claude Code, Codex or helium. Some users pay for Codex rather than Claude, and the helium loop (OpenRouter + DeskDive MCP, no external CLI) is the cheapest and fastest per step. M2 built the orchestrator around a `Worker` trait, so adding these two workers is additive. This is change 4 of 6. It requires `m2-hands` to be archived.

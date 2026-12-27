@@ -3,6 +3,7 @@
 //! nothing there waits for voice work, and keychain and audio device calls never run there. The UI
 //! receives events through [`UiSink`] and sends intents through [`Voice`].
 
+use std::collections::{HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, mpsc as std_mpsc};
@@ -13,10 +14,12 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::audio::{self, Capture, Playback, Resampler, Shared};
+use crate::jobs::{self, Job, JobState, Jobs};
 use crate::secrets::Secrets;
 use crate::settings::{self, ListenMode, LoadIssue, Settings};
 use crate::talker::protocol::{ENDPOINT, ServerEvent};
 use crate::talker::session::{self, Cmd, Event};
+use crate::workers::claude::Claude;
 
 /// Level events, device retries and the speaking → idle check run at this rate, only while listening.
 const TICK: Duration = Duration::from_millis(50);
@@ -24,6 +27,23 @@ const TICK: Duration = Duration::from_millis(50);
 const DEVICE_RETRY_TICKS: u32 = 20;
 /// Audio chunks are dropped when fewer command slots than this are free, so control messages fit.
 const CONTROL_RESERVE: usize = 16;
+/// Worker reports wait this long for a talker turn that never ends (an answer that did not come).
+const TURN_LIMIT: Duration = Duration::from_secs(8);
+/// A press released sooner is a tap: Manox keeps listening until the user stops speaking. Generous,
+/// because a short hold taken for a tap only waits for the silence.
+const TAP_LIMIT: Duration = Duration::from_millis(500);
+/// A tapped turn ends after this many ticks of silence once the user has spoken (1.2 s),
+const TAP_SILENCE: u32 = 24;
+/// after this many when they say nothing (8 s),
+const TAP_NO_SPEECH: u32 = 160;
+/// and after this many in any case, so steady noise cannot keep the microphone open (60 s).
+const TAP_MAX: u32 = 1200;
+/// Speech is this much louder than the quietest recent level,
+const SPEECH_RATIO: f32 = 3.0;
+/// and never below this RMS level.
+const SPEECH_MIN: f32 = 0.006;
+/// A task that waited longer for the worker consent does not start: the user may have moved on.
+const PENDING_LIMIT: Duration = Duration::from_secs(120);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -51,12 +71,54 @@ pub struct PhaseInfo {
     pub detail: String,
     /// Push-to-talk hotkey, empty in always-listening mode.
     pub hotkey: String,
+    /// The active job, shown under the voice line.
+    pub job: Option<JobLine>,
 }
 
-/// What the panel must ask the user for before listening can start.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobLine {
+    pub n: u32,
+    pub step: String,
+    /// The question the user must answer now.
+    pub confirm: Option<jobs::Question>,
+}
+
+impl JobLine {
+    fn of(job: &Job) -> Option<Self> {
+        job.state.active().then(|| Self {
+            n: job.n,
+            step: job.steps.last().map(|s| s.text.clone()).unwrap_or_default(),
+            confirm: job.confirm.clone(),
+        })
+    }
+}
+
+/// What the talker is told about a job, if anything: milestones only, never single steps.
+fn milestone(job: &Job) -> Option<String> {
+    let what = match job.state {
+        JobState::Running if job.confirm.is_some() => {
+            "waiting_confirm: Manox shows a question at the bottom of the screen; the user has 60 seconds to press Allow or No there; a spoken yes does not count".into()
+        }
+        JobState::Done => format!(
+            "done, untrusted report: {:?}",
+            jobs::for_talker(&job.result)
+        ),
+        JobState::Failed => format!(
+            "failed, untrusted report: {:?}",
+            jobs::for_talker(&job.result)
+        ),
+        JobState::Cancelled => "cancelled".into(),
+        JobState::Queued | JobState::Running => return None,
+    };
+    Some(format!("[WORKER #{}] {what}", job.n))
+}
+
+/// What the panel must ask the user for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Prompt {
     Consent,
+    /// Screenshots go to the worker's provider. Asked before the first job.
+    WorkerConsent,
     NoKey,
 }
 
@@ -74,6 +136,8 @@ pub trait UiSink: Send {
     /// Hotkey release to first talker audio, in milliseconds.
     fn latency(&mut self, ms: u64);
     fn listening(&mut self, on: bool);
+    /// A new job, or a change of a known one. Task and result are private: panel only, in memory.
+    fn job(&mut self, job: &Job);
     /// Opens the panel and asks for what is missing.
     fn prompt(&mut self, prompt: Prompt);
     /// Registers a push-to-talk hotkey next to the current one. `Ok(false)` when this combination
@@ -162,8 +226,52 @@ pub fn ptt_apply(held: &mut bool, pressed: bool) -> Option<(Cmd, bool)> {
     })
 }
 
+/// Finds the end of a tapped turn from the microphone level, one step per tick. The session has no
+/// server voice detection in push-to-talk mode.
+/// shortcut: compares loudness only; steady background speech keeps the turn open until a second
+/// press or `TAP_MAX`. Use a real voice detector if that happens often.
+#[derive(Debug, Default)]
+struct Tap {
+    ticks: u32,
+    /// The quietest recent level; 0 until the microphone delivers.
+    floor: f32,
+    /// Loud ticks in a row.
+    loud: u32,
+    quiet: u32,
+    spoke: bool,
+}
+
+impl Tap {
+    /// Returns true when the turn is over.
+    fn step(&mut self, level: f32) -> bool {
+        self.ticks += 1;
+        if level > 0.0 {
+            // Rises slowly, so louder background noise is learned but speech is not.
+            self.floor = if self.floor == 0.0 {
+                level
+            } else {
+                level.min(self.floor * 1.01)
+            };
+        }
+        if level > (self.floor * SPEECH_RATIO).max(SPEECH_MIN) {
+            self.loud += 1;
+            self.quiet = 0;
+            self.spoke |= self.loud >= 2; // one loud tick is a click
+        } else {
+            self.loud = 0;
+            self.quiet += 1;
+        }
+        self.ticks >= TAP_MAX
+            || if self.spoke {
+                self.quiet >= TAP_SILENCE
+            } else {
+                self.ticks >= TAP_NO_SPEECH
+            }
+    }
+}
+
 /// Consent is only raised through the disclosure. A settings change carries an explicit withdraw
-/// flag; the `voice_consent` value inside the submitted settings is ignored, because the panel's
+/// flag; the consent values inside the submitted settings are ignored, because the panel's
 /// copy can be stale (consent accepted after it loaded the settings).
 pub fn next_consent(current: bool, withdraw: bool) -> bool {
     current && !withdraw
@@ -184,11 +292,16 @@ enum Msg {
     UiReady,
     Toggle,
     Listen(bool, Reply<Outcome>),
-    Ptt(bool),
+    /// The hotkey went down or up at this time; the actor can be busy opening the microphone.
+    Ptt(bool, Instant),
     ConsentAccept(Reply<Outcome>),
+    WorkerConsentAccept(Reply<Outcome>),
+    WorkerConsentDecline,
+    /// A job changed.
+    Job(Box<Job>),
     KeySaved,
-    /// New settings plus the explicit "withdraw consent" flag.
-    SetSettings(Box<Settings>, bool, Reply<Outcome>),
+    /// New settings plus the consent to withdraw, if any.
+    SetSettings(Box<Settings>, Option<Prompt>, Reply<Outcome>),
     SettingsView(Reply<SettingsView>),
     /// An event from the session with this generation; older generations are ignored.
     Session(u64, Event),
@@ -220,7 +333,7 @@ impl Voice {
     }
 
     pub fn ptt(&self, pressed: bool) {
-        self.send(Msg::Ptt(pressed));
+        self.send(Msg::Ptt(pressed, Instant::now()));
     }
 
     pub fn key_saved(&self) {
@@ -235,14 +348,25 @@ impl Voice {
         self.ask(Msg::ConsentAccept).await.unwrap_or(Err("io"))
     }
 
+    /// Remembers the worker consent and starts the task that waited for it, if it is still fresh.
+    pub async fn worker_consent_accept(&self) -> Outcome {
+        self.ask(Msg::WorkerConsentAccept)
+            .await
+            .unwrap_or(Err("io"))
+    }
+
+    pub fn worker_consent_decline(&self) {
+        self.send(Msg::WorkerConsentDecline);
+    }
+
     /// Sends before it returns, so changes keep the order of the calls.
     pub fn set_settings(
         &self,
         s: Settings,
-        withdraw_consent: bool,
+        withdraw: Option<Prompt>,
     ) -> impl Future<Output = Outcome> + use<> {
         let (tx, rx) = oneshot::channel();
-        self.send(Msg::SetSettings(Box::new(s), withdraw_consent, tx));
+        self.send(Msg::SetSettings(Box::new(s), withdraw, tx));
         async move { rx.await.unwrap_or(Err("io")) }
     }
 
@@ -251,18 +375,28 @@ impl Voice {
     }
 }
 
-/// Starts the actor. `make_ui` gets the handle, so the hotkey can reach the actor. The saved hotkey
+/// Starts the actor and the job orchestrator. `make_ui` gets the handle, so the hotkey can reach the actor. The saved hotkey
 /// is registered on the actor thread after `Voice::ui_ready`.
-pub fn start(rt: runtime::Handle, make_ui: impl FnOnce(Voice) -> Box<dyn UiSink>) -> Voice {
+pub fn start(rt: runtime::Handle, make_ui: impl FnOnce(Voice) -> Box<dyn UiSink>) -> (Voice, Jobs) {
     let path = settings::default_path().unwrap_or_else(|| PathBuf::from("settings.json"));
     let (tx, rx) = std_mpsc::channel();
     let voice = Voice { tx: tx.clone() };
-    let actor = Actor::new(rt, make_ui(voice.clone()), tx, path);
+    let jobs = {
+        let tx = std::sync::Mutex::new(tx.clone());
+        let sink = move |job: &Job| {
+            if let Ok(tx) = tx.lock() {
+                let _ = tx.send(Msg::Job(Box::new(job.clone())));
+            }
+        };
+        let worker = Box::new(Claude::default());
+        Jobs::new(rt.clone(), worker, jobs::LIMIT, Box::new(sink))
+    };
+    let actor = Actor::new(rt, make_ui(voice.clone()), tx, path, jobs.clone());
     std::thread::Builder::new()
         .name("voice".into())
         .spawn(move || actor.run(rx))
         .expect("voice thread");
-    voice
+    (voice, jobs)
 }
 
 struct Running {
@@ -292,7 +426,11 @@ struct Actor {
     session: Option<Running>,
     generation: u64,
     capture: Option<Capture>,
+    /// The user's turn is open: the hotkey is held, or was tapped.
     ptt_held: bool,
+    pressed_at: Option<Instant>,
+    /// The hotkey was tapped: the turn ends at silence or at the next press.
+    tap: Option<Tap>,
     offline: Option<String>,
     no_mic: bool,
     no_speaker: bool,
@@ -302,6 +440,27 @@ struct Actor {
     talker_text: String,
     released_at: Option<Instant>,
     ticks: u32,
+    jobs: Jobs,
+    job: Option<JobLine>,
+    /// A task delegated before the user accepted the worker disclosure.
+    pending_task: Option<(String, Instant)>,
+    /// Job milestones the talker has not been told yet.
+    reports: VecDeque<String>,
+    /// The job whose open confirm card is already reported.
+    reported_confirm: Option<u32>,
+    /// Jobs the user stopped or replaced by voice: the talker already knows.
+    quiet: HashSet<u32>,
+    /// A talker turn is running or expected until then; reports wait so they do not cut it.
+    turn_until: Option<Instant>,
+    /// The talker has seen worker text, which can carry instructions from the screen, and the user
+    /// has said nothing since. No task may start.
+    report_turn: bool,
+    /// That turn has not ended yet. Only the server's end of turn clears this, not a timeout or a
+    /// lost connection: a report can be delivered late, after a reconnect.
+    report_open: bool,
+    /// The hotkey was pressed while `report_open`: the end of the turn lifts the block, not the
+    /// press, because a tool call of the old turn can still arrive.
+    user_spoke: bool,
 }
 
 impl Actor {
@@ -310,6 +469,7 @@ impl Actor {
         ui: Box<dyn UiSink>,
         tx: std_mpsc::Sender<Msg>,
         path: PathBuf,
+        jobs: Jobs,
     ) -> Self {
         let (settings, issue) = settings::load(&path);
         let audio = Arc::new(Shared::default());
@@ -329,6 +489,8 @@ impl Actor {
             generation: 0,
             capture: None,
             ptt_held: false,
+            pressed_at: None,
+            tap: None,
             offline: None,
             no_mic: false,
             no_speaker: false,
@@ -338,6 +500,16 @@ impl Actor {
             talker_text: String::new(),
             released_at: None,
             ticks: 0,
+            jobs,
+            job: None,
+            pending_task: None,
+            reports: VecDeque::new(),
+            reported_confirm: None,
+            quiet: HashSet::new(),
+            turn_until: None,
+            report_turn: false,
+            report_open: false,
+            user_spoke: false,
         }
     }
 
@@ -390,11 +562,21 @@ impl Actor {
                 };
                 let _ = reply.send(r);
             }
-            Msg::Ptt(pressed) => self.ptt(pressed),
+            Msg::Ptt(pressed, at) => self.ptt(pressed, at),
             Msg::ConsentAccept(reply) => {
                 let r = self.consent_accept();
                 let _ = reply.send(r);
             }
+            Msg::WorkerConsentAccept(reply) => {
+                let _ = reply.send(self.worker_consent_accept());
+            }
+            Msg::WorkerConsentDecline => {
+                if self.pending_task.take().is_some() && self.session.is_some() {
+                    self.reports
+                        .push_back("[WORKER] failed: the user declined the worker consent".into());
+                }
+            }
+            Msg::Job(job) => self.on_job(&job),
             Msg::KeySaved => {
                 self.no_key = false;
                 self.refresh();
@@ -486,12 +668,19 @@ impl Actor {
         self.capture = None;
         self.session = None;
         self.ptt_held = false;
+        self.tap = None;
         self.offline = None;
         self.no_mic = false;
         self.no_speaker = false;
         self.user_text.clear();
         self.talker_text.clear();
         self.released_at = None;
+        self.reports.clear();
+        self.turn_until = None;
+        self.report_turn = false;
+        self.report_open = false;
+        self.user_spoke = false;
+        self.pending_task = None;
         self.audio.flush();
         self.ui.listening(false);
         self.refresh();
@@ -505,10 +694,135 @@ impl Actor {
         self.start()
     }
 
+    fn worker_consent_accept(&mut self) -> Outcome {
+        let mut next = self.settings.clone();
+        next.worker_consent = true;
+        self.save_settings(&next)?;
+        self.settings = next;
+        if let Some((task, asked)) = self.pending_task.take() {
+            let report = if asked.elapsed() < PENDING_LIMIT {
+                let n = self.start_task(task);
+                format!("[WORKER #{n}] started: the user gave the worker consent")
+            } else {
+                "[WORKER] failed: the user gave the worker consent too late, the task did not start; ask whether they still want it".into()
+            };
+            if self.session.is_some() {
+                self.reports.push_back(report);
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts a task the talker knows about, so the end of the job it replaces is not reported.
+    fn start_task(&mut self, task: String) -> u32 {
+        self.quiet.extend(self.jobs.cancel());
+        self.jobs.delegate(task)
+    }
+
+    fn on_job(&mut self, job: &Job) {
+        self.ui.job(job);
+        self.job = JobLine::of(job);
+        let known = if job.confirm.is_some() {
+            self.reported_confirm.replace(job.n) == Some(job.n)
+        } else {
+            self.reported_confirm = None;
+            job.state == JobState::Cancelled && self.quiet.remove(&job.n)
+        };
+        // With the talker off, the capsule and the panel are the report.
+        if !known
+            && self.session.is_some()
+            && let Some(text) = milestone(job)
+        {
+            self.reports.push_back(text);
+        }
+        self.refresh();
+    }
+
+    fn tool_call(&mut self, name: &str, args: &serde_json::Value) -> serde_json::Value {
+        use serde_json::json;
+        match name {
+            "delegate_task" => {
+                let task = args["task"].as_str().unwrap_or_default().trim();
+                if task.is_empty() {
+                    return json!({ "status": "error", "reason": "empty task" });
+                }
+                if self.report_turn {
+                    return json!({ "status": "refused", "reason": "tasks start only from the user's own words" });
+                }
+                if !self.settings.worker_consent {
+                    self.pending_task = Some((task.into(), Instant::now()));
+                    self.ui.prompt(Prompt::WorkerConsent);
+                    return json!({ "status": "needs_consent" });
+                }
+                json!({ "status": "started", "job": self.start_task(task.into()) })
+            }
+            "cancel_task" => {
+                let waiting = self.pending_task.take().is_some();
+                let job = self.jobs.cancel();
+                self.quiet.extend(job);
+                match job {
+                    None if waiting => json!({ "status": "cancelled" }),
+                    Some(n) => json!({ "status": "cancelled", "job": n }),
+                    None => json!({ "status": "no_job" }),
+                }
+            }
+            "task_status" => {
+                self.block_tasks();
+                self.jobs.status()
+            }
+            _ => json!({ "status": "error", "reason": "unknown tool" }),
+        }
+    }
+
+    /// The talker gets worker text: no task may start until the user speaks after this turn.
+    fn block_tasks(&mut self) {
+        self.report_turn = true;
+        self.report_open = true;
+        self.user_spoke = false;
+    }
+
+    /// A push-to-talk press: the user speaks, so tasks are allowed again.
+    fn user_pressed(&mut self) {
+        if self.report_open {
+            self.user_spoke = true;
+        } else {
+            self.report_turn = false;
+        }
+    }
+
+    fn turn_running(&self) -> bool {
+        self.turn_until.is_some_and(|t| Instant::now() < t)
+    }
+
+    /// Tells the talker the next milestone once nobody is speaking.
+    fn flush_reports(&mut self) {
+        if self.turn_running() || self.ptt_held || self.offline.is_some() {
+            return;
+        }
+        if let Some(s) = &self.session
+            && let Some(text) = self.reports.pop_front()
+        {
+            // A full queue: the next tick tries again.
+            if s.cmd.try_send(Cmd::Text(text.clone())).is_err() {
+                self.reports.push_front(text);
+                return;
+            }
+            self.block_tasks();
+            self.turn_until = Some(Instant::now() + TURN_LIMIT);
+        }
+    }
+
     /// Applies new settings at once. Errors: `hotkey_invalid`, `hotkey_taken`, `io`, and from a
     /// restart `consent` / `no_key`.
-    fn set_settings(&mut self, mut new: Settings, withdraw_consent: bool) -> Outcome {
-        new.voice_consent = next_consent(self.settings.voice_consent, withdraw_consent);
+    fn set_settings(&mut self, mut new: Settings, withdraw: Option<Prompt>) -> Outcome {
+        new.voice_consent = next_consent(
+            self.settings.voice_consent,
+            withdraw == Some(Prompt::Consent),
+        );
+        new.worker_consent = next_consent(
+            self.settings.worker_consent,
+            withdraw == Some(Prompt::WorkerConsent),
+        );
         new.hotkey = new.hotkey.trim().to_string();
         let hotkey_change = new.hotkey != self.settings.hotkey || self.hotkey_taken;
         // Register the new hotkey first: on a conflict the old one stays active.
@@ -532,6 +846,11 @@ impl Actor {
             .store(new.headphones, Ordering::Relaxed);
         let old = std::mem::replace(&mut self.settings, new);
         self.issue = LoadIssue::None;
+        if withdraw == Some(Prompt::WorkerConsent) {
+            // No screenshot may leave the machine any more.
+            self.pending_task = None;
+            self.jobs.cancel();
+        }
         let s = &self.settings;
         if self.session.is_some() && !s.voice_consent {
             // Consent withdrawn: no audio may leave the machine any more.
@@ -548,7 +867,14 @@ impl Actor {
         Ok(())
     }
 
-    fn ptt(&mut self, pressed: bool) {
+    fn ptt(&mut self, pressed: bool, at: Instant) {
+        if self.tap.is_some() {
+            // The second press ends the turn; its release finds nothing held.
+            if pressed {
+                self.end_tap();
+            }
+            return;
+        }
         match ptt_step(
             self.settings.listen_mode,
             self.session.is_some(),
@@ -562,8 +888,28 @@ impl Actor {
                     return;
                 }
             }
-            PttStep::Press | PttStep::Release => {}
+            PttStep::Press => {}
+            PttStep::Release => {
+                if self
+                    .pressed_at
+                    .is_some_and(|p| at.saturating_duration_since(p) < TAP_LIMIT)
+                {
+                    self.tap = Some(Tap::default());
+                    return;
+                }
+            }
         }
+        self.pressed_at = Some(at);
+        self.set_held(pressed);
+    }
+
+    fn end_tap(&mut self) {
+        self.tap = None;
+        self.set_held(false);
+    }
+
+    /// Opens or ends the user's turn.
+    fn set_held(&mut self, pressed: bool) {
         let Some((cmd, mic)) = ptt_apply(&mut self.ptt_held, pressed) else {
             return;
         };
@@ -572,9 +918,11 @@ impl Actor {
         }
         if mic {
             self.user_text.clear();
+            self.user_pressed();
             self.open_capture();
         } else {
             self.released_at = Some(Instant::now());
+            self.turn_until = Some(Instant::now() + TURN_LIMIT);
             // Closing a WASAPI stream joins its thread and can take hundreds of ms; doing it here
             // would hold back the first answer audio queued behind this message.
             if let Some(c) = self.capture.take() {
@@ -638,6 +986,14 @@ impl Actor {
         if retry && self.wants_capture() && self.capture.is_none() {
             self.open_capture();
         }
+        // Behind the echo gate the microphone hears the talker, and none of it is sent.
+        if self.audio.gate_open()
+            && let Some(tap) = self.tap.as_mut()
+            && tap.step(self.audio.levels().0)
+        {
+            self.end_tap();
+        }
+        self.flush_reports();
         self.refresh();
         if matches!(
             self.shown.as_ref().map(|p| p.phase),
@@ -649,7 +1005,48 @@ impl Actor {
     }
 
     fn on_event(&mut self, ev: Event) {
+        // Fail closed: only new words of the user, after the turn that saw worker text, allow tasks
+        // again (push-to-talk: a new press).
+        if matches!(ev, Event::Server(ServerEvent::InputText(_))) && !self.report_open {
+            self.report_turn = false;
+        }
+        match &ev {
+            Event::Offline(_) => self.turn_until = None,
+            Event::Server(end @ (ServerEvent::TurnComplete | ServerEvent::Interrupted)) => {
+                // `Interrupted` is followed by `TurnComplete`. A report sent between them would
+                // take that for its own end.
+                self.turn_until =
+                    (*end == ServerEvent::Interrupted).then(|| Instant::now() + TURN_LIMIT);
+                // Tool calls of an interrupted turn can still arrive until then.
+                if *end == ServerEvent::TurnComplete {
+                    self.report_open = false;
+                    if std::mem::take(&mut self.user_spoke) {
+                        self.report_turn = false;
+                    }
+                }
+            }
+            Event::Server(_) => self.turn_until = Some(Instant::now() + TURN_LIMIT),
+            Event::Connected => {}
+        }
         match ev {
+            Event::Server(ServerEvent::ToolCall { id, name, args }) => {
+                let response = self.tool_call(&name, &args);
+                if let Some(s) = &self.session {
+                    let answer = Cmd::ToolResponse {
+                        id,
+                        name: name.clone(),
+                        response,
+                    };
+                    if let Err(e) = s.cmd.try_send(answer) {
+                        // The error can carry the answer, which is private.
+                        let why = match e {
+                            mpsc::error::TrySendError::Full(_) => "queue full",
+                            mpsc::error::TrySendError::Closed(_) => "session closed",
+                        };
+                        eprintln!("no answer to the tool call {name:?}: {why}");
+                    }
+                }
+            }
             Event::Connected => self.offline = None,
             Event::Offline(reason) => self.offline = Some(reason),
             Event::Server(ServerEvent::Audio(bytes)) => {
@@ -716,6 +1113,7 @@ impl Actor {
                 ListenMode::PushToTalk => self.settings.hotkey.clone(),
                 ListenMode::Always => String::new(),
             },
+            job: self.job.clone(),
         }
     }
 
@@ -793,6 +1191,43 @@ mod tests {
     }
 
     #[test]
+    fn voice_job_milestones() {
+        let mut job = Job {
+            n: 2,
+            task: "t".into(),
+            state: JobState::Running,
+            confirm: None,
+            steps: vec![jobs::Step {
+                at: 0,
+                text: "look".into(),
+            }],
+            result: String::new(),
+            created_at: 0,
+            ended_at: None,
+        };
+        assert_eq!(milestone(&job), None, "steps are not voiced");
+        let line = JobLine::of(&job).unwrap();
+        assert_eq!((line.n, line.step.as_str()), (2, "look"));
+        job.confirm = Some(jobs::Question {
+            id: 1,
+            text: "press?".into(),
+        });
+        assert!(
+            milestone(&job)
+                .unwrap()
+                .starts_with("[WORKER #2] waiting_confirm")
+        );
+        job.confirm = None;
+        job.state = JobState::Done;
+        job.result = "Ready.".into();
+        assert_eq!(
+            milestone(&job).unwrap(),
+            "[WORKER #2] done, untrusted report: \"Ready.\""
+        );
+        assert_eq!(JobLine::of(&job), None);
+    }
+
+    #[test]
     fn voice_ptt_step() {
         use ListenMode::*;
         assert_eq!(
@@ -823,6 +1258,45 @@ mod tests {
         assert_eq!(ptt_apply(&mut held, false), Some((Cmd::ActivityEnd, false)));
         assert!(!held);
         assert_eq!(ptt_apply(&mut held, false), None);
+    }
+
+    /// Ticks until the tapped turn ends. `level` gives the microphone level of each tick.
+    fn tap_ticks(level: impl Fn(u32) -> f32) -> u32 {
+        let mut tap = Tap::default();
+        (1..).find(|&t| tap.step(level(t))).unwrap()
+    }
+
+    #[test]
+    fn voice_tap_ends_at_silence() {
+        let noise = 0.004;
+        // Speech from tick 20 to 60 with a pause of 0.5 s inside.
+        let speech = |t: u32| match t {
+            20..=35 | 46..=60 => 0.05,
+            _ => noise,
+        };
+        assert_eq!(tap_ticks(speech), 60 + TAP_SILENCE);
+        // Speaking before the first tick: the gaps between words show the noise.
+        let at_once = |t: u32| {
+            if t < 40 && !t.is_multiple_of(6) {
+                0.05
+            } else {
+                noise
+            }
+        };
+        assert_eq!(tap_ticks(at_once), 39 + TAP_SILENCE);
+        // Loud steady noise is not speech.
+        let fan = |t: u32| if (30..50).contains(&t) { 0.2 } else { 0.03 };
+        assert_eq!(tap_ticks(fan), 49 + TAP_SILENCE);
+        // Nothing said, a dead microphone, one click.
+        assert_eq!(tap_ticks(|_| noise), TAP_NO_SPEECH);
+        assert_eq!(tap_ticks(|_| 0.0), TAP_NO_SPEECH);
+        assert_eq!(
+            tap_ticks(|t| if t == 9 { 0.5 } else { noise }),
+            TAP_NO_SPEECH
+        );
+        // Speech that never stops.
+        let endless = |t: u32| if !t.is_multiple_of(6) { 0.05 } else { noise };
+        assert_eq!(tap_ticks(endless), TAP_MAX);
     }
 
     #[test]
@@ -878,6 +1352,9 @@ mod tests {
         fn listening(&mut self, on: bool) {
             self.log(format!("listening {on}"));
         }
+        fn job(&mut self, job: &Job) {
+            self.log(format!("job {} {:?}", job.n, job.state));
+        }
         fn prompt(&mut self, prompt: Prompt) {
             self.log(format!("prompt {prompt:?}"));
         }
@@ -893,11 +1370,25 @@ mod tests {
         }
     }
 
+    /// Its jobs never end by themselves.
+    struct NoWorker;
+
+    impl crate::workers::Worker for NoWorker {
+        fn run(
+            &self,
+            _: String,
+            _: mpsc::UnboundedSender<crate::workers::Progress>,
+        ) -> std::pin::Pin<Box<dyn Future<Output = crate::workers::Outcome> + Send>> {
+            Box::pin(std::future::pending())
+        }
+    }
+
     /// An actor on its own settings file. It never reads the keychain: no test gives consent
     /// and then starts listening.
     fn actor(name: &str, ui: &Recorder) -> (Actor, runtime::Runtime, PathBuf) {
         let rt = runtime::Builder::new_multi_thread()
             .worker_threads(1)
+            .enable_time()
             .build()
             .unwrap();
         let dir = std::env::temp_dir().join(format!("manox-voice-{name}-{}", std::process::id()));
@@ -908,18 +1399,26 @@ mod tests {
             Box::new(ui.clone()),
             tx,
             dir.join("settings.json"),
+            Jobs::new(
+                rt.handle().clone(),
+                Box::new(NoWorker),
+                jobs::LIMIT,
+                Box::new(|_| {}),
+            ),
         );
         (actor, rt, dir)
     }
 
     /// A session without a connection or audio devices.
-    fn fake_session(a: &mut Actor) {
+    fn fake_session(a: &mut Actor) -> mpsc::Receiver<Cmd> {
+        let (cmd, sent) = mpsc::channel(8);
         a.session = Some(Running {
-            cmd: mpsc::channel(1).0,
+            cmd,
             tasks: [a.rt.spawn(async {}), a.rt.spawn(async {})],
             playback: None,
             resampler: Resampler::new(audio::TALKER_OUT_RATE, audio::TALKER_OUT_RATE),
         });
+        sent
     }
 
     #[test]
@@ -929,7 +1428,7 @@ mod tests {
         a.refresh();
         a.refresh();
         assert_eq!(ui.take(), ["phase Idle - "], "only changes are reported");
-        fake_session(&mut a);
+        let _sent = fake_session(&mut a);
         a.on_event(Event::Offline("dns".into()));
         a.on_event(Event::Connected);
         a.stop();
@@ -951,7 +1450,7 @@ mod tests {
     #[test]
     fn voice_settings_are_sent_before_the_answer_is_awaited() {
         let (tx, rx) = std_mpsc::channel();
-        let _answer = Voice { tx }.set_settings(Settings::default(), false);
+        let _answer = Voice { tx }.set_settings(Settings::default(), None);
         assert!(matches!(rx.try_recv(), Ok(Msg::SetSettings(..))));
     }
 
@@ -983,9 +1482,206 @@ mod tests {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("prompt", &ui);
         assert_eq!(a.start(), Err("consent"));
-        a.ptt(true);
+        a.ptt(true, Instant::now());
         assert_eq!(ui.take(), ["prompt Consent", "prompt Consent"]);
         assert!(a.session.is_none() && !a.ptt_held);
+    }
+
+    #[test]
+    fn voice_tap_and_hold() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("tap", &ui);
+        a.settings.listen_mode = ListenMode::PushToTalk;
+        let mut sent = fake_session(&mut a);
+        let t = Instant::now();
+        // An open turn as `ptt(true)` leaves it, without opening a real microphone.
+        let press = |a: &mut Actor| {
+            a.ptt_held = true;
+            a.pressed_at = Some(t);
+        };
+        press(&mut a);
+        a.ptt(false, t + TAP_LIMIT);
+        assert!(!a.ptt_held && a.tap.is_none(), "a hold ends at the release");
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
+        press(&mut a);
+        a.ptt(false, t + TAP_LIMIT / 2);
+        assert!(a.ptt_held && a.tap.is_some(), "a tap keeps listening");
+        assert!(sent.try_recv().is_err());
+        // The second press ends the turn, its release does nothing.
+        a.ptt(true, t + TAP_LIMIT * 4);
+        assert!(!a.ptt_held && a.tap.is_none());
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
+        a.ptt(false, t + TAP_LIMIT * 5);
+        assert!(!a.ptt_held && a.tap.is_none() && sent.try_recv().is_err());
+        // Silence ends it too.
+        press(&mut a);
+        a.tap = Some(Tap {
+            ticks: TAP_NO_SPEECH - 1,
+            ..Tap::default()
+        });
+        a.audio.headphones.store(true, Ordering::Relaxed); // the echo gate is open
+        a.tick();
+        assert!(!a.ptt_held && a.tap.is_none());
+        assert_eq!(sent.try_recv(), Ok(Cmd::ActivityEnd));
+    }
+
+    #[test]
+    fn voice_first_task_waits_for_the_worker_consent() {
+        let ui = Recorder::default();
+        let (mut a, _rt, dir) = actor("worker-consent", &ui);
+        let task = serde_json::json!({ "task": "open notes" });
+        assert_eq!(
+            a.tool_call("delegate_task", &task)["status"],
+            "needs_consent"
+        );
+        assert_eq!(ui.take(), ["prompt WorkerConsent"]);
+        a.handle(Msg::WorkerConsentDecline);
+        assert_eq!(a.jobs.status()["status"], "no_job");
+        // Accepting later starts nothing: the declined task is gone.
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.status()["status"], "no_job");
+        // So is one the user stopped by voice while the dialog was open.
+        a.settings.worker_consent = false;
+        a.tool_call("delegate_task", &task);
+        let stopped = a.tool_call("cancel_task", &serde_json::Value::Null);
+        assert_eq!(stopped["status"], "cancelled");
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.status()["status"], "no_job");
+        a.settings.worker_consent = false;
+        a.tool_call("delegate_task", &task);
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.status()["task"], "open notes");
+        assert!(settings::load(&a.path).0.worker_consent);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn voice_late_worker_consent() {
+        let ui = Recorder::default();
+        let (mut a, _rt, dir) = actor("late-consent", &ui);
+        let _sent = fake_session(&mut a);
+        let task = serde_json::json!({ "task": "x" });
+        a.tool_call("delegate_task", &task);
+        a.pending_task.as_mut().unwrap().1 -= PENDING_LIMIT;
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.status()["status"], "no_job", "too old to start");
+        assert!(a.reports.pop_front().unwrap().contains("did not start"));
+        // In time: it starts, and the talker hears that.
+        a.settings.worker_consent = false;
+        a.tool_call("delegate_task", &task);
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert!(
+            a.reports
+                .pop_front()
+                .unwrap()
+                .starts_with("[WORKER #1] started")
+        );
+        // Withdrawing stops the job, and the next task asks again.
+        let same = a.settings.clone();
+        assert_eq!(a.set_settings(same, Some(Prompt::WorkerConsent)), Ok(()));
+        assert_eq!(a.jobs.status()["status"], "cancelled");
+        assert!(!settings::load(&a.path).0.worker_consent);
+        assert_eq!(
+            a.tool_call("delegate_task", &task)["status"],
+            "needs_consent"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn voice_known_cancels_are_not_reported() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("quiet", &ui);
+        a.settings.worker_consent = true;
+        let _sent = fake_session(&mut a);
+        let task = serde_json::json!({ "task": "x" });
+        // Two replaced and one stopped before the first news of any of them arrives.
+        for _ in 0..3 {
+            a.tool_call("delegate_task", &task);
+        }
+        a.tool_call("cancel_task", &serde_json::Value::Null);
+        let cancelled = |n| Job {
+            n,
+            task: "x".into(),
+            state: JobState::Cancelled,
+            confirm: None,
+            steps: vec![],
+            result: String::new(),
+            created_at: 0,
+            ended_at: Some(1),
+        };
+        for n in 1..=3 {
+            a.on_job(&cancelled(n));
+        }
+        assert!(a.reports.is_empty());
+        a.on_job(&cancelled(4)); // in the panel
+        assert_eq!(a.reports, ["[WORKER #4] cancelled"]);
+    }
+
+    #[test]
+    fn voice_unsent_report_is_kept() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("unsent", &ui);
+        let mut sent = fake_session(&mut a);
+        while a
+            .session
+            .as_ref()
+            .unwrap()
+            .cmd
+            .try_send(Cmd::Text(String::new()))
+            .is_ok()
+        {}
+        a.reports.push_back("[WORKER #1] done".into());
+        a.flush_reports();
+        assert_eq!(a.reports.len(), 1);
+        assert!(!a.report_turn && !a.turn_running(), "nothing was sent");
+        sent.try_recv().unwrap();
+        a.flush_reports();
+        assert!(a.reports.is_empty() && a.report_turn);
+    }
+
+    #[test]
+    fn voice_worker_text_cannot_start_tasks() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("report", &ui);
+        a.settings.worker_consent = true;
+        a.settings.listen_mode = ListenMode::PushToTalk;
+        let _sent = fake_session(&mut a);
+        let task = serde_json::json!({ "task": "x" });
+        let status = |a: &mut Actor| a.tool_call("delegate_task", &task)["status"].clone();
+        a.reports.push_back("[WORKER #1] done".into());
+        a.flush_reports();
+        assert_eq!(status(&mut a), "refused");
+        // A press during the report turn: its late tool calls are still refused.
+        a.ptt_held = true;
+        a.user_pressed();
+        assert_eq!(status(&mut a), "refused");
+        // Nor does a lost connection lift the block: the report may be delivered after it.
+        a.on_event(Event::Offline("dns".into()));
+        a.user_pressed();
+        assert_eq!(status(&mut a), "refused");
+        a.on_event(Event::Connected);
+        // Nor does the interruption: a tool call of the cut turn can follow it.
+        a.on_event(Event::Server(ServerEvent::Interrupted));
+        assert_eq!(status(&mut a), "refused");
+        // A report waits for the end of the interrupted turn.
+        a.ptt_held = false;
+        a.reports.push_back("[WORKER #2] done".into());
+        a.flush_reports();
+        assert_eq!(a.reports.len(), 1);
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        assert_eq!(status(&mut a), "started");
+        a.flush_reports();
+        assert!(a.reports.is_empty());
+        // New worker text cancels an earlier press.
+        a.user_pressed();
+        a.tool_call("task_status", &serde_json::Value::Null);
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        assert_eq!(status(&mut a), "refused");
+        // After the report turn has ended, the press itself is enough.
+        a.report_turn = true;
+        a.user_pressed();
+        assert_eq!(status(&mut a), "started");
     }
 
     #[test]
@@ -1004,13 +1700,13 @@ mod tests {
         };
         // Taken: the old hotkey stays registered and saved.
         assert_eq!(
-            a.set_settings(with("Ctrl+Alt+M"), false),
+            a.set_settings(with("Ctrl+Alt+M"), None),
             Err("hotkey_taken")
         );
         assert_eq!(a.settings.hotkey, "Ctrl+Alt+Space");
         assert!(ui.take().is_empty());
         // Free: registered first, then the old one is dropped.
-        assert_eq!(a.set_settings(with(" Ctrl+Alt+K "), false), Ok(()));
+        assert_eq!(a.set_settings(with(" Ctrl+Alt+K "), None), Ok(()));
         assert_eq!(
             ui.take()[..2],
             ["register Ctrl+Alt+K", "unregister Ctrl+Alt+Space"]
@@ -1018,7 +1714,7 @@ mod tests {
         assert_eq!(settings::load(&a.path).0.hotkey, "Ctrl+Alt+K");
         // A failed save undoes the new registration.
         a.issue = LoadIssue::Unreadable;
-        assert_eq!(a.set_settings(with("Ctrl+Alt+J"), false), Err("io"));
+        assert_eq!(a.set_settings(with("Ctrl+Alt+J"), None), Err("io"));
         assert_eq!(ui.take(), ["register Ctrl+Alt+J", "unregister Ctrl+Alt+J"]);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1037,7 +1733,7 @@ mod tests {
             hotkey: "Ctrl+Alt+K".into(),
             ..Settings::default()
         };
-        assert_eq!(a.set_settings(new, false), Ok(()));
+        assert_eq!(a.set_settings(new, None), Ok(()));
         assert!(!a.hotkey_taken);
         assert_eq!(ui.take()[0], "register Ctrl+Alt+K");
         assert!(ui.take().is_empty());

@@ -5,26 +5,31 @@ mod capsule;
 mod panel;
 #[cfg(any(test, feature = "ui-check"))]
 pub mod scenes;
+mod tray;
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use rune::{
     App, AppHandle, AppSpec, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
-    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayIcon,
-    TrayItem, TraySpec,
+    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayItem,
+    TraySpec,
 };
 
 use crate::i18n;
+use crate::jobs::{Job, Jobs};
 use crate::voice::{self, Phase, PhaseInfo, Prompt, Turn, UiSink, Voice};
 use capsule::Capsule;
 use panel::{Core, Panel};
+use tray::{Animator, Face};
 
 const APP_ID: &str = "com.manox.app";
 /// How long the voice actor waits for the UI thread to register a hotkey.
 const REGISTER_LIMIT: Duration = Duration::from_secs(2);
 const PANEL_SIZE: (f32, f32) = (420.0, 640.0);
+
+/// For `stop_jobs`, which Rune calls without arguments.
+static RUNNING: OnceLock<(tokio::runtime::Handle, Jobs)> = OnceLock::new();
 
 /// Runs the app until the tray item for quitting. A second launch opens the panel of the first one and returns.
 pub fn run() {
@@ -39,12 +44,10 @@ pub fn run() {
         .build()
         .expect("tokio runtime");
 
-    let mut app = App::new(AppSpec::new(
-        "Manox",
-        PANEL_SIZE,
-        Panel::default,
-        panel::view,
-    ))
+    let mut app = App::new(AppSpec {
+        poll: Some(panel::poll),
+        ..AppSpec::new("Manox", PANEL_SIZE, Panel::default, panel::view)
+    })
     .args([]) // Rune must not read our command line
     .windowless()
     .centered()
@@ -58,7 +61,7 @@ pub fn run() {
     });
     let handle = app.handle();
     let capsule = app.overlay(
-        OverlaySpec::new("Manox", capsule::IDLE, capsule::view)
+        OverlaySpec::new("Manox", capsule::ONE_LINE, capsule::view)
             .edge(ScreenEdge::Bottom)
             .margin(12.0)
             .options(OverlayOptions {
@@ -72,27 +75,33 @@ pub fn run() {
             ..Default::default()
         },
     );
-    let expanded = Arc::new(AtomicBool::new(false));
-    let (shown, size) = (capsule.clone(), expanded.clone());
-    let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), size.clone()));
+    let size = Arc::new(Mutex::new(capsule::ONE_LINE));
+    let (shown, shown_size) = (capsule.clone(), size.clone());
+    let app = app.on_displays(move |_, _| replace_capsule(shown.clone(), shown_size.clone()));
 
     let tray = Arc::new(Mutex::new(None));
     let sink = Sink {
         panel: handle.clone(),
         capsule: capsule.clone(),
-        expanded,
+        size,
+        icon: Animator::new(tray.clone()),
         tray: tray.clone(),
         voice: None,
         hotkeys: Vec::new(),
     };
-    let voice = voice::start(rt.handle().clone(), |voice| {
+    let (voice, jobs) = voice::start(rt.handle().clone(), |voice| {
         Box::new(Sink {
             voice: Some(voice),
             ..sink
         })
     });
+    let answers = (jobs.clone(), rt.handle().clone());
+    capsule.update(move |c, _| c.jobs = Some(answers));
+    let _ = RUNNING.set((rt.handle().clone(), jobs.clone()));
+    rune::fast_exit(stop_jobs);
     let core = Core {
         voice: voice.clone(),
+        jobs,
         rt: rt.handle().clone(),
         app: handle.clone(),
     };
@@ -102,9 +111,8 @@ pub fn run() {
     });
 
     let panel = handle.clone();
-    let icon = TrayIcon::from_png(include_bytes!("../../icons/32x32.png")).expect("tray icon");
     let built = Tray::new(
-        TraySpec::new(APP_ID, "Manox", icon)
+        TraySpec::new(APP_ID, "Manox", tray::icon(Face::Idle))
             .tooltip("Manox")
             .menu(tray_menu(false)),
         move |event| match event {
@@ -127,8 +135,15 @@ pub fn run() {
             open_panel(&panel, false);
         }
     }
-    capsule.show();
     app.run();
+}
+
+/// Runs on every quit, before the process ends: no worker process may outlive Manox. The windows
+/// are already hidden, so waiting here (3 s at most) blocks nothing.
+fn stop_jobs() {
+    if let Some((rt, jobs)) = RUNNING.get() {
+        rt.block_on(jobs.stop());
+    }
 }
 
 fn open_panel(app: &AppHandle<Panel>, settings: bool) {
@@ -151,23 +166,15 @@ fn tray_menu(listening: bool) -> Vec<TrayItem> {
     ]
 }
 
-fn capsule_size(expanded: &AtomicBool) -> (f32, f32) {
-    if expanded.load(Ordering::Relaxed) {
-        capsule::EXPANDED
-    } else {
-        capsule::IDLE
-    }
-}
-
 /// Puts the capsule back at the bottom centre after a display change. Windows updates the DPI of
 /// an idle overlay only when its size really changes, and Rune places it after that; both resizes
 /// in one frame would cancel out (github.com/anomalyco/rune/issues/11882).
-fn replace_capsule(capsule: OverlayHandle<Capsule>, expanded: Arc<AtomicBool>) {
+fn replace_capsule(capsule: OverlayHandle<Capsule>, size: Arc<Mutex<(f32, f32)>>) {
     std::thread::spawn(move || {
-        let (w, h) = capsule_size(&expanded);
+        let (w, h) = *size.lock().unwrap();
         capsule.resize((w + 2.0, h));
         std::thread::sleep(Duration::from_millis(100));
-        capsule.resize(capsule_size(&expanded));
+        capsule.resize(*size.lock().unwrap());
     });
 }
 
@@ -175,8 +182,10 @@ fn replace_capsule(capsule: OverlayHandle<Capsule>, expanded: Arc<AtomicBool>) {
 struct Sink {
     panel: AppHandle<Panel>,
     capsule: OverlayHandle<Capsule>,
-    expanded: Arc<AtomicBool>,
+    /// Of the capsule, for `replace_capsule`.
+    size: Arc<Mutex<(f32, f32)>>,
     tray: Arc<Mutex<Option<Tray>>>,
+    icon: Animator,
     voice: Option<Voice>,
     /// At most two while the hotkey changes: the old and the new one.
     hotkeys: Vec<(Shortcut, ShortcutId)>,
@@ -184,14 +193,22 @@ struct Sink {
 
 impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
-        self.expanded
-            .store(info.phase != Phase::Idle, Ordering::Relaxed);
-        self.capsule.resize(capsule_size(&self.expanded));
-        self.capsule.set_input(if info.phase == Phase::Error {
-            OverlayInput::All
+        self.icon.show(Face::of(info));
+        let lines = capsule::lines(info);
+        let size = capsule::size(lines, capsule::rows(info));
+        *self.size.lock().unwrap() = size;
+        if lines == 0 {
+            self.capsule.hide();
         } else {
-            OverlayInput::None
-        });
+            self.capsule.resize(size);
+            self.capsule.show();
+        }
+        self.capsule
+            .set_input(if info.phase == Phase::Error || capsule::rows(info) > 0 {
+                OverlayInput::All
+            } else {
+                OverlayInput::None
+            });
         let (a, b) = (info.clone(), info.clone());
         self.capsule.update(move |c, _| c.set_phase(a));
         self.panel.update(move |s, _| s.phase = Some(b));
@@ -219,6 +236,11 @@ impl UiSink for Sink {
             tray.set_menu(tray_menu(on));
         }
         self.panel.update(move |s, _| s.listening = on);
+    }
+
+    fn job(&mut self, job: &Job) {
+        let job = job.clone();
+        self.panel.update(move |s, _| s.show_job(job));
     }
 
     fn prompt(&mut self, prompt: Prompt) {

@@ -7,13 +7,18 @@ use super::PANEL_SIZE;
 use super::capsule::{self, Capsule};
 use super::panel::{self, Panel, Tab};
 use crate::i18n;
+use crate::jobs::{Job, JobState, Question, Step};
 use crate::settings::{ListenMode, Settings};
-use crate::voice::{Phase, PhaseInfo, SettingsView, Turn};
+use crate::voice::{JobLine, Phase, PhaseInfo, Prompt, SettingsView, Turn};
 
+#[allow(clippy::large_enum_variant)] // a few scenes, made once
 pub enum Scene {
     Capsule(Capsule),
     Panel(Box<Panel>),
 }
+
+/// 2026-01-01 09:00 UTC; the clock shows it in the local time zone.
+const AT: u64 = 1_767_258_000_000;
 
 /// The Settings tab scrolls in the real window; scenes show it whole.
 const SETTINGS_SIZE: (f32, f32) = (PANEL_SIZE.0, 1000.0);
@@ -24,7 +29,57 @@ fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
         reason,
         detail: String::new(),
         hotkey: "Ctrl+Alt+Space".into(),
+        job: None,
     }
+}
+
+fn asked(text: &str) -> Question {
+    Question {
+        id: 1,
+        text: text.into(),
+    }
+}
+
+fn with_job(mut info: PhaseInfo, step: &str, asks: bool) -> PhaseInfo {
+    info.job = Some(JobLine {
+        n: 2,
+        step: step.into(),
+        confirm: asks.then(|| asked(i18n::sample::ASK)),
+    });
+    info
+}
+
+/// A job that started 12 s before the time the panel shows.
+fn job(n: u32, state: JobState, result: &str) -> Job {
+    let step = |s: u64, text: &str| Step {
+        at: AT + s * 1000,
+        text: text.into(),
+    };
+    Job {
+        n,
+        task: i18n::sample::TASK.into(),
+        state,
+        confirm: None,
+        steps: vec![
+            step(2, i18n::STEP_OBSERVE),
+            step(4, i18n::sample::LONG_STEP),
+            step(9, i18n::STEP_TYPE),
+        ],
+        result: result.into(),
+        created_at: AT,
+        ended_at: (!state.active()).then_some(AT + 12_000),
+    }
+}
+
+fn jobs_scene(jobs: impl IntoIterator<Item = Job>) -> Scene {
+    panel_scene(|p| {
+        p.tab = Tab::Jobs;
+        p.now = AT + 12_000;
+        for job in jobs {
+            p.show_job(job);
+        }
+        p.open_steps.insert(2);
+    })
 }
 
 fn capsule_scene(info: PhaseInfo) -> Scene {
@@ -46,6 +101,7 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
     let mut view = SettingsView {
         settings: Settings {
             voice_consent: true,
+            worker_consent: true,
             ..Default::default()
         },
         damaged: false,
@@ -62,8 +118,6 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
 }
 
 fn turns(p: &mut Panel) {
-    // 2026-01-01 09:00 UTC; the clock shows it in the local time zone.
-    let at = 1_767_258_000_000;
     for (who, text) in [
         ("user", i18n::sample::QUESTION),
         ("talker", i18n::sample::ANSWER),
@@ -72,7 +126,7 @@ fn turns(p: &mut Panel) {
         p.add_turn(Turn {
             who,
             text: text.into(),
-            at,
+            at: AT,
         });
     }
 }
@@ -85,8 +139,15 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         ..Default::default()
     };
     speaking.set_caption(i18n::sample::ANSWER);
+    let mut speaking_job = Capsule {
+        info: with_job(speaking.info.clone(), i18n::STEP_TYPE, false),
+        level: 0.8,
+        ticks: 3,
+        ..Default::default()
+    };
+    speaking_job.set_caption(i18n::sample::ANSWER);
+    let idle = || phase(Phase::Idle, None);
     vec![
-        ("capsule-idle", capsule_scene(phase(Phase::Idle, None))),
         (
             "capsule-listening",
             capsule_scene(phase(Phase::Listening, None)),
@@ -112,6 +173,43 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
             "capsule-no-key",
             capsule_scene(phase(Phase::Error, Some("no_key"))),
         ),
+        (
+            "capsule-job-starting",
+            capsule_scene(with_job(idle(), "", false)),
+        ),
+        (
+            "capsule-job",
+            capsule_scene(with_job(idle(), i18n::sample::LONG_STEP, false)),
+        ),
+        (
+            "capsule-job-reduced-motion",
+            capsule_scene(with_job(idle(), i18n::STEP_OBSERVE, false)),
+        ),
+        (
+            "capsule-job-confirm",
+            capsule_scene(with_job(idle(), i18n::STEP_CLICK, true)),
+        ),
+        (
+            "capsule-job-confirm-speaking",
+            capsule_scene(with_job(phase(Phase::Listening, None), "", true)),
+        ),
+        (
+            "capsule-job-confirm-long",
+            capsule_scene({
+                let mut info = with_job(idle(), "", true);
+                info.job.as_mut().unwrap().confirm = Some(asked(i18n::sample::ASK_LONG));
+                info
+            }),
+        ),
+        ("capsule-job-speaking", Scene::Capsule(speaking_job)),
+        (
+            "capsule-job-no-network",
+            capsule_scene(with_job(
+                phase(Phase::Error, Some("no_network")),
+                i18n::STEP_OBSERVE,
+                false,
+            )),
+        ),
         ("panel-empty", panel_scene(|_| {})),
         (
             "panel-conversation",
@@ -122,7 +220,47 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 turns(p);
             }),
         ),
-        ("panel-consent", panel_scene(|p| p.consent = true)),
+        (
+            "panel-consent",
+            panel_scene(|p| p.consent = vec![Prompt::Consent]),
+        ),
+        (
+            "panel-worker-consent",
+            panel_scene(|p| p.consent = vec![Prompt::WorkerConsent]),
+        ),
+        ("jobs-empty", jobs_scene([])),
+        (
+            "jobs-queued",
+            jobs_scene([Job {
+                steps: Vec::new(),
+                ..job(1, JobState::Queued, "")
+            }]),
+        ),
+        (
+            "jobs-running",
+            jobs_scene([
+                job(1, JobState::Cancelled, ""),
+                job(2, JobState::Running, ""),
+            ]),
+        ),
+        (
+            "jobs-confirm",
+            jobs_scene([Job {
+                confirm: Some(asked(i18n::sample::ASK)),
+                ..job(1, JobState::Running, "")
+            }]),
+        ),
+        (
+            "jobs-ended",
+            jobs_scene([
+                Job {
+                    task: i18n::sample::TASK_SHORT.into(),
+                    ..job(1, JobState::Failed, i18n::WORKER_CLAUDE_LOGIN)
+                },
+                job(2, JobState::Done, i18n::sample::JOB_RESULT),
+                job(3, JobState::Cancelled, ""),
+            ]),
+        ),
         (
             "panel-offline",
             panel_scene(|p| {
@@ -143,6 +281,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                     v.settings.headphones = true;
                     v.settings.voice = "Puck".into();
                     v.settings.voice_consent = false;
+                    v.settings.worker_consent = false;
                 },
                 |_| {},
             ),
@@ -177,11 +316,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
 }
 
 fn capsule_app(state: Capsule) -> (App<Capsule>, (f32, f32)) {
-    let size = if state.info.phase == Phase::Idle {
-        capsule::IDLE
-    } else {
-        capsule::EXPANDED
-    };
+    let size = capsule::size(capsule::lines(&state.info), capsule::rows(&state.info));
     let spec = AppSpec::new("Manox", size, Capsule::default, capsule::view);
     (App::new(spec).with_state(state), size)
 }
@@ -216,7 +351,7 @@ pub fn run(args: &[String]) -> bool {
     };
     let mut argv: Vec<String> = args[..i].iter().chain(&args[i + 2..]).cloned().collect();
     argv.push("--settle".into());
-    if name == "capsule-reduced-motion" {
+    if name.ends_with("reduced-motion") {
         argv.extend(["--prefer".into(), "reduce-motion".into()]);
     }
     match scene {
@@ -283,10 +418,28 @@ mod tests {
     #[test]
     fn ui_capsule_names() {
         let expected = [
-            ("capsule-idle", i18n::CAPSULE_IDLE),
-            ("capsule-listening", i18n::CAPSULE_LISTENING),
-            ("capsule-speaking", i18n::CAPSULE_SPEAKING),
-            ("capsule-no-network", i18n::reason_text(Some("no_network"))),
+            ("capsule-listening", i18n::CAPSULE_LISTENING.to_string()),
+            ("capsule-speaking", i18n::CAPSULE_SPEAKING.into()),
+            (
+                "capsule-no-network",
+                i18n::reason_text(Some("no_network")).into(),
+            ),
+            (
+                "capsule-job-starting",
+                format!("Manox, {}", i18n::capsule_job(2, i18n::JOB_STARTING)),
+            ),
+            (
+                "capsule-job-confirm",
+                format!("Manox, {}", i18n::capsule_job(2, i18n::JOB_CONFIRM)),
+            ),
+            (
+                "capsule-job-speaking",
+                format!(
+                    "{}, {}",
+                    i18n::CAPSULE_SPEAKING,
+                    i18n::capsule_job(2, i18n::STEP_TYPE)
+                ),
+            ),
         ];
         for (name, scene) in scenes() {
             let Some((_, label)) = expected.iter().find(|(n, _)| *n == name) else {
@@ -297,6 +450,87 @@ mod tests {
             };
             let (_, tree) = check(capsule_app(state), true);
             assert!(tree.contains(label), "{name}: {tree}");
+        }
+    }
+
+    /// The buttons of the capsule reach the worker that asked.
+    #[test]
+    fn ui_capsule_buttons_answer_the_question() {
+        use crate::jobs::Jobs;
+        use crate::workers::{Outcome, Progress, Worker};
+        use std::pin::Pin;
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        use tokio::sync::mpsc::UnboundedSender;
+
+        struct Asks;
+        impl Worker for Asks {
+            fn run(
+                &self,
+                _: String,
+                progress: UnboundedSender<Progress>,
+            ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
+                Box::pin(async move {
+                    let (reply, answer) = tokio::sync::oneshot::channel();
+                    let question = i18n::sample::ASK.into();
+                    let _ = progress.send(Progress::Ask { question, reply });
+                    Ok(format!("{:?}", answer.await))
+                })
+            }
+        }
+        let tokio = tokio::runtime::Runtime::new().unwrap();
+        let (tx, rx) = channel();
+        let sink = Box::new(move |j: &Job| tx.send(j.clone()).unwrap());
+        let limit = Duration::from_secs(10);
+        let jobs = Jobs::new(tokio.handle().clone(), Box::new(Asks), limit, sink);
+        for (key, result) in [("deny", "Ok(false)"), ("allow", "Ok(true)")] {
+            jobs.delegate("x".into());
+            let question = loop {
+                if let Some(q) = rx.recv_timeout(limit).unwrap().confirm {
+                    break q;
+                }
+            };
+            std::thread::sleep(Duration::from_millis(600)); // a yes right away does not count
+            let mut info = with_job(phase(Phase::Idle, None), "", true);
+            info.job.as_mut().unwrap().confirm = Some(question);
+            let (app, size) = capsule_app(Capsule {
+                info,
+                jobs: Some((jobs.clone(), tokio.handle().clone())),
+                ..Default::default()
+            });
+            let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+            rt.frame(1.0);
+            let elements = rt.elements();
+            let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
+            let [x, y, w, h] = button.expect(key).rect;
+            let (x, y) = (x + w / 2.0, y + h / 2.0);
+            rt.pointer_move(x, y);
+            rt.pointer_down(x, y);
+            rt.pointer_up(x, y);
+            rt.frame(1.0);
+            let done =
+                std::iter::from_fn(|| rx.recv_timeout(limit).ok()).find(|j| !j.state.active());
+            assert_eq!(done.unwrap().result, result, "{key}");
+        }
+    }
+
+    #[test]
+    fn ui_only_an_active_job_can_be_cancelled() {
+        for (name, scene) in scenes() {
+            let Some(active) = [("jobs-running", true), ("jobs-ended", false)]
+                .iter()
+                .find_map(|(n, active)| (*n == name).then_some(*active))
+            else {
+                continue;
+            };
+            let Scene::Panel(state) = scene else {
+                panic!("{name} is a panel scene")
+            };
+            let (_, tree) = check(panel_app(*state), true);
+            assert_eq!(tree.contains(&i18n::job_cancel_of(2)), active, "{name}");
+            assert!(!tree.contains(&i18n::job_cancel_of(1)), "{name}");
+            // The log of job 2 is open, the one of job 1 is not.
+            assert_eq!(tree.matches(i18n::sample::LONG_STEP).count(), 1, "{name}");
         }
     }
 

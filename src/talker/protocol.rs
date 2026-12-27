@@ -39,11 +39,33 @@ pub fn setup(p: &SetupParams) -> Value {
         "generationConfig": generation,
         "systemInstruction": { "parts": [{ "text": i18n::TALKER_INSTRUCTION }] },
         "realtimeInputConfig": realtime,
+        "tools": [{ "functionDeclarations": tools() }],
         "inputAudioTranscription": {},
         "outputAudioTranscription": {},
         "sessionResumption": resumption,
         "contextWindowCompression": { "slidingWindow": {} },
     }})
+}
+
+fn tools() -> Value {
+    json!([
+        {
+            "name": "delegate_task",
+            "description": "Start a task on the user's computer. Returns at once; a [WORKER #n] message reports the result later. Replaces a running task.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": { "task": { "type": "STRING", "description": "The whole task in Russian, understandable without the conversation" } },
+                "required": ["task"],
+            },
+        },
+        { "name": "cancel_task", "description": "Stop the running task." },
+        { "name": "task_status", "description": "State, current step and result of the running or last task." },
+    ])
+}
+
+/// The answer to one tool call.
+pub fn tool_response(id: &str, name: &str, response: &Value) -> Value {
+    json!({ "toolResponse": { "functionResponses": [{ "id": id, "name": name, "response": response }] } })
 }
 
 /// 16 kHz mono PCM16 as `realtimeInput.audio`.
@@ -60,7 +82,7 @@ pub fn activity_end() -> Value {
     json!({ "realtimeInput": { "activityEnd": {} } })
 }
 
-/// A complete user text turn (used by the self-test).
+/// A complete user text turn: the self-test prompt and `[WORKER #n]` reports.
 pub fn text_turn(text: &str) -> Value {
     json!({ "clientContent": { "turns": [{ "role": "user", "parts": [{ "text": text }] }], "turnComplete": true } })
 }
@@ -76,6 +98,11 @@ pub enum ServerEvent {
     TurnComplete,
     GoAway,
     Resumption(String),
+    ToolCall {
+        id: String,
+        name: String,
+        args: Value,
+    },
 }
 
 #[derive(Deserialize)]
@@ -85,6 +112,23 @@ struct ServerMessage {
     server_content: Option<ServerContent>,
     go_away: Option<Value>,
     session_resumption_update: Option<ResumptionUpdate>,
+    tool_call: Option<ToolCalls>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolCalls {
+    #[serde(default)]
+    function_calls: Vec<FunctionCall>,
+}
+
+#[derive(Deserialize)]
+struct FunctionCall {
+    #[serde(default)]
+    id: String,
+    name: String,
+    #[serde(default)]
+    args: Value,
 }
 
 #[derive(Deserialize)]
@@ -157,6 +201,13 @@ pub fn parse(text: &str) -> Vec<ServerEvent> {
         if c.turn_complete {
             out.push(ServerEvent::TurnComplete);
         }
+    }
+    for c in msg.tool_call.map(|t| t.function_calls).unwrap_or_default() {
+        out.push(ServerEvent::ToolCall {
+            id: c.id,
+            name: c.name,
+            args: c.args,
+        });
     }
     if let Some(u) = msg.session_resumption_update
         && u.resumable
@@ -246,6 +297,41 @@ mod tests {
         let t = text_turn("hi");
         assert_eq!(t["clientContent"]["turnComplete"], true);
         assert_eq!(t["clientContent"]["turns"][0]["parts"][0]["text"], "hi");
+    }
+
+    #[test]
+    fn talker_tools_declared_called_and_answered() {
+        let v = setup(&SetupParams {
+            model: "m",
+            voice: "",
+            push_to_talk: true,
+            resume_handle: None,
+        });
+        let names: Vec<_> = v["setup"]["tools"][0]["functionDeclarations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["delegate_task", "cancel_task", "task_status"]);
+        let call = |id: &str, name: &str, args: Value| ServerEvent::ToolCall {
+            id: id.into(),
+            name: name.into(),
+            args,
+        };
+        assert_eq!(
+            parse(
+                r#"{"toolCall":{"functionCalls":[{"id":"a","name":"delegate_task","args":{"task":"x"}},{"id":"b","name":"task_status"}]}}"#
+            ),
+            [
+                call("a", "delegate_task", json!({"task": "x"})),
+                call("b", "task_status", Value::Null)
+            ]
+        );
+        assert_eq!(
+            tool_response("a", "delegate_task", &json!({"job": 1})),
+            json!({"toolResponse":{"functionResponses":[{"id":"a","name":"delegate_task","response":{"job":1}}]}})
+        );
     }
 
     #[test]

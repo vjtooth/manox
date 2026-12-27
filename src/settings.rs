@@ -27,6 +27,8 @@ pub struct Settings {
     pub headphones: bool,
     /// The user accepted that microphone audio goes to Google.
     pub voice_consent: bool,
+    /// The user accepted that screenshots go to the worker's model provider.
+    pub worker_consent: bool,
 }
 
 impl Default for Settings {
@@ -38,6 +40,7 @@ impl Default for Settings {
             listen_mode: ListenMode::default(),
             headphones: false,
             voice_consent: false,
+            worker_consent: false,
         }
     }
 }
@@ -110,7 +113,7 @@ mod tests {
         assert_eq!(s.model, "gemini-live-1");
         assert_eq!(s.hotkey, "Ctrl+Alt+Space");
         assert_eq!(s.listen_mode, ListenMode::PushToTalk);
-        assert!(s.voice.is_empty() && !s.headphones && !s.voice_consent);
+        assert!(s.voice.is_empty() && !s.headphones && !s.voice_consent && !s.worker_consent);
         // Missing fields fall back to defaults.
         let partial: Settings = serde_json::from_str(r#"{"headphones":true}"#).unwrap();
         assert_eq!(

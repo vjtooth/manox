@@ -184,6 +184,8 @@ impl Capture {
         let mut resampled = Vec::new();
         let mut pending: Vec<i16> = Vec::with_capacity(CHUNK);
         let state = shared.clone();
+        // The level of the last capture must not count for this one.
+        state.mic_level.store(0, Ordering::Relaxed);
         let mut on_frames = move |frames: &mut dyn Iterator<Item = f32>| {
             mono.clear();
             // Downmix: average every frame's channels.

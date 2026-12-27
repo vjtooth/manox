@@ -154,6 +154,24 @@
   - 0 level events (2.5).
 - Not verified: a manual listen for clicks (2.2), and a device change (2.4). This machine has only the built-in speakers and microphone, so 2.4 needs a USB or Bluetooth headset.
 
+## 2026-12-22 — M1 merged; M2 started
+
+- Requested: merge PR #3, archive M1, start M2 (hands).
+- Shipped:
+  - PR #3 merged; two manual checks of `m1-voice` stay open (2.2 playback listen, 2.4 device change).
+  - Job orchestrator, process tree, Claude Code worker, `open_app` launcher, talker task tools, worker consent, Jobs tab, capsule job line, `claude` diagnose check, `--selftest worker`.
+  - Capsule double outline fixed: the pill style also applied to `body`.
+- Changed from the plan, after probing Claude Code 2.1.356 and DeskDive 0.4.1:
+  - No warm worker. Cold start to the first DeskDive call takes 1.4-1.8 s (5 runs) against 0.8-1.2 s warm (3 runs), and DeskDive allows only one acting process, so a warm worker would block it for everyone else.
+  - No PowerShell for the worker. With the `Start-Process` pattern alone, `Get-Content` still ran. `open_app` replaces it.
+  - After two security reviews: worker text cannot start tasks (enforced in the core until the user speaks again), and `open_app` refuses shells, system tools and console programs.
+  - Apps opened by a job survive it, so a cancel cannot lose the user's unsaved work.
+- Verified:
+  - `cargo test`: 59 passed. New: a grandchild dies with its process tree; replace, cancel, timeout and crash with a fake worker; stream mapping; launcher rules; tool calls; milestones. clippy clean.
+  - `--diagnose` on this machine: all five checks ok.
+  - Panel and capsule rendered in a browser with a mocked core: consent, Jobs tab, cancel, one- and two-line capsule, amber confirm state.
+- Not verified yet: everything that takes the mouse and keyboard or needs speech, that is `--selftest worker`, tasks by voice, a real confirm card and the crash check. The stream fixtures are hand-written from the probe's message shapes, not recorded from a real desktop job.
+
 ## 2026-12-23 — M1 archived (OpenSpec `m1-voice`)
 
 - Requested: archive `m1-voice` after PR #3 was merged, with the unchecked tasks kept as open follow-ups.
@@ -245,3 +263,112 @@
 - Requested: archive `ui-rune` after PR #6 was merged, and list the known open issues as follow-ups without fixing them.
 - Shipped: `ui-rune` moved to `openspec/changes/archive/2026-12-24-ui-rune` with all 20 tasks done. Its delta specs are in `openspec/specs/`: new `headless-ui` (4 requirements), and `app-shell` with 2 added requirements and the new idle limits. The open issues are in ROADMAP. No code changed.
 - Verified: `openspec validate --all --strict` passes (12 of 12).
+
+## 2026-12-26 — m2-hands rebased onto main, UI ported to Rune (PR #4)
+
+- Requested: rebase the M2 draft onto main, rebuild its UI parts in Rune, drop the Tauri and WebView code, and update the OpenSpec change.
+- Shipped:
+  - The core of M2 (jobs, Claude Code worker, launcher, process trees, task tools, `claude` check, `--selftest worker`) moved to `src/` unchanged, apart from the fixes below. The five M2 commits are now one.
+  - Rebuilt in Rune: the capsule job line, the Jobs tab, the worker consent. Jobs reach the UI through `UiSink::job`; the panel state keeps the last 50. A quit stops the running job in Rune's `fast_exit` callback.
+  - Dropped: the HTML, CSS and TypeScript of the M2 UI, its Tauri commands, events and permissions, and the fix of the double capsule outline, which only the WebView had.
+  - 12 new scenes: six capsule states with a job, five of the Jobs tab, the worker consent.
+  - Security review: a hotkey press during a worker report no longer lets a late tool call of that report start a task, and the last step in `task_status` is cleaned and marked as untrusted like the result. A second round: the block also survives a lost connection, because a report can be delivered after the reconnect, and "стоп" or listening off drops a task that still waits for the consent. Not changed: `open_app` checks names that are not on PATH only against its refuse list, and it still opens any http(s) address, because the worker controls the browser and the keyboard anyway.
+- Verified headless on Windows: `cargo test` 78 passed, `cargo fmt --check` and clippy with and without `ui-check` clean, `openspec validate --all --strict` 12 of 12. All 31 scenes render, and the new images were looked at. That showed cut tab names, which the automatic check does not report; the tabs now fill the width. The launcher answers over MCP and refuses `cmd`.
+- Not verified: everything that needs the desktop, audio, a key or a person. That is `--selftest worker` and its success rate, tasks by voice, a real confirm card, the live capsule and Jobs tab, "Отменить" and "Выход" during a real job, the crash check, and a run on macOS (CI compiles it and runs the tests).
+
+## 2026-12-26 — M2: fixes from the security check and the review of PR 4
+
+- Requested: fix 7 security findings and 9 review findings on `feat/m2-hands`. Headless only, no merge.
+- Shipped:
+  - A DeskDive pause ends the job, and the talker is told. The rule to call `session_resume` is gone: the user causes the pause, and MCP cannot lift it.
+  - Each job runs on its own thread, so waiting for dead processes does not hold the audio and WebSocket threads. On macOS the leader is reaped while waiting.
+  - The worker consent can be withdrawn in Settings; that stops the running job. A task that waited 2 minutes for the consent does not start. The talker hears about a late start. Both disclosures can be open.
+  - The confirm-card wait ends on an action or another DeskDive state, not on a look at the screen. The state is now also read from DeskDive's errors and from the answer of the action that opened the card.
+  - A report that could not be sent is kept. `interrupted` no longer lifts the task block. Several jobs replaced by voice stay unreported. A lost tool answer is logged by tool name.
+  - "Отменить" cancels only the job of its row. Elapsed time is right as soon as the Jobs tab opens. `open` on macOS checks for `http://` and `https://`.
+- Accepted limits: any process in the Windows job could break away from it; in always-listening mode any speech the microphone hears can lift the task block.
+- Verified on Windows: `cargo test --features ui-check` 86 passed, clippy clean with and without `ui-check`, `openspec validate --all --strict` 12 of 12. All 32 scenes rendered; the changed ones (`settings`, `settings-always`, `jobs-paused`) looked at. A copy of npm's `claude.cmd` shim passed every argument to Node, the empty ones included. The pause behaviour comes from the source of DeskDive 0.4.1.
+- Not tested: a real DeskDive pause or confirm card, a real npm installation of Claude Code, the live window, voice, running on macOS outside CI.
+
+## 2026-12-26 — M2: live check of PR 4
+
+- Requested: one live run before the merge, with the speakers and microphone at their current volume. Fix small bugs, no merge.
+- Shipped:
+  - The worker finished while a DeskDive confirm card was open. That closed the card, and the job counted as "Готово". The rules now tell it to wait. A job that ends with an open card, or whose card times out, fails with "Действие не подтверждено".
+  - The talker sent the user to the Manox window for the card. It now gets the right place and the 10 s limit.
+- How the voice was driven: the speakers were at 10 %, and the microphone did not hear Windows TTS at all (-46 dB with and without speech; two phrases lost). A temporary local build, not committed, replaced the microphone samples with the TTS clip. Hotkey, Gemini, tools, Claude Code and DeskDive were real, speech through the air was not tested.
+- Results:
+
+| Check | Result |
+|---|---|
+| `manox-cli --selftest worker`, 10 runs | 10 of 10, each "hello" seen in Notepad. First action 1154–1564 ms, median 1353 ms. Total 11.9–41.7 s, median 21.7 s |
+| Tasks by voice | Notepad 7 s, example.com 4 s; results voiced, steps in the capsule and the Jobs tab |
+| Confirm card | Capsule and panel show "Подтвердите действие на экране". Approval not done: only a person can press the card |
+| Unanswered card | Fails after 10 s, the talker says why |
+| Pause by the mouse | Not done: DeskDive ignores synthetic mouse moves |
+| Cancel by voice, by "Отменить" | "Отменена" within 0.5 s, no process left |
+| "Выход" during a job | All processes gone in 0.2 s |
+| Manox killed during a job | All processes gone in 0.1 s |
+| Apps from `open_app` | Notepad stayed open after finished, cancelled, quit and killed jobs |
+| Worker consent | Asked before the first job, saved, withdrawn in Settings, asked again |
+
+- Not checked: approval of a card, a real pause, the push-to-talk key pressed by hand during a job (DeskDive may take it as the user taking over), replacing a job by voice, "что ты делаешь?", withdrawal during a job.
+- `cargo test --features ui-check` 87 passed, clippy clean with and without `ui-check`.
+
+## 2026-12-26 — M2: tap to talk, no idle capsule
+
+- Requested by the owner after a first try: holding the hotkey all the time is awkward, and an empty pill stays on the screen.
+- Shipped:
+  - The capsule is hidden while there is no voice phase and no job. The collapsed 96×24 pill, its scene and its text are gone.
+  - A short press (under 0.5 s) of the push-to-talk hotkey keeps listening until 1.2 s of silence after speech, 8 s without speech, a second press, or 60 s. Holding works as before. The mode is now called "Нажать или удерживать".
+- Verified: tests for the end of a tapped turn (pause, noise, click, silence, endless speech) and for tap, hold and second press; scenes rendered and looked at; `openspec validate --all --strict`.
+- One run of the test suite failed in `claude_cmd_shim_gets_every_argument` with empty output of the test script; Cause, found later: another test used and deleted the same temporary directory. Each has its own now.
+- Not checked: the real hotkey, microphone and the capsule appearing and hiding on the screen. The speech level is chosen from numbers, not tuned on a voice.
+
+## 2026-12-26 — M2: new icon
+
+- Requested by the owner: a memorable icon instead of the old one (the Tauri default), with colour or movement while Manox works. The owner chose the speech bubble "Реплика" in orange out of twelve sketches.
+- Shipped: `scripts/icons.py` draws the exe icon, `icon.icns` and 13 tray images; `src/ui/tray.rs` shows one per state and moves it with a thread that lives only as long as the state. The unused Tauri images are removed.
+- Verified: `cargo test tray_`; the images looked at in 16 and 32 px on dark and light.
+- Not checked: the icon in the real tray, and its CPU use while it moves. macOS shows it without movement. No trademark search was made.
+
+## 2026-12-26 — M2: approving a confirm card ended the job
+
+- Reported by the owner: the first job asked for a confirmation, the owner approved it, and the job ended after 13 s as "Действие не подтверждено".
+- Cause, from the code and the 13 s: any `paused` while a card was open ended the job, and reaching for the card with the mouse pauses DeskDive. The states DeskDive really sent were not recorded.
+- Shipped: a pause within 12 s after an open card no longer ends the job; the worker keeps asking until DeskDive is ready. The text for a card that leads nowhere no longer claims that the user did not confirm.
+- A security check of that fix found that after a declined card the worker could still open an app in those 12 s. Now `open_app` refuses from the open card until DeskDive is ready, a job cannot finish as done in that state, and a timer ends it.
+- The same run was the first one with a real voice and hotkey: a tap started a turn, the capsule appeared and hid, first audio after 593 ms.
+- Verified: `cargo test claude_stream`. Not checked: a card approved by hand with this build, and whether DeskDive goes on by itself after the approval.
+
+## 2026-12-27 — M2: Manox has its own hands, DeskDive is gone
+
+- Requested by the owner: approving the DeskDive card still did not work on the release build, DeskDive showed its own windows, and the talker spoke about it. Build the desktop control into Manox and adapt working code from Freefall where it helps.
+- Shipped:
+  - `src/hands.rs` and `src/platform/windows/hands.rs`: the worker's only MCP server, on Windows UI Automation, in the background. The tree walk, press patterns, password handling and JPEG encoder are adapted from Freefall `3ddbb1a` (MIT, `licenses/`).
+  - Risky actions ask in the capsule and in the Jobs tab: "Разрешить" or "Нет". The rules are in ARCHITECTURE §5.
+  - Removed: DeskDive, its pause and card handling, the file `work/hold`, its probe in `--diagnose` (now `hands`) and its name in every text. The talker says where to press.
+  - The user's mouse and keyboard no longer stop a job.
+- Verified on Windows 11:
+  - `cargo test --features ui-check`, clippy with and without `ui-check`; the question scenes looked at. One test presses the capsule's buttons without a screen.
+  - The hands alone, on a test file in Notepad and a test page in Edge, with Notepad in front of Edge: text with line breaks and Cyrillic, input, textarea, contenteditable, buttons, Enter in a search field, scrolling and a picture. The front window and the pointer were the same afterwards. The password on the page was not in the output.
+  - With the real Claude Code: `--selftest worker` passed once (first action 1.5 s, 7.7 s in total; the runs with DeskDive on 2026-12-22 to 26 are above). A task with a "Delete" button asked, went on after a yes, and stopped and said so after a no.
+- Found and fixed on the way: Edge came to the front on `write`, `key` and `scroll`. The address bar of a browser counted as a search field, so Enter there could have opened local files without a question. An automated security review found that `open_app` could send window text away in a web address without a question, and that opened apps inherited the question token; both are closed. A second one found that Enter on a button and names such as "Cancel subscription" got past the rules; closed with tests.
+- Release build of `1b5bdf9`, measured before this change: ready in 1.9 s, 34 MB, 0 % CPU over 30 s when idle. A debug build used 25 to 30 % of one core during a conversation.
+- Not checked: a press on the real capsule with a mouse, a job started by voice with the new hands, other apps (Explorer, Office, mail, messengers), a second monitor, macOS (compiles in CI only), and the success rate over 10 runs.
+
+## 2026-12-27 — M2: findings of the reviews of PR 4
+
+- Requested: close the findings of a security review and a correctness review of `b095f3f` before the merge.
+- Shipped:
+  - New questions: anything pressed in the browser itself (downloads, suggestions, internal pages), program files by name, switches in settings and on pages, the first text on each site, a long text about to be replaced, a line break in a field of one line, and more words (open, continue, enable, add …). Free searches are now matched by host, path and one parameter; DuckDuckGo is no longer free.
+  - Keys are sent only while the control has the focus. Terminals inside other apps take no text and no keys.
+  - Questions have numbers, name the site or program, and cannot be forged with quotes or invisible characters. The capsule grows with a long question; before, the end with the name of the site was cut.
+  - After a yes the role, dialog, text and site are compared too. A question left open by a time limit or crash is closed.
+  - `mcp.json` sets the time limit of a tool call. With `MCP_TOOL_TIMEOUT=5000` in the environment Claude Code gave up after 5 s while the question stayed open, so a late yes would have acted.
+  - The token comes from the random source of `rustls`. `--selftest worker` now fails when the job had to ask; before, a refused job counted as passed.
+- Verified live on Windows 11: a test page in a separate Edge (one question per site, a page that moves the focus gets no key, a faked address does not help, switches, the address bar); a downloaded text file (the old build asked for the link "Открыть файл" but not for the row, which it only selected; now both ask); the terminal of a portable VS Code (refused; with the old build the text did not run there either, so that danger is not confirmed); an answer after 50 s with the real Claude Code.
+- An automatic review of `2f83a0c` found four more gaps, all closed: the question about an address could cut off its host; an arrow key in the Windows settings chose a value without a question; more kinds of program files; a frame of another site counted as the site around it. The next review, of `d9f88d0`, found six more, closed as well: a document inside a foreign frame could claim the address of the page, a frame without an address was not named, `open_app` took addresses that browsers read differently (`@`, `\`, `%`, no host), text could set a slider or list in the Windows settings, and `setup.exe-12MB` and `tool.com 12 KB` did not count as programs.
+- `--selftest worker`, 10 runs one after another with the release build: 10 passed on `d9f88d0` (first action 1.2 to 2.2 s, 7.3 to 11.5 s in total; the number of `hello` tabs in Notepad went up by 10) and 10 on `0d93f7f` (first action 1.4 to 2.5 s, once 4.2 s, over the goal of 4 s; 8.3 to 12.0 s in total).
+- GitHub did not start the CI jobs for these commits (a billing problem of the account), so the Windows steps ran locally and macOS is not compiled.
+- Not checked: Chrome and Firefox, the Windows settings app, terminals of other editors, a real mouse press on the capsule (task 8.4, by the owner after the merge).

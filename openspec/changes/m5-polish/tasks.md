@@ -18,7 +18,7 @@ Requires `m4-macos` to be archived. Implement and verify on Windows. Tasks marke
 
 ## 3. Distribution
 
-- [ ] 3.1 Add the installer scripts (NSIS per user, universal dmg) and the single-source version 1.0.0. Add `manox --version` and the version line in Settings. Verify on Windows:
+- [ ] 3.1 Add the installer scripts (NSIS per user, universal dmg), with the files of `licenses/` in both packages, and the single-source version 1.0.0. Add `manox --version` and the version line in Settings. Verify on Windows:
   - the installer script produces the NSIS `.exe` under 15 MB;
   - `manox --version` prints `1.0.0`;
   - Settings shows it (`agent-desktop`).
