@@ -659,7 +659,6 @@ pub const STEPS: &[&str] = &[
     "speichern",
     "speichern und weiter",
 ];
-pub const OK: &str = "ок";
 /// Between the steps of a checkout they are silent. At a sign-in or a payment service they finish it.
 pub const ONWARD: &[&str] = &[
     "continue$",
@@ -740,10 +739,6 @@ pub const LONE_ACTIONS: &[&str] = &[
 /// Anywhere in the address of a checkout or a payment.
 pub const CHECKOUTS: &[&str] = &[
     "checkout", "oformlen", "oformit", "oplat", "payment", "zahlung",
-];
-/// Parts of the address of a checkout page about the delivery.
-pub const DELIVERY_PAGES: &[&str] = &[
-    "address", "adresse", "deliver", "dostavk", "liefer", "shipping", "versand",
 ];
 /// The same as a whole part of the address or a label of the host.
 pub const PAY_PAGES: &[&str] = &["bestellen", "bezahlen", "buy", "kasse", "pay", "purchase"];
@@ -1160,6 +1155,8 @@ pub mod sample {
         "Passwort ändern",
         "Bedingungen akzeptieren",
     ];
+    #[cfg(test)]
+    pub const OK: &str = "ОК";
     /// Names of the next step.
     #[cfg(test)]
     pub const NEXT: &[&str] = &["Continue", "Далее", "Weiter"];

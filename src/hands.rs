@@ -618,11 +618,8 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
                 || words(&name)
                     .last()
                     .is_some_and(|w| i18n::RISKY_FIRST.contains(w));
-            // An "OK" can pay, unless the page is about the delivery.
-            let ok = name.trim() == "ok" || name.trim() == i18n::OK;
             let saves = is_one_of(&name, i18n::STEPS)
-                || matches!(name.trim(), "+" | "-" | "−" | "–")
-                || ok && !t.dialog && page_of_delivery(t);
+                || matches!(name.trim(), "+" | "-" | "−" | "–");
             let chooses = switch
                 || t.role == "radio"
                 || !orders && (onward || has(i18n::SELECTS) || saves && !signs_in);
@@ -646,11 +643,6 @@ fn file_runs(kind: &str, name: &str) -> bool {
             && end.contains(char::is_alphabetic)
     });
     !document
-}
-
-fn page_of_delivery(t: &Target) -> bool {
-    let page = t.page.as_deref().and_then(parts).unwrap_or_default();
-    page.iter().any(|p| contains(p, i18n::DELIVERY_PAGES))
 }
 
 /// A site for mail: there "Reply" only opens a draft, elsewhere it can publish.
@@ -1185,9 +1177,10 @@ mod tests {
         for name in i18n::sample::STEPS {
             assert!(!press("checkout/address", name, false), "{name}");
         }
-        for ok in ["OK", i18n::OK] {
-            assert!(press("checkout/address", ok, true) && !press("checkout/address", ok, false));
-            assert!(press("checkout", ok, false) && press("checkout/payment", ok, false));
+        for ok in ["OK", i18n::sample::OK] {
+            for dialog in [false, true] {
+                assert!(press("checkout/address", ok, dialog), "it can pay");
+            }
         }
         for name in i18n::sample::LAST_STEPS {
             for page in ["checkout/address", "checkout/payment"] {

@@ -448,8 +448,8 @@
   - "Запуск от имени администратора"; "Ich stimme den AGB zu"; granting access in Russian and German; arrow keys in a list that chooses who gets access.
   - Sign-in pages such as `/login.php`, `/log-in`, `/anmelden`, login.live.com and passport.yandex.ru.
   - More names that order, publish, delete or upload, such as "Сделать заказ", "Comment", "Repost" and "Move to trash"; "Reply" on web pages except web mail; Enter in a field for a newsletter; "Get" in the Microsoft Store; the firewall in the control panel.
-- No longer asks: cookie choices such as "Confirm my choices"; "Save", "OK", pickup, a billing address, "+" and "-" at a checkout; emptying a basket or taking something out of it; folders and documents in Explorer, if it tells the type.
-- Where the two goals met, the question stays: "OK" at a checkout, except on a page for the address or the delivery, the cookie names at a checkout or a sign-in, "Очистить корзину" (it also empties the trash of a cloud drive), and names such as "Save and place order".
+- No longer asks: cookie choices such as "Confirm my choices"; "Save", pickup, a billing address, "+" and "-" at a checkout; emptying a basket or taking something out of it; folders and documents in Explorer, if it tells the type.
+- Where the two goals met, the question stays: "OK" at a checkout (it can be the last step of a payment), the cookie names at a checkout or a sign-in, "Очистить корзину" (it also empties the trash of a cloud drive), and names such as "Save and place order".
 - Not changed, as requested: long links, long addresses, Enter in a browser field of several lines.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 103 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Examples in three languages in `hands_*`.
 - Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
