@@ -20,7 +20,7 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 | Listening | Waveform driven by mic level | "Слушаю…" plus the hotkey name |
 | Talker speaking | Waveform driven by output level, different tint | Live caption from the output transcript |
 | Worker running | Progress ring and job number | Current step ("Открываю Chrome…") |
-| Waiting for confirm | Amber accent | "Нужно ваше разрешение", the question ("Нажать «Удалить» в окне «Корзина» (explorer)?", on a page "… на сайте example.com?", for a whole site "Разрешить обычные действия на сайте example.com до конца задачи? …") and the buttons "Разрешить" and "Нет" |
+| Waiting for confirm | Amber accent | "Нужно ваше разрешение", the question ("Нажать «Удалить» в окне «Корзина» (explorer)?", on a page "… на сайте example.com?", for a whole site "Разрешить на сайте example.com до конца задачи нажатия, ввод текста и открытие адресов? …") and the buttons "Разрешить" and "Нет" |
 | Error | Red accent | Short reason; click opens the panel |
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.

@@ -233,6 +233,72 @@ fn mentions(name: &str, stems: &[&str]) -> bool {
         })
 }
 
+/// With its `%` codes read, so that they hide no word.
+fn decoded(url: &str) -> String {
+    let mut out = Vec::new();
+    let mut rest = url.as_bytes();
+    while let [first, tail @ ..] = rest {
+        let code = (*first == b'%')
+            .then(|| std::str::from_utf8(tail.get(..2)?).ok())
+            .flatten()
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        out.push(code.unwrap_or(*first));
+        rest = if code.is_some() { &tail[2..] } else { tail };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Whether `test` holds for a part of an address. The values of a query count, but not its names:
+/// shops sort their lists with `order=`. The words of a search do not count either.
+fn address_has(url: &str, test: impl Fn(&str) -> bool) -> bool {
+    let parts = |s: &str| decoded(s).split(['/', '#', '.', ':']).any(&test);
+    let (path, query) = url.split_once('?').unwrap_or((url, ""));
+    // A fragment after the query is a part of its own.
+    let (query, fragment) = query.split_once('#').unwrap_or((query, ""));
+    parts(path)
+        || parts(fragment)
+        || query.split('&').any(|p| {
+            let (name, value) = p.split_once('=').unwrap_or(("", p));
+            !i18n::SEARCH_PARAMETERS.contains(&name) && parts(value)
+        })
+}
+
+/// The address tells of a checkout, a payment or the safety of an account.
+fn sensitive(url: &str) -> bool {
+    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
+    if i18n::PAYMENT_HOSTS.iter().any(|w| host.contains(w)) {
+        return true;
+    }
+    address_has(url, |part| {
+        let part = part.to_lowercase();
+        i18n::SENSITIVE_PLACES.iter().any(|w| part.contains(w))
+            || short(&part) && mentions(&part, i18n::SENSITIVE_PARTS)
+    })
+}
+
+/// The address tells of a page that gives others access.
+fn gives_access(url: &str) -> bool {
+    address_has(url, |part| {
+        short(part) && mentions(part, i18n::ACCESS_PLACES)
+    })
+}
+
+/// A longer part of an address is the title of an article.
+fn short(part: &str) -> bool {
+    let words = part.split(|c: char| !c.is_alphanumeric());
+    words.filter(|w| !w.is_empty()).count() <= 3
+}
+
+/// Whether `name` refuses an offer and does nothing else.
+fn refuses(name: &str) -> bool {
+    let name = name.to_lowercase();
+    let words: Vec<_> = name
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect();
+    i18n::REFUSALS.contains(&words.join(" ").as_str())
+}
+
 /// Whether `name` names a file that runs when it is opened. `com` also ends the names of sites, so it
 /// counts only where the caller says so.
 fn runs(name: &str, com: bool) -> bool {
@@ -314,24 +380,9 @@ impl Target {
         self.browser && !scheme.is_some_and(|(s, _)| PAGE_SCHEMES.contains(&s))
     }
 
-    /// An address around the control tells of a checkout, a payment or the safety of an account. A
-    /// long part is the title of an article. The values of a query count, but not its names: shops
-    /// sort their lists with `order=`.
-    fn sensitive_place(&self) -> bool {
-        let parts = |s: &str| {
-            s.split(['/', '#', '.', ':']).any(|part| {
-                let words = part.split(|c: char| !c.is_alphanumeric());
-                words.filter(|w| !w.is_empty()).count() <= 3
-                    && mentions(part, i18n::SENSITIVE_PLACES)
-            })
-        };
-        self.frames.iter().chain(&self.page).any(|url| {
-            let (path, query) = url.split_once('?').unwrap_or((url, ""));
-            parts(path)
-                || query
-                    .split('&')
-                    .any(|p| parts(p.split_once('=').map_or(p, |(_, value)| value)))
-        })
+    /// The page around the control and the documents inside it.
+    fn addresses(&self) -> impl Iterator<Item = &str> {
+        self.frames.iter().chain(&self.page).map(String::as_str)
     }
 
     /// Where the control is, for a question. A page chooses its own title, but not its address.
@@ -370,7 +421,8 @@ impl Target {
 
 struct Question {
     text: String,
-    /// A yes covers all further ordinary actions on this site.
+    /// What a yes covers until the job ends: the ordinary actions on this site, or after a line break
+    /// one button there.
     site: Option<String>,
 }
 
@@ -386,9 +438,14 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
     let settings = SETTINGS_APPS.contains(&app.as_str());
     // A page of the web. In an app built on a browser a yes covers typing only.
     let web = !own && t.page.as_deref().and_then(web_host).is_some();
-    // Asks for the whole site, or with `each` if the question cannot name every foreign frame.
-    let once = |first: String, each: String| {
-        let site = site.clone().filter(|s| !sites.contains(s))?;
+    // Asks `all` for the whole site, or for one `button` there. Asks `each` time if the question
+    // cannot name every foreign frame.
+    let once = |button: Option<&str>, all: String, each: String| {
+        let site = site.clone()?;
+        let key = button.map_or(site.clone(), |b| format!("{site}\n{b}"));
+        if sites.contains(&key) {
+            return None;
+        }
         let (frames, more) = t.foreign_frames();
         if site.is_empty() || more || frames.iter().any(|f| web_host(f).is_none()) {
             return Some(Question {
@@ -397,12 +454,8 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
             });
         }
         Some(Question {
-            text: if web {
-                i18n::ask_ordinary(&first, &place)
-            } else {
-                i18n::ask_site(&first, &place)
-            },
-            site: Some(site),
+            text: all,
+            site: Some(key),
         })
     };
     let text = match action {
@@ -421,24 +474,44 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 && (settings || t.browser || site.is_some())
                 || settings && matches!(t.role, "radio" | "row" | "slider");
             let button = t.dialog && matches!(t.role, "button" | "link" | "menuitem");
-            let ordinary = mentions(&t.name, i18n::ORDINARY) || switch || button;
+            let known = mentions(&t.name, i18n::ORDINARY) || switch;
+            let ordinary = known || button;
             let changes = ordinary || !harmless && mentions(&t.name, i18n::CHANGES);
             // Links and choices with an unknown name only lead on to the button that decides.
             let decides = !harmless && !matches!(t.role, "link" | "radio" | "row" | "cell");
-            let risky = mentions(&t.name, i18n::RISKY)
+            let refuses = refuses(&t.name);
+            let checkout = t.addresses().any(sensitive);
+            let first = name.split_whitespace().next().unwrap_or_default();
+            let finishes =
+                i18n::FINISHES.contains(&first) && (decides && t.browser || checkout && !harmless);
+            let risky = !refuses && mentions(&t.name, i18n::RISKY)
                 || runs(&t.name, own || site.is_none())
                 || settings && switch
                 || !harmless && (name.is_empty() || shell || own)
-                || button && mentions(&t.name, i18n::ONWARD)
+                || button && !refuses && mentions(&t.name, i18n::ONWARD)
                 || changes && mentions(&t.name, i18n::SENSITIVE)
-                || (ordinary || decides) && t.sensitive_place();
+                || !harmless
+                    && mentions(&t.name, i18n::UPDATES)
+                    && mentions(&t.name, i18n::DETAILS)
+                || (ordinary || decides) && checkout
+                || finishes
+                || !harmless
+                    && (switch
+                        || mentions(&t.name, i18n::GRANTS)
+                        || mentions(&t.name, i18n::CHANGES))
+                    && t.addresses().any(gives_access);
             if leaves || moves || !risky && !ordinary {
                 return None;
             }
             let name = quoted(&t.name, 40);
             let each = i18n::ask_press(&name, &place);
             if web && !risky {
-                return once(i18n::first_press(&name), each);
+                // It can be the yes to anything, so a yes covers this button only.
+                if !known && !refuses {
+                    return once(Some(&t.name), i18n::ask_button(&name, &place), each);
+                }
+                let all = i18n::ask_ordinary(&i18n::first_press(&name), &place);
+                return once(None, all, each);
             }
             each
         }
@@ -461,12 +534,13 @@ fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Ques
                 i18n::ask_write(&text, &quoted(&t.name, 30), &place)
             } else {
                 // A page can read a field while it is filled in, before anything is sent.
-                let first = if web {
-                    i18n::first_write(&text)
+                let all = if web {
+                    i18n::ask_ordinary(&i18n::first_write(&text), &place)
                 } else {
-                    text.clone()
+                    i18n::ask_site(&text, &place)
                 };
-                return once(first, i18n::ask_write(&text, &quoted(&t.name, 30), &place));
+                let each = i18n::ask_write(&text, &quoted(&t.name, 30), &place);
+                return once(None, all, each);
             }
         }
         Action::Key(Key::Enter) => {
@@ -525,11 +599,35 @@ fn carries_data(target: &str) -> bool {
     !search && !bare
 }
 
-/// The host stands alone: a long address must not hide it. `launcher::allowed` has checked its form.
-fn question_open(target: &str) -> String {
-    let site = site_of(target).unwrap_or_default();
-    let host = site.rsplit('/').next().unwrap_or_default();
-    i18n::ask_open(&host_end(host), &quoted(target, 70))
+/// Whether an address asks every time, also on a site the user has allowed: it leads to money, the
+/// safety of an account or a file, or it can pass its text on to another site.
+fn asks_always(target: &str) -> bool {
+    let host = site_of(target).map_or(0, str::len);
+    let rest = decoded(&target[host..]).to_lowercase();
+    sensitive(target)
+        || gives_access(target)
+        || runs(&rest, true)
+        || mentions(&rest, i18n::DOWNLOADS)
+        || ["//", "!", "btni"].iter().any(|away| rest.contains(away))
+}
+
+/// The question before an address is opened. The host stands alone: a long address must not hide it.
+/// `launcher::allowed` has checked its form.
+fn question_open(target: &str, sites: &HashSet<String>) -> Option<Question> {
+    if !carries_data(target) {
+        return None;
+    }
+    let site = site_of(target).unwrap_or_default().to_lowercase();
+    let host = host_end(site.rsplit('/').next().unwrap_or_default());
+    let address = quoted(target, 70);
+    if asks_always(target) || site.is_empty() {
+        let text = i18n::ask_open(&host, &address);
+        return Some(Question { text, site: None });
+    }
+    (!sites.contains(&site)).then(|| Question {
+        text: i18n::ask_ordinary(&i18n::first_open(&address), &i18n::on_site(&host)),
+        site: Some(site),
+    })
 }
 
 /// One line of at most `max` characters.
@@ -621,7 +719,7 @@ struct Hands<D, A, O> {
     open: O,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
-    /// Sites where the user allowed ordinary actions.
+    /// What the user allowed until the job ends, see `Question::site`.
     sites: HashSet<String>,
 }
 
@@ -716,13 +814,18 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
             "open_app" => {
                 let target = args["target"].as_str().unwrap_or_default();
                 if !launcher::allowed(target) {
-                    Err("refused: only an ordinary app name or an http(s) address \
+                    return Err("refused: only an ordinary app name or an http(s) address \
                          (its host in ASCII, as xn--)"
-                        .into())
-                } else if carries_data(target) && !(self.ask)(&question_open(target)) {
-                    self.declined = true;
-                    Err(DECLINED.into())
-                } else if (self.open)(target) {
+                        .into());
+                }
+                if let Some(question) = question_open(target, &self.sites) {
+                    if !(self.ask)(&question.text) {
+                        self.declined = true;
+                        return Err(DECLINED.into());
+                    }
+                    self.sites.extend(question.site);
+                }
+                if (self.open)(target) {
                     Ok(text("started; call windows"))
                 } else {
                     Err("not found".into())
@@ -1317,6 +1420,12 @@ mod tests {
             "Update payment method",
             "Start free trial",
             "Save to setup.exe",
+            "Add people",
+            "Create token",
+            "New SSH key",
+            "Add forwarding address",
+            "Invite",
+            "Zugriff hinzufügen",
         ] {
             assert!(asks(&target("button", name), Action::Press), "{name}");
         }
@@ -1326,15 +1435,105 @@ mod tests {
             ("No, thank you", false),
             ("Not now", false),
             ("Close", false),
-            ("Your orders", false),
-            ("Meine Bestellungen", false),
+            ("Add accessories", false),
             ("Yes", true),
+            ("No", true),
+            ("Go ahead", true),
             ("OK", true),
             ("Continue", true),
             ("Weiter", true),
+            ("Fortfahren", true),
+            ("Fortsetzen", true),
+            ("Done", false),
+            ("Continue shopping", false),
+            ("Weiter einkaufen", false),
         ] {
             t.name = name.into();
             assert_eq!(asks(&t, Action::Press), asked, "{name}");
+        }
+        for name in ["Your orders", "Meine Bestellungen"] {
+            assert!(!asks(&target("button", name), Action::Press), "{name}");
+        }
+        for (names, asked) in [
+            (i18n::sample::EVERY_TIME, true),
+            (i18n::sample::NOT_EVERY_TIME, false),
+        ] {
+            for name in names {
+                t.name = (*name).into();
+                assert_eq!(asks(&t, Action::Press), asked, "{name}");
+            }
+        }
+        for (name, asked) in [
+            ("Change email", true),
+            ("Add phone number", true),
+            ("Change plan", true),
+            ("Tarif wechseln", true),
+            ("New email", false),
+            ("Open email", false),
+            ("Donate", true),
+        ] {
+            assert_eq!(
+                asks(&target("button", name), Action::Press),
+                asked,
+                "{name}"
+            );
+        }
+        // Titles of products and sections.
+        for name in [
+            "Placemat, set of 4",
+            "Verlängerungskabel 5 m",
+            "Complete works",
+            "Nature reserve",
+            "My bookings",
+            "Zahlenschloss",
+        ] {
+            assert!(!asks(&target("link", name), Action::Press), "{name}");
+        }
+        for (name, asked) in [
+            ("Complete", true),
+            ("Jetzt abschließen", true),
+            ("Help", false),
+            ("Terms", false),
+            ("Basket", false),
+        ] {
+            let mut t = target("link", name);
+            t.page = Some("https://shop.example/checkout".into());
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
+        }
+        for (page, name) in [
+            ("https://github.com/settings/keys", "Add"),
+            ("https://github.com/settings/tokens", "Generate"),
+            ("https://github.com/settings/emails", "Add"),
+            (
+                "https://github.com/settings/two_factor_authentication",
+                "Edit",
+            ),
+            ("https://www.amazon.de/ax/account/manage", "Edit"),
+            ("https://js.stripe.com/v3/elements-inner.html", "Go"),
+            ("https://shop.example/", "Generate new token"),
+            ("https://shop.example/", "Complete booking"),
+            ("https://shop.example/", "Reserve"),
+            ("https://shop.example/", "Trust this device"),
+        ] {
+            let mut t = target("button", name);
+            t.page = Some(page.into());
+            let sites = HashSet::from([t.site().unwrap()]);
+            assert!(
+                question(&t, &Action::Press, &sites).is_some(),
+                "{page} {name}"
+            );
+        }
+        // On a page that gives access a bare name is enough, but not for everything there.
+        for (page, name, asked) in [
+            ("https://shop.example/settings/tokens", "Save", true),
+            ("https://shop.example/settings/access", "Add", true),
+            ("https://shop.example/#settings/fwdandpop", "Save", true),
+            ("https://shop.example/settings/tokens", "Close", false),
+            ("https://shop.example/settings/profile", "Save", false),
+        ] {
+            let mut t = target("button", name);
+            t.page = Some(page.into());
+            assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
         }
         // What the button is called says little where money is at stake.
         for (page, asked) in [
@@ -1346,7 +1545,12 @@ mod tests {
             ("https://shop.example/#/payment", true),
             ("https://shop.example/account/password", true),
             ("https://pay.shop.example/", true),
+            ("https://shop.example/securecheckout", true),
+            ("https://shop.example/one-page-checkout-step", true),
+            ("https://shop.example/%63heckout", true),
+            ("https://shop.example/?a=1#/payment", true),
             ("https://shop.example/list?order=asc", false),
+            ("https://shop.example/s?k=security+checkout", false),
             ("https://shop.example/how-to-pay-for-a-house", false),
         ] {
             let mut t = target("button", "Looks good");
@@ -1362,6 +1566,151 @@ mod tests {
         let mut t = target("button", "Looks good");
         t.frames = vec!["https://shop.example/payment".into()];
         assert!(asks(&t, Action::Press));
+    }
+
+    /// Finds three products by address and puts them into the basket: one question.
+    #[test]
+    fn hands_ask_once_for_three_products() {
+        let mut sites = HashSet::new();
+        let mut asked = Vec::new();
+        let mut answer = |q: Option<Question>, sites: &mut HashSet<String>| {
+            if let Some(q) = q {
+                asked.push(q.text);
+                sites.extend(q.site);
+            }
+        };
+        for name in [
+            "Natural+Elements+L-Carnitin",
+            "USB%20Kabel",
+            "security+camera",
+        ] {
+            let search = format!("https://www.amazon.de/s?k={name}");
+            answer(question_open(&search, &sites), &mut sites);
+            for (role, control, dialog, page) in [
+                (
+                    "link",
+                    "Natural Elements L-Carnitin 120 Kapseln",
+                    false,
+                    &*search,
+                ),
+                (
+                    "button",
+                    "In den Einkaufswagen",
+                    false,
+                    "https://www.amazon.de/dp/B0?keywords=x",
+                ),
+                (
+                    "button",
+                    "Add to basket",
+                    false,
+                    "https://www.amazon.de/dp/B0?keywords=x",
+                ),
+                (
+                    "button",
+                    "Nein, danke",
+                    true,
+                    "https://www.amazon.de/dp/B0?keywords=x",
+                ),
+                (
+                    "link",
+                    "Zum Einkaufswagen",
+                    false,
+                    "https://www.amazon.de/cart/smart-wagon",
+                ),
+            ] {
+                let mut t = target(role, control);
+                (t.dialog, t.page) = (dialog, Some(page.into()));
+                answer(question(&t, &Action::Press, &sites), &mut sites);
+            }
+        }
+        assert_eq!(asked.len(), 1, "{asked:#?}");
+        assert!(asked[0].contains("www.amazon.de"));
+    }
+
+    #[test]
+    fn hands_open_addresses_only_on_an_allowed_site() {
+        let sites = HashSet::from(["https://www.amazon.de".to_string()]);
+        let open = |address: &str| question_open(address, &sites);
+        for free in [
+            "s?k=usb",
+            "dp/B0ABC?th=1",
+            "s?k=payment+terminal",
+            "gp/cart/view.html",
+        ] {
+            assert!(
+                open(&format!("https://www.amazon.de/{free}")).is_none(),
+                "{free}"
+            );
+        }
+        assert!(open("https://WWW.amazon.de/s?k=usb").is_none());
+        for (address, remembered) in [
+            ("https://www.amazon.de.evil.example/s?k=usb", true),
+            ("https://evil.example/www.amazon.de", true),
+            ("https://amazon.de/s?k=usb", true),
+            ("https://smile.amazon.de/s?k=usb", true),
+            ("http://www.amazon.de/s?k=usb", true),
+            ("https://www.amazon.de:8443/s?k=usb", true),
+            ("https://www.amazon.de/checkout/p/1", false),
+            ("https://www.amazon.de/gp/buy/spc", false),
+            ("https://www.amazon.de/%63heckout", false),
+            ("https://www.amazon.de/ap/password", false),
+            ("https://www.amazon.de/settings/tokens", false),
+            ("https://www.amazon.de/files/setup.exe", false),
+            ("https://www.amazon.de/files/setup%2Eexe?x=1", false),
+            ("https://www.amazon.de/download?id=1", false),
+            ("https://www.amazon.de/url?q=https://evil.example/", false),
+            (
+                "https://www.amazon.de/url?q=https%3A%2F%2Fevil.example",
+                false,
+            ),
+        ] {
+            let q = open(address).expect(address);
+            assert_eq!(q.site.is_some(), remembered, "{address}");
+        }
+        // The yes for an address is the one for the site, and a no is a no.
+        let mut h = hands(true);
+        h.sites.clear();
+        let _ = h.call(
+            "open_app",
+            &json!({ "target": "https://shop.example/s?k=usb" }),
+        );
+        assert_eq!(h.sites, HashSet::from(["https://shop.example".to_string()]));
+        assert!(!asks(&target("button", "Add to basket"), Action::Press));
+    }
+
+    #[test]
+    fn hands_remember_a_yes_for_one_unknown_dialog_button() {
+        let mut sites = HashSet::new();
+        let mut t = target("button", "Bold");
+        t.dialog = true;
+        let q = question(&t, &Action::Press, &sites).unwrap();
+        assert!(q.text.contains("Bold") && q.text.contains("shop.example"));
+        sites.extend(q.site);
+        assert!(question(&t, &Action::Press, &sites).is_none());
+        let asks = |t: &Target| question(t, &Action::Press, &sites).is_some();
+        let other = |change: fn(&mut Target)| {
+            let mut t = t.clone();
+            change(&mut t);
+            t
+        };
+        assert!(asks(&other(|t| t.name = "Go ahead".into())));
+        assert!(
+            asks(&other(|t| t.name = "Close".into())),
+            "no yes for the site"
+        );
+        assert!(asks(&other(
+            |t| t.page = Some("https://other.example/".into())
+        )));
+        assert!(asks(&other(
+            |t| t.page = Some("https://shop.example/checkout".into())
+        )));
+        assert!(asks(&other(
+            |t| t.frames = vec!["https://evil.example/".into()]
+        )));
+        // A switch with a harmless name goes with the site.
+        t.toggle = true;
+        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
+        assert_eq!(q.site.as_deref(), Some("https://shop.example"));
     }
 
     /// The yes was for an ordinary press; meanwhile the page has moved on to the checkout.
@@ -1423,7 +1772,8 @@ mod tests {
             assert!(carries_data(asks), "{asks}");
         }
         let long = format!("https://google.com-{}.evil.example/x", "a".repeat(90));
-        assert!(question_open(&long).contains(".evil.example?"));
+        let q = question_open(&long, &HashSet::new()).unwrap();
+        assert!(q.text.contains(".evil.example "), "{}", q.text);
         let mut h = hands(false);
         let open = json!({ "target": "https://evil.example/?q=text" });
         assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
@@ -1526,7 +1876,7 @@ mod tests {
                 ("basket", basket(sample::BASKETS[i]), [2, 1, 1][i]),
                 ("order", whole, [5, 4, 4][i]),
                 ("read", read(sample::READS[i]), 1),
-                ("mail", mail(sample::MAILS[i]), 2),
+                ("mail", mail(sample::MAILS[i]), 3),
                 ("note", note(sample::NOTES[i]), 2),
             ] {
                 let asked = count(&steps);

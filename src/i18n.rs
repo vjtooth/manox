@@ -136,7 +136,6 @@ pub const RISKY: &[&str] = &[
     "delete",
     "deploy",
     "discard",
-    "don",
     "download",
     "empty",
     "erase",
@@ -151,7 +150,6 @@ pub const RISKY: &[&str] = &[
     "overwrite",
     "pay$",
     "permanently",
-    "place",
     "post$",
     "publish",
     "purchase",
@@ -198,7 +196,6 @@ pub const RISKY: &[&str] = &[
     "подел",
     "подпис",
     "подтверд",
-    "покуп",
     "принять",
     "разреш",
     "сброс",
@@ -233,7 +230,6 @@ pub const RISKY: &[&str] = &[
     "teilen",
     "überweis",
     "veröffentlich",
-    "zahl",
     "zurücksetz",
     "zustimm",
     "activat",
@@ -248,12 +244,39 @@ pub const RISKY: &[&str] = &[
     "verbind",
     "absend",
     "abschick",
-    "abschließ",
-    "abschliess",
     "einreich",
     "einverstanden",
     "kasse",
     "kündig",
+    "invite$",
+    "пригласить$",
+    "einladen$",
+    "don$",
+    "покупка$",
+    "покупку$",
+    "place$",
+    "zahlen$",
+    "zahlung",
+    "abschließen$",
+    "abschliessen$",
+    "donate$",
+    "donation$",
+    "upgrade$",
+    "renew$",
+    "rent$",
+    "redeem",
+    "trust$",
+    "приобрет",
+    "продлить$",
+    "арендов",
+    "забронир",
+    "пожертв",
+    "доверять$",
+    "mieten$",
+    "spenden$",
+    "verlängern$",
+    "reservieren$",
+    "vertrauen$",
 ];
 /// The same, but on a web page one yes for the site covers them. Everywhere else they ask every time.
 pub const ORDINARY: &[&str] = &[
@@ -296,6 +319,10 @@ pub const ORDINARY: &[&str] = &[
     "starten",
     "übernehm",
     "weiter",
+    "done$",
+    "einkaufswagen$",
+    "warenkorb$",
+    "корзину$",
 ];
 /// Ordinary words that ask every time in a dialog: there they can be the yes to anything.
 pub const ONWARD: &[&str] = &[
@@ -306,81 +333,295 @@ pub const ONWARD: &[&str] = &[
     "дальше$",
     "продолж",
     "weiter",
+    "fortfahr",
+    "fortsetz",
 ];
 /// Words for a change that alone needs no permission.
 pub const CHANGES: &[&str] = &[
+    "assign",
     "change",
     "edit",
+    "generat",
+    "new$",
+    "regenerat",
     "измен",
+    "назнач",
+    "новую$",
+    "новый$",
     "редакт",
+    "сгенер",
     "смен",
     "änder",
     "bearbeit",
+    "generier",
+    "neu$",
+    "neuen$",
+    "neuer$",
+    "neues$",
+    "zuweis",
 ];
-/// What asks every time together with a change, a switch or a dialog button.
+/// What asks every time together with a change, a switch or a dialog button: accounts, money, and who
+/// gets access.
 pub const SENSITIVE: &[&str] = &[
-    "account",
     "2fa",
+    "access$",
+    "account",
+    "admin",
     "agb$",
     "card$",
-    "factor",
+    "collaborator",
+    "credential",
+    "forwarding",
+    "key$",
+    "keys$",
     "login",
+    "member$",
+    "members$",
     "membership",
     "mfa",
     "newsletter",
+    "owner",
     "passkey",
     "passw",
     "payment",
+    "people$",
+    "permission",
+    "role$",
+    "roles$",
     "secur",
     "subscription",
     "terms",
+    "token",
     "trial",
+    "user$",
+    "users$",
+    "webhook",
+    "админ",
     "аккаунт",
     "безопас",
+    "вебхук",
+    "владел",
+    "доступ$",
+    "доступа$",
+    "доступы$",
+    "ключ$",
+    "ключа$",
+    "ключи$",
+    "людей$",
     "парол",
+    "пересыл",
     "подписк",
+    "пользовател",
     "рассыл",
+    "роли$",
+    "роль$",
     "счет$",
     "счёт$",
-    "услови",
+    "токен",
+    "условия$",
+    "условиями$",
+    "участник",
     "учетн",
     "учётн",
     "фактор",
     "abo$",
     "bedingung",
+    "benutzer",
+    "berechtig",
+    "eigentümer",
     "faktor",
     "konto",
     "kreditkarte",
     "mitglied",
+    "nutzer$",
+    "personen$",
     "probe$",
+    "rolle$",
+    "rollen$",
+    "schlüssel",
     "sicherheit",
+    "weiterleit",
+    "zugang$",
+    "zugangs",
+    "zugriff",
+    "abonnement",
+    "factor$",
+    "recovery",
+    "ssh$",
+    "trusted$",
+    "восстановлен",
+    "доверенн",
+    "wiederherstell",
+    "vertrauenswürdig",
 ];
-/// Parts of a page address where money or the safety of an account is at stake.
+/// Harmless with "open" or "new", but these ask every time together with `UPDATES`: the way into an
+/// account, a card, a contract.
+pub const DETAILS: &[&str] = &[
+    "email",
+    "mail$",
+    "mobile",
+    "phone",
+    "plan$",
+    "telephone",
+    "карту$",
+    "карты$",
+    "почт",
+    "тариф",
+    "телефон",
+    "handy",
+    "tarif",
+    "telefon",
+];
+/// See `DETAILS`.
+pub const UPDATES: &[&str] = &[
+    "add$",
+    "change",
+    "edit",
+    "update",
+    "upgrad",
+    "добав",
+    "измен",
+    "обнов",
+    "привяз",
+    "редакт",
+    "смен",
+    "aktualisier",
+    "änder",
+    "bearbeit",
+    "hinzufüg",
+    "wechsel",
+];
+/// Parameters of an address with the words of a search. They tell nothing about the page.
+pub const SEARCH_PARAMETERS: &[&str] = &[
+    "field-keywords",
+    "k",
+    "keywords",
+    "q",
+    "query",
+    "s",
+    "search",
+    "search_query",
+    "sprefix",
+    "suche",
+    "text",
+];
+/// Parts of an address that loads a file.
+pub const DOWNLOADS: &[&str] = &["download$", "downloads$"];
+/// Anywhere in the address of a page: money or the safety of an account is at stake.
 pub const SENSITIVE_PLACES: &[&str] = &[
+    "billing", "checkout", "oformlen", "oplat", "payment", "zahlung",
+];
+/// In the host of a page or frame: it takes payments.
+pub const PAYMENT_HOSTS: &[&str] = &["adyen", "braintree", "klarna", "paypal", "stripe"];
+/// Like `SENSITIVE_PLACES`, but as words of a short part of the address. In a long one they belong to a title.
+pub const SENSITIVE_PARTS: &[&str] = &[
     "2fa",
-    "billing",
-    "buy$",
-    "checkout",
-    "gocheckout",
-    "mfa",
-    "oformit",
-    "oformlen",
-    "oplat",
-    "order$",
-    "parol",
-    "password",
-    "passwort",
-    "pay$",
-    "payment",
-    "paypal",
-    "purchase",
-    "security",
     "bestellen$",
     "bestellung$",
     "bezahl",
+    "buy$",
     "kasse",
-    "sicherheit",
+    "mfa",
+    "oformit",
+    "order$",
+    "parol",
+    "pay$",
+    "purchase",
     "zahl",
+    "password",
+    "passwort",
+    "security",
+    "sicherheit",
+    "2sv",
+    "factor$",
+    "recovery",
+    "signin",
+];
+/// Short parts of the address of a page that gives others access.
+pub const ACCESS_PLACES: &[&str] = &[
+    "access$",
+    "admins",
+    "collaborators",
+    "credentials",
+    "forwarding",
+    "fwdandpop",
+    "keys$",
+    "members$",
+    "permissions",
+    "roles$",
+    "ssh$",
+    "tokens",
+    "webhooks",
+    "account$",
+    "emails$",
+];
+/// Names that give the access on such a page.
+pub const GRANTS: &[&str] = &[
+    "add$",
+    "apply",
+    "create",
+    "enable",
+    "generat",
+    "new$",
+    "save",
+    "turn$",
+    "update",
+    "включ",
+    "добав",
+    "обнов",
+    "примен",
+    "созда",
+    "сохран",
+    "сгенер",
+    "aktualisier",
+    "anwend",
+    "einschalt",
+    "erstell",
+    "generier",
+    "hinzufüg",
+    "speicher",
+    "übernehm",
+];
+/// First words of a name that finishes something. On links they count only at a checkout: they also
+/// begin titles.
+pub const FINISHES: &[&str] = &[
+    "complete",
+    "finish",
+    "reserve",
+    "завершить",
+    "fertigstellen",
+];
+/// Whole names that refuse an offer or go on shopping, without punctuation. No bare "no": it can
+/// drop a draft.
+pub const REFUSALS: &[&str] = &[
+    "decline",
+    "dismiss",
+    "maybe later",
+    "no thank you",
+    "no thanks",
+    "not now",
+    "reject",
+    "reject all",
+    "skip",
+    "не сейчас",
+    "нет спасибо",
+    "отклонить",
+    "отклонить все",
+    "позже",
+    "пропустить",
+    "ablehnen",
+    "alle ablehnen",
+    "jetzt nicht",
+    "nein danke",
+    "nicht jetzt",
+    "später",
+    "überspringen",
+    "не надо",
+    "не нужно",
+    "continue shopping",
+    "keep shopping",
+    "продолжить покупки",
+    "weiter einkaufen",
 ];
 /// Whole names that leave a dialog without doing what it asks.
 pub const SAFE_IN_DIALOG: &[&str] = &["cancel", "отмена", "abbrechen"];
@@ -482,11 +723,20 @@ pub fn ask_lines(text: &str, field: &str, place: &str) -> String {
     format!("Ввести строки «{text}» и Enter в поле «{field}» {place}?")
 }
 
-/// The yes covers all ordinary presses and typing on that site.
+/// The yes covers all ordinary presses, typing and addresses on that site.
 pub fn ask_ordinary(first: &str, place: &str) -> String {
     format!(
-        "Разрешить обычные действия {place} до конца задачи? Покупку, отправку и удаление Manox спросит отдельно. Сначала: {first}"
+        "Разрешить {place} до конца задачи нажатия, ввод текста и открытие адресов? Покупку, отправку и удаление Manox спросит отдельно. Сначала: {first}"
     )
+}
+
+/// The yes covers this button on that site.
+pub fn ask_button(name: &str, place: &str) -> String {
+    format!("Нажимать «{name}» {place} до конца задачи?")
+}
+
+pub fn first_open(address: &str) -> String {
+    format!("открыть {address}")
 }
 
 pub fn first_press(name: &str) -> String {
@@ -577,7 +827,27 @@ pub mod sample {
     /// About as long as a question gets.
     pub const ASK_FRAMES: &str = "Ввести строки «Здравствуйте! Встреча переносится на че…» и Enter в поле «Комментарий к заказу для мага…» на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example; есть и другие сайты)?";
     /// As long as the question about a whole site can get.
-    pub const ASK_SITE: &str = "Разрешить обычные действия на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example) до конца задачи? Покупку, отправку и удаление Manox спросит отдельно. Сначала: нажать «Добавить товар и перейти к следующему ша…»";
+    pub const ASK_SITE: &str = "Разрешить на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example) до конца задачи нажатия, ввод текста и открытие адресов? Покупку, отправку и удаление Manox спросит отдельно. Сначала: нажать «Добавить товар и перейти к следующему ша…»";
+    /// Dialog buttons that ask every time, and such that do not.
+    #[cfg(test)]
+    pub const EVERY_TIME: &[&str] = &[
+        "Ja",
+        "Да",
+        "ОК",
+        "Продолжить",
+        "Изменить почту",
+        "Добавить карту",
+        "Подтвердить покупку",
+    ];
+    #[cfg(test)]
+    pub const NOT_EVERY_TIME: &[&str] = &[
+        "Не сейчас",
+        "Не надо",
+        "Нет, спасибо",
+        "Продолжить покупки",
+        "Закрыть",
+        "Открыть карту",
+    ];
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";
     /// Names of controls in the order of the steps of `hands_ask_seldom_in_real_tasks`: English,

@@ -45,7 +45,7 @@ Manox SHALL decide from the live control, not from the worker's words, whether a
 - **THEN** Manox asks
 
 ### Requirement: Accounts, dialogs and checkouts
-Manox SHALL also ask every time for a change, switch or dialog button that names an account, a password, a payment, a subscription or terms; for the bare yes of a dialog (yes, OK, continue); and, outside web pages, for every dialog button other than cancel. On a page whose address tells of a checkout, a payment or account security it SHALL ask for every button, except those that only go back or cancel.
+Manox SHALL also ask every time for a change, switch or dialog button that names an account, a password, a payment, a subscription, terms, or who gets access (members, keys, tokens, forwarding); for changing or adding an e-mail address, phone, card or plan; and for the bare yes of a dialog. On a page whose address tells of a checkout, a payment or a sign-in it SHALL ask for every button, except those that only go back or cancel.
 
 #### Scenario: Unknown button at the checkout
 - **WHEN** the user has allowed the site, and the worker presses a button with an unknown name on a checkout page
@@ -56,7 +56,11 @@ Manox SHALL also ask every time for a change, switch or dialog button that names
 - **THEN** Manox asks for that press
 
 ### Requirement: One permission per site
-Manox SHALL ask before the first ordinary action on each site, and in each frame of another site, during a job: typing, or a press on a switch, a dialog button or a name such as add, open, save or close. The question SHALL say that the yes covers this site until the job ends. The yes SHALL NOT cover anything that asks every time, another site, or an app that is no web page.
+Manox SHALL ask before the first ordinary action on each site, and in each frame of another site, during a job: typing, opening an address there, or a press on a switch, a refusal or a name such as add, open, save or close. The question SHALL say that the yes covers presses, typing and addresses on this site until the job ends. The yes SHALL NOT cover anything that asks every time, another host or scheme, or an app that is no web page.
+
+#### Scenario: Three products by address
+- **WHEN** the worker opens three searches of one shop by address and puts a product of each into the basket
+- **THEN** Manox asks once, for the site
 
 #### Scenario: Shopping up to the basket
 - **WHEN** the worker searches a shop, presses "Add to basket" and then "No, thank you" in a dialog
@@ -70,8 +74,29 @@ Manox SHALL ask before the first ordinary action on each site, and in each frame
 - **WHEN** the page around the control becomes a checkout while the question about the site is open
 - **THEN** the yes presses nothing and is not remembered
 
+### Requirement: Unknown buttons of a dialog
+Manox SHALL ask for a dialog button on a web page whose name is neither ordinary nor a refusal. The yes SHALL cover this button on this site until the job ends, and nothing else.
+
+#### Scenario: Bold in a mail
+- **WHEN** the worker presses "Bold" twice in the dialog where a mail is written
+- **THEN** Manox asks once, and names the button
+
+### Requirement: Pages that give access
+On a page whose address tells of an account, keys, tokens, members or forwarding Manox SHALL ask every time for a switch and for a name such as add, create, edit or save, but not for one that only opens or closes something.
+
+#### Scenario: New key
+- **WHEN** the user has allowed the site, and the worker presses "Add" on its page of SSH keys
+- **THEN** Manox asks for that press
+
+### Requirement: Addresses on an allowed site
+Manox SHALL open an address on an allowed site without a question. It SHALL still ask every time if the address tells of a checkout, a payment, account security or access, if it loads a file or program, or if it contains the full address of another site.
+
+#### Scenario: Look-alike host
+- **WHEN** the user has allowed www.amazon.de, and the worker opens an address on www.amazon.de.evil.example
+- **THEN** Manox asks and names that host
+
 ### Requirement: Permission for text, keys and addresses
-Manox SHALL ask before the first text in each app built on a browser during a job, before a key that changes a value in the system settings, before replacing the text of a document or a long text in a field, before text in payment fields, before a line break in a field of one line, before Enter outside a search field, before Delete, and before opening a web address that could carry window text away.
+Manox SHALL ask before the first text in each app built on a browser during a job, before a key that changes a value in the system settings, before replacing the text of a document or a long text in a field, before text in payment fields, before a line break in a field of one line, before Enter outside a search field, before Delete, and before opening a web address that could carry window text to a site the user has not allowed.
 
 #### Scenario: New site
 - **WHEN** the worker types on a site for the first time in a job
@@ -113,7 +138,7 @@ The hands SHALL work within these known limits, which are accepted for v1:
 - **THEN** the window is shown without taking the front and stays shown
 
 ### Requirement: Accepted limits of a yes for a site
-The hands SHALL work within these limits, which are accepted for v1: a yes for a site covers all text typed there and all ordinary presses during the job, and a page can give a button with consequences a harmless name.
+The hands SHALL work within these limits, which are accepted for v1: a yes for a site covers all text typed there, all addresses and all ordinary presses during the job; a page can give a button with consequences a harmless name; an address can lead on to another site; and a question about a payment does not show the sum.
 
 #### Scenario: Harmless name
 - **WHEN** a button with consequences has an ordinary or unknown name on an allowed site, and the address of the page does not tell of a checkout, a payment or account security
