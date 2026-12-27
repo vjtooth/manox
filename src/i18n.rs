@@ -737,10 +737,14 @@ pub const LONE_ACTIONS: &[&str] = &[
     "subscribe",
     "transfer",
 ];
-/// Anywhere in the address of a checkout.
-pub const CHECKOUTS: &[&str] = &["checkout", "oformlen", "oformit"];
-/// The same for the payment itself.
-pub const PAYMENTS: &[&str] = &["oplat", "payment", "zahlung"];
+/// Anywhere in the address of a checkout or a payment.
+pub const CHECKOUTS: &[&str] = &[
+    "checkout", "oformlen", "oformit", "oplat", "payment", "zahlung",
+];
+/// Parts of the address of a checkout page about the delivery.
+pub const DELIVERY_PAGES: &[&str] = &[
+    "address", "adresse", "deliver", "dostavk", "liefer", "shipping", "versand",
+];
 /// The same as a whole part of the address or a label of the host.
 pub const PAY_PAGES: &[&str] = &["bestellen", "bezahlen", "buy", "kasse", "pay", "purchase"];
 /// In the host of a page or frame: it takes payments.
@@ -805,6 +809,9 @@ pub const OPEN: &[&str] = &["open$", "открыть$", "öffnen$"];
 pub const GETS: &[&str] = &["get$", "получить$", "abrufen$", "herunterladen$", "holen$"];
 /// Explorer's names for files that can run code.
 pub const PROGRAM_TYPES: &[&str] = &[
+    "console",
+    "консол",
+    "konsole",
     "addin",
     "anwendung",
     "app$",
@@ -1202,6 +1209,9 @@ pub mod sample {
     /// Types of files as Explorer names them, with a program behind them.
     #[cfg(test)]
     pub const PROGRAM_FILES: &[&str] = &[
+        "Microsoft Common Console Document",
+        "Документ консоли Microsoft",
+        "Microsoft Common Console-Dokument",
         "Application",
         "Shortcut",
         "Windows Batch File",

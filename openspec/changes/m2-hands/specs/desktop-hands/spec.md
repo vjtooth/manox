@@ -75,7 +75,7 @@ On a page or frame whose address tells of a checkout, a payment or a sign-in, Ma
 - **THEN** Manox asks
 
 #### Scenario: OK of a payment
-- **WHEN** the worker presses "OK" in a dialog of a checkout or on the page of the payment
+- **WHEN** the worker presses "OK" in a dialog of a checkout, or on a checkout page whose address does not tell of the delivery
 - **THEN** Manox asks
 
 ### Requirement: Files in Explorer

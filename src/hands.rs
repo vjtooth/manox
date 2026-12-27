@@ -342,13 +342,8 @@ fn pieces(word: &str) -> Vec<String> {
 
 /// The address of a checkout or a payment.
 fn pays(url: &str) -> bool {
-    takes_money(url) || address_has(url, |p| contains(p, i18n::CHECKOUTS))
-}
-
-/// The address of the payment itself.
-fn takes_money(url: &str) -> bool {
     address_has(url, |part| {
-        contains(part, i18n::PAYMENTS) || i18n::PAY_PAGES.contains(&&*stem(part).to_lowercase())
+        contains(part, i18n::CHECKOUTS) || i18n::PAY_PAGES.contains(&&*stem(part).to_lowercase())
     })
 }
 
@@ -563,8 +558,10 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
     let item = matches!(t.role, "link" | "row" | "cell");
     let explorer = t.window.app.eq_ignore_ascii_case(EXPLORER);
     if explorer && item {
-        // The name of a file says nothing about what it does: a program can be called "Cancel".
-        return file_runs(t.file_types.first().map_or("", String::as_str), &t.name);
+        // The name of a file says nothing about what it does: a program can be called "Cancel". A
+        // link there has no type of its own.
+        let kind = t.file_types.first().map_or("", String::as_str);
+        return t.role == "link" || file_runs(kind, &t.name);
     }
     // Opening a list, choosing a tab and entering a field change nothing by themselves.
     if matches!(t.role, "tab" | "field" | "combobox" | "document")
@@ -621,11 +618,11 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
                 || words(&name)
                     .last()
                     .is_some_and(|w| i18n::RISKY_FIRST.contains(w));
-            // The "OK" of a payment is the last step.
+            // An "OK" can pay, unless the page is about the delivery.
             let ok = name.trim() == "ok" || name.trim() == i18n::OK;
             let saves = is_one_of(&name, i18n::STEPS)
                 || matches!(name.trim(), "+" | "-" | "−" | "–")
-                || ok && !t.dialog && !t.addresses().any(takes_money);
+                || ok && !t.dialog && page_of_delivery(t);
             let chooses = switch
                 || t.role == "radio"
                 || !orders && (onward || has(i18n::SELECTS) || saves && !signs_in);
@@ -637,7 +634,7 @@ fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
 /// Explorer can hide the ending of a program, so a name without one asks. The end of "Setup 120.0" is
 /// none.
 fn file_runs(kind: &str, name: &str) -> bool {
-    if mentions(kind, i18n::PROGRAM_TYPES) {
+    if mentions(kind, i18n::PROGRAM_TYPES) || runs(name, false) {
         return true;
     }
     if mentions(kind, i18n::QUIET_TYPES) {
@@ -648,7 +645,12 @@ fn file_runs(kind: &str, name: &str) -> bool {
             && end.chars().all(char::is_alphanumeric)
             && end.contains(char::is_alphabetic)
     });
-    runs(name, false) || !document
+    !document
+}
+
+fn page_of_delivery(t: &Target) -> bool {
+    let page = t.page.as_deref().and_then(parts).unwrap_or_default();
+    page.iter().any(|p| contains(p, i18n::DELIVERY_PAGES))
 }
 
 /// A site for mail: there "Reply" only opens a draft, elsewhere it can publish.
@@ -1184,7 +1186,8 @@ mod tests {
             assert!(!press("checkout/address", name, false), "{name}");
         }
         for ok in ["OK", i18n::OK] {
-            assert!(press("checkout", ok, true) && press("checkout/payment", ok, false));
+            assert!(press("checkout/address", ok, true) && !press("checkout/address", ok, false));
+            assert!(press("checkout", ok, false) && press("checkout/payment", ok, false));
         }
         for name in i18n::sample::LAST_STEPS {
             for page in ["checkout/address", "checkout/payment"] {
@@ -1323,6 +1326,9 @@ mod tests {
                 "{name}"
             );
         }
+        let mut t = native("explorer", "row", "tool.msc");
+        t.file_types = vec!["Text Document".into()];
+        assert!(asks(&t, Action::Press), "the name of a program");
         // Explorer tells the type.
         for (kinds, asked) in [
             (i18n::sample::PROGRAM_FILES, true),
@@ -1344,6 +1350,9 @@ mod tests {
                 }
             }
         }
+        let mut t = native("explorer", "link", "Cancel");
+        t.file_types = vec![FOLDER.into()];
+        assert!(asks(&t, Action::Press), "the type is of another control");
         // Enter on the list starts what is selected.
         for role in ["group", "button"] {
             let t = native("explorer", role, "Items View");
