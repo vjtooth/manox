@@ -201,6 +201,14 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 info
             }),
         ),
+        (
+            "capsule-job-confirm-frames",
+            capsule_scene({
+                let mut info = with_job(idle(), "", true);
+                info.job.as_mut().unwrap().confirm = Some(asked(i18n::sample::ASK_FRAMES));
+                info
+            }),
+        ),
         ("capsule-job-speaking", Scene::Capsule(speaking_job)),
         (
             "capsule-job-no-network",

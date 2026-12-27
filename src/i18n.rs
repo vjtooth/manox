@@ -328,12 +328,22 @@ pub fn on_site(host: &str) -> String {
     format!("на сайте {host}")
 }
 
-/// Added to the place. `None`: the frame does not tell its address.
-pub fn in_frame(host: Option<&str>) -> String {
-    match host {
-        Some(host) => format!(" (вставка с сайта {host})"),
-        None => " (вставка с неизвестного адреса)".into(),
-    }
+/// Added to the place: frames, each inside the one before. `None`: it does not tell its address.
+/// `more`: there are other sites around the control too.
+pub fn in_frames(hosts: &[Option<String>], more: bool) -> String {
+    let names: Vec<String> = hosts
+        .iter()
+        .map(|host| match host {
+            Some(host) => format!("вставка с сайта {host}"),
+            None => "вставка с неизвестного адреса".into(),
+        })
+        .collect();
+    let more = if more {
+        "; есть и другие сайты"
+    } else {
+        ""
+    };
+    format!(" ({}{more})", names.join(", внутри неё "))
 }
 
 pub fn in_window(title: &str, app: &str) -> String {
@@ -441,6 +451,8 @@ pub mod sample {
     pub const ASK: &str = "Нажать «Удалить навсегда» в окне «Корзина — Проводник» (explorer)?";
     /// As long as a question can get.
     pub const ASK_LONG: &str = "Нажать клавишу Enter после текста «Здравствуйте! Встреча переносится на че…» на сайте …verwaltung.kundenportal-beispiel.example?";
+    /// About as long as a question gets.
+    pub const ASK_FRAMES: &str = "Ввести строки «Здравствуйте! Встреча переносится на че…» и Enter в поле «Комментарий к заказу для мага…» на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example; есть и другие сайты)?";
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";
 }

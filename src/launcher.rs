@@ -78,10 +78,11 @@ pub fn refused(name: &str) -> bool {
 pub fn allowed(target: &str) -> bool {
     if target.starts_with("https://") || target.starts_with("http://") {
         // A plain host only: browsers read `\`, `@`, `%` and an empty host in ways of their own, and
-        // the question must name the host they go to.
+        // the question must name the host they go to. ASCII only: letters of other alphabets can look
+        // the same, so such a host goes as `xn--`.
         let host = target.split(['/', '?', '#']).nth(2).unwrap_or_default();
-        let plain = |c: char| c.is_alphanumeric() || "-._:[]".contains(c);
-        return host.starts_with(|c: char| c.is_alphanumeric() || c == '[')
+        let plain = |c: char| c.is_ascii_alphanumeric() || "-._:[]".contains(c);
+        return host.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '[')
             && host.chars().all(plain)
             && !target.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"');
     }
@@ -143,6 +144,8 @@ mod tests {
             "GitHub Desktop",
             "pycharm64",
             "https://ya.ru/?q=a",
+            "https://ya.ru/?q=\u{e9}",
+            "https://xn--e1afmkfd.xn--p1ai/",
         ] {
             assert!(allowed(ok), "{ok}");
         }
@@ -153,6 +156,9 @@ mod tests {
             "https://google.com@evil.example/",
             "https://evil.example\\@google.com/",
             "https://evil%2eexample/",
+            // Cyrillic letters: one that looks like a Latin one, and a whole name.
+            "https://p\u{430}ypal.example/",
+            "https://\u{440}\u{444}.example/",
             " ",
             "C:\\x.exe",
             "..\\x",

@@ -372,3 +372,15 @@
 - `--selftest worker`, 10 runs one after another with the release build: 10 passed on `d9f88d0` (first action 1.2 to 2.2 s, 7.3 to 11.5 s in total; the number of `hello` tabs in Notepad went up by 10) and 10 on `0d93f7f` (first action 1.4 to 2.5 s, once 4.2 s, over the goal of 4 s; 8.3 to 12.0 s in total).
 - GitHub did not start the CI jobs for these commits (a billing problem of the account), so the Windows steps ran locally and macOS is not compiled.
 - Not checked: Chrome and Firefox, the Windows settings app, terminals of other editors, a real mouse press on the capsule (task 8.4, by the owner after the merge).
+
+## 2026-12-27 — M2: three small findings about the permission questions
+
+- Requested: fix three findings of the review after the merge of PR 4, each with a test, and nothing else.
+- Shipped:
+  - With frames inside frames the question names the outermost foreign frame and the one that gets the text. Before, the second one was missing. If there are further sites, the question says so and the yes is not remembered.
+  - From the security review of this change: a yes is not remembered either if a frame has an address the question cannot name (`chrome-extension://`), and after a yes every address around the control is compared, also those without a site.
+  - `open_app` takes only ASCII hosts, so letters that look alike cannot fake a name. Other alphabets go as `xn--`, and the refusal tells the worker so.
+  - An address without a host (`file:///`) is no site any more: typing on a local page asks every time. Before, one yes covered all local pages until the end of the job.
+  - The capsule shows up to 11 rows of a question instead of 7, because two frames made it longer than that. New scene `capsule-job-confirm-frames`.
+- Verified on Windows 11: `cargo test` on the merged `ed0ddb0` (101 passed); on this change the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing; the new scene looked at.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: nested frames in a real browser, macOS.
