@@ -56,6 +56,7 @@ OpenRouter, from its public model list and docs on 2026-12-27: `google/gemini-he
 
 1. **The core starts apps.** `open_app` keeps its checks and its question in the hands. Then the hands send the target over the existing loopback connection of `workers/ask.rs`, as a second kind of message next to the question. The core checks `launcher::allowed` again and starts `--launch <target>` itself. The core is outside every worker's process tree, so the app survives the job.
    - A message is one line, `<token> ask <question>` or `<token> open <target>`. One without its line break was cut off and does nothing: half an address is another address. The start has 60 s, like a question.
+   - `--launch` first changes to the system directory (`/` on macOS) and starts nothing if it cannot. Windows also looks for a bare name in the current directory. The one Manox was started from can be a download folder, and `<app data>/work` is writable for the processes of the job, which run as the user.
    - This applies to all workers: one path, and `JOB_OBJECT_LIMIT_BREAKAWAY_OK` is removed, which closes a gap M2 had accepted.
    - Rejected: the hands as an HTTP server in the core. A hanging app could then block Manox (M2 design decision 11).
    - Rejected: a different path for Codex only. It would be tested less than the common one.

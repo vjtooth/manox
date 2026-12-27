@@ -126,6 +126,22 @@ pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
     Ok(cmd)
 }
 
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+}
+
+/// Only administrators can write there. Asked from Windows, because a variable can be changed.
+pub fn system_dir() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0u16; 260];
+    // SAFETY: the pointer and the size, in characters, match the buffer.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    // 0 is a failure; more than the buffer is the size it would need.
+    let path = buffer.get(..len).filter(|p| !p.is_empty())?;
+    Some(std::ffi::OsString::from_wide(path).into())
+}
+
 /// Opens an app by name or a web page, like the Run dialog. Never passes arguments.
 pub fn shell_open(target: &str) -> bool {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;

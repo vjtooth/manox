@@ -45,6 +45,11 @@ pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
     Ok(cmd)
 }
 
+/// Only root can write there.
+pub fn system_dir() -> Option<std::path::PathBuf> {
+    Some("/".into())
+}
+
 /// Opens an app by name or a web page. Never passes arguments.
 pub fn shell_open(target: &str) -> bool {
     let mut cmd = std::process::Command::new("open");
