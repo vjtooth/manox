@@ -2,27 +2,28 @@
 
 ## Why
 
-When the owner asks by voice to find something on the internet, the talker delegates a job, and the worker opens a search page in the browser and reads it there. That is slow, takes over a browser window and gives the worker foreign text while it can act on the desktop. The voice model has a web search of its own; it should search and answer.
+When the owner asks by voice to find something on the internet, the talker delegates a job, and the worker opens a search page in the browser and reads it there. That is slow, takes over a browser window and gives the worker foreign text while it can act on the desktop. The owner wants the request to go to a strong Gemini text model that searches with Google and prepares the answer, for example "поищи информацию про лучшие геймерские клавиатуры, которые продаются в Германии".
 
 ## What Changes
 
-- The talker (Gemini Live) gets Google Search as a built-in tool, next to its task tools. A question to the internet is answered by voice, without a job, a worker or a browser.
-- Its instructions say which requests are a search and which need the browser or an app.
-- Nothing new on the screen: no queries, sources or search suggestions. Decided by the owner on 2026-12-28. Google's terms ask for the suggestions (design, "Google's terms"); the owner has to settle that before a release.
-- Text from the web cannot start a task: the block that exists for worker reports also applies to a turn with a search.
-- No question to the user for a search.
+- The talker gets a function `web_search`. It only passes the request on. Manox sends it to `gemini-helium` with Google Search, using the Gemini key it already has.
+- The voice says at once that it is searching, and the conversation goes on. When the answer is there, the voice sums it up in two to four sentences.
+- The Conversation tab shows the full answer, the sources as links and one small line "Поиск Google: …" with the queries. The capsule shows that a search runs, and the line while the answer is spoken.
+- A search can be cancelled by voice or button, ends after 60 s, and names a clear reason when it fails. It is listed in the Jobs tab with its step and time, and does not stop a running job.
+- "Найди и запиши в Блокнот" stays one job. Its first step is the same search; the worker then gets the answer as marked data.
+- Text from the web cannot start a task or another search.
 
 Not in this change:
 
-- Web search or page reading for the workers. Claude Code keeps `--tools ""`, Codex keeps web search disabled, helium gets no search plugin.
-- Reading whole pages (WebFetch), a choice of search engine, a switch in Settings, a search history.
-- A search and an action in one request ("find the price and write it into Notepad"). It stays one job for the worker, as today.
+- Web search or page reading for the workers. Claude Code keeps `--tools ""`, Codex keeps web search disabled.
+- The search that is built into the voice model. An earlier version of this plan used it; the owner chose the strong model on 2026-12-28.
+- OpenRouter for the search, a choice of model or search engine, a switch in Settings, follow-up questions with the history of earlier searches, a history on disk.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `web-search`: answering questions from the internet by voice, and keeping text from the web away from the desktop.
+- `web-search`: answering questions from the internet with a strong text model, showing the answer and its sources, and keeping text from the web away from the desktop.
 
 ### Modified Capabilities
 
@@ -30,7 +31,9 @@ None in `openspec/specs/`. `m2-hands` (not archived) says that worker text canno
 
 ## Impact
 
-- Code: `talker/protocol.rs` (setup, parser), `voice.rs` (block), `i18n.rs` (instructions). No new dependency, setting or key. `jobs.rs`, `hands.rs`, `workers/` and `ui/` do not change.
-- Cost: Google bills searches per query. By its price list 5,000 a month are free on the paid tier, then $14 per 1,000 (design, "Cost").
-- Privacy: the search queries go to Google, which already receives the whole conversation.
-- Other work: no conflict with pull requests 10 and 11 or with `job-history`. Start after pull request 12, which rewrites `i18n.rs`.
+- Code: a new `search.rs` (request, parser, errors); `talker/protocol.rs` (two function descriptions and `web_search`), `voice.rs` (call, report, block), `jobs.rs` (search beside a job and as its first step), `i18n.rs`, `ui/capsule.rs`, `ui/mod.rs`, `ui/panel.rs`, `ui/scenes.rs`.
+- Dependency: `reqwest`, exactly as task 3.1 of `m3-worker-choice` plans it. The change that is built first adds it, the other one uses it.
+- Key: the existing Gemini key. Google offers this search on the **paid tier** only. Whether the owner's key is on it is checked by the probe.
+- Cost: about $0.02 to $0.06 for a question like the keyboards, estimate; about $0.07 more once the 5,000 free queries of a month are used up (design, "Cost").
+- Privacy: only the text of the request goes to Google, without the conversation.
+- Other work: start after pull request 12, which rewrites `i18n.rs`. `job-history` changes the same rows of the Jobs tab; the second one adapts.

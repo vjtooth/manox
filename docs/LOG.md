@@ -444,3 +444,10 @@
 - The display is out of the plan, so the UI does not change. Google's terms ask for the search suggestions next to such an answer; the wording is in the design, and the owner has to settle it before a release.
 - Corrected: sources do come for some searches. The first session had none.
 - Verified: one session, six text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found price was right.
+
+## 2026-12-28 — Web search: a strong model searches
+
+- Requested by the owner: the voice model only passes the request on, for example "поищи информацию про лучшие геймерские клавиатуры, которые продаются в Германии"; a strong Gemini model searches with Google and prepares the answer. Before that, on the same day: one small line "Поиск Google: …" under the answer, which opens the results on a press.
+- Shipped, in the plan only: `web_search` through `gemini-helium` with the existing key; summary by voice, full answer with sources in the window; cancel, 60 s limit and errors; a search beside a job and as its first step. The line stays. The fixture of the first probe is removed, because the search in the voice model is no longer used.
+- Checked in the documentation of Google: this search needs the paid tier; sources come with the answer; no page states a time. A line of our own is not enough by the documentation, and passing the answer to Claude Code or Codex is not on the list of allowed copies. Both are open before Manox is given to others.
+- Verified: `openspec validate --all --strict`. No build and no live request. Cost and time in the design are estimates until task 1.1.
