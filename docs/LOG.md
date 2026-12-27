@@ -422,3 +422,20 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — M2: ask only before what is hard to undo
+
+- Requested by the owner after trying the build of PR 9 (`8c5eed8`): it still asked all the time, for example to open `www.amazon.de/s?k=tastatur…`. New rule, as in Freefall and Opensky: ordinary actions without a question, a question only before what is hard to undo.
+- Cause, found in the code: a yes for a site lived in the hands process. Every `delegate_task` of the talker starts a new job with a new process and an empty list, so every spoken request asked again.
+- Shipped:
+  - The yes for a site and for a dialog button is gone, with its texts, tests and the scene `capsule-job-confirm-site`. The capsule shows up to 11 rows of a question again.
+  - Silent: sites and pages, presses also with an unknown name, typing, switches, baskets, cookies, dialog buttons, saving, ordinary programs, and going to the checkout.
+  - Every time: buying, ordering, paying; sending and publishing; deleting; terms and subscriptions; signing in, passwords, access, keys, members; downloading, installing and starting files; security in the Windows settings; replacing more than 200 characters; an address that does such a thing by itself.
+  - On a checkout page a button without a name or with an unknown one asks. Delivery, payment method, "Back" and "Next" do not, so a whole order asks once.
+  - The false questions from the review of PR 9 are gone: Google Maps, `/deleteditems`, `vue.js`, `phone-cases`, `mail/u/0`.
+  - Unchanged: terminals, password managers and password fields are refused, the control is checked again after a yes, and after a no the job only looks.
+- `AGENTS.md` said "when in doubt, ask". It now states the new rule.
+- Questions per task in `hands_ask_seldom_in_real_tasks`, the same in English, Russian and German: three products into the basket 0, price filter 0, reading a site 0, video search 0, a Notepad document saved under a new name 0, a mail 1, an order 1. The names of the controls are typical ones, not read from live sites.
+- The risk that grew: a harmful page can mislead the worker to press ordinary buttons and to send text it has read to a site, without a question. Text in an address is not checked, because the hands do not know which sites the user named. All limits are in the risks of the design.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 101 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: the new rule in a real browser and on macOS. The owner has a build to try (task 8.8).

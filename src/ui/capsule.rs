@@ -15,7 +15,7 @@ const TWO_LINES: (f32, f32) = (320.0, 68.0);
 /// Added below the lines while a question is open.
 const BUTTONS: f32 = 56.0;
 const ROW: f32 = 18.0;
-const ROWS_MAX: usize = 13;
+const ROWS_MAX: usize = 11;
 const AMBER: u32 = 0xffb340;
 
 /// Only the end of a long answer is shown.
