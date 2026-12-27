@@ -109,6 +109,8 @@ fn command(program: &Path, work: &Path) -> Command {
         .args(["--setting-sources", "", "--disable-slash-commands"])
         .arg("--no-session-persistence")
         .args(["--append-system-prompt", RULES])
+        // It would give up a call before the time in `mcp.json`.
+        .env_remove("CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT")
         .current_dir(work)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -128,6 +130,9 @@ fn prepare_work_dir() -> std::io::Result<PathBuf> {
             "command": std::env::current_exe()?,
             "args": ["--mcp-hands"],
             "env": { ask::ENV: format!("${{{}}}", ask::ENV) },
+            // As long as the job may take, whatever the user's environment says: a call given up
+            // while its question is open could still act on a late yes.
+            "timeout": super::LIMIT.as_millis() as u64,
         },
     }});
     std::fs::write(dir.join("mcp.json"), config.to_string())?;

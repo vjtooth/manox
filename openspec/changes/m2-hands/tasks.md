@@ -72,8 +72,9 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 8.1 `hands.rs` and `platform/windows/hands.rs`: tools, private windows, background work. Verify with `cargo test hands_` and by hand on Notepad and a page in Edge behind another window.
 - [x] 8.2 The question: rules, `workers/ask.rs`, `Jobs::answer`, capsule and Jobs tab, with scenes. Verify with `cargo test hands_ask`, `ask_`, `jobs_`, `ui_`, and with the real Claude Code for a yes and a no.
 - [x] 8.3 Remove DeskDive from the code, the texts, `--diagnose` and CI.
-- [ ] 8.4 Check by hand: a voice task with a question, "Разрешить" and "Нет" in the real capsule, typing in another window meanwhile.
+- [ ] 8.4 Check by hand: a voice task with a question, "Разрешить" and "Нет" in the real capsule, typing in another window meanwhile. The owner does this right after the merge of PR 4 (their decision, 2026-12-27); it does not block the merge.
 - [ ] 8.5 Run `manox --selftest worker` 10 times with the new hands: at least 9 pass.
+- [x] 8.6 Close the findings of the security and correctness reviews of PR 4. Verify with `cargo test hands_`, `jobs_`, `ui_`, and live on a test page in Edge, a harmless download, the terminal of VS Code, and a late answer with the real Claude Code.
 
 ## Workflow follow-up
 

@@ -4,6 +4,7 @@
 //! This code, not the model, decides which actions need the user's permission, from the live name
 //! of the control. It asks the core (`workers/ask.rs`); no answer means no.
 
+use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
 use base64::Engine;
@@ -32,6 +33,41 @@ const HIDDEN_APPS: &[&str] = &[
     "protonpass",
     "windowsterminal",
 ];
+/// Windows settings; store apps share the name of their frame.
+const SETTINGS_APPS: &[&str] = &["applicationframehost", "control", "systemsettings"];
+/// Pages of the web and of apps built on a browser. All others belong to the browser itself.
+const PAGE_SCHEMES: &[&str] = &["http", "https", "app", "vscode-file"];
+/// Extensions of files that run code when they are opened.
+const PROGRAMS: &[&str] = &[
+    "app",
+    "appinstaller",
+    "appx",
+    "bat",
+    "cmd",
+    "command",
+    "cpl",
+    "dmg",
+    "exe",
+    "hta",
+    "jar",
+    "js",
+    "jse",
+    "lnk",
+    "msc",
+    "msi",
+    "msix",
+    "pif",
+    "pkg",
+    "ps1",
+    "reg",
+    "scr",
+    "url",
+    "vbe",
+    "vbs",
+    "wsf",
+];
+/// Replacing more text than this asks: it can be somebody's draft.
+const REPLACE_MAX: usize = 200;
 /// The desktop shell: a press there can start any program.
 const SHELL_APPS: &[&str] = &[
     "explorer",
@@ -73,7 +109,18 @@ pub struct Target {
     pub name: String,
     pub dialog: bool,
     pub password: bool,
-    pub has_text: bool,
+    /// What a field holds.
+    pub text: String,
+    /// Takes several lines. Elsewhere a line break can act like Enter.
+    pub multiline: bool,
+    /// A command line inside another app, such as a code editor.
+    pub terminal: bool,
+    /// It switches something on or off.
+    pub toggle: bool,
+    /// In a window of a browser, or of an app built on one.
+    pub browser: bool,
+    /// The address of the page around the control, empty if the page does not tell it.
+    pub page: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -148,72 +195,167 @@ fn mentions(name: &str, stems: &[&str]) -> bool {
         })
 }
 
+/// Whether `name` names a file that runs when it is opened.
+fn runs(name: &str) -> bool {
+    name.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric() && c != '.')
+        .any(|word| {
+            let word = word.trim_matches('.');
+            word.rsplit_once('.')
+                .is_some_and(|(_, ext)| PROGRAMS.contains(&ext))
+        })
+}
+
+impl Target {
+    /// `scheme://host` of the page the control is on. Empty: a page of a browser without a usable
+    /// address. `None`: not on a page.
+    fn site(&self) -> Option<&str> {
+        let url = self.page.as_deref()?;
+        let named = url.split_once("://").filter(|(scheme, _)| {
+            let plain = |c: char| c.is_ascii_alphanumeric() || "+-.".contains(c);
+            !scheme.is_empty() && scheme.chars().all(plain)
+        });
+        let Some((scheme, rest)) = named else {
+            return self.browser.then_some("");
+        };
+        let host = rest.find(['/', '?', '#', '\\']).unwrap_or(rest.len());
+        Some(&url[..scheme.len() + 3 + host])
+    }
+
+    /// Part of the browser itself: its address bar, downloads, suggestions and settings.
+    fn in_browser_itself(&self) -> bool {
+        self.browser
+            && !self
+                .site()
+                .and_then(|s| s.split_once("://"))
+                .is_some_and(|(scheme, _)| PAGE_SCHEMES.contains(&scheme))
+    }
+
+    /// Where the control is, for a question. A page chooses its own title, but not its address.
+    fn place(&self) -> String {
+        match self.site().and_then(|s| s.split_once("://")) {
+            Some(("http" | "https", host)) => i18n::on_site(&host_end(host)),
+            _ => i18n::in_window(
+                &quoted(&self.window.title, 30),
+                &quoted(&self.window.app, 20),
+            ),
+        }
+    }
+
+    /// Whether this is still what the user was asked about.
+    fn same(&self, other: &Self) -> bool {
+        let key = |t: &Self| (t.window.id, t.role, t.dialog, t.toggle, t.password);
+        key(self) == key(other)
+            && self.name == other.name
+            && self.text == other.text
+            && self.site() == other.site()
+    }
+}
+
+struct Question {
+    text: String,
+    /// A yes covers all further typing on this site.
+    site: Option<String>,
+}
+
 /// The question for the user, or `None` when the action needs no permission. When in doubt it asks:
-/// this list of words is not complete, and a page can name a button as it likes.
-fn question(t: &Target, action: &Action) -> Option<String> {
+/// this list of words is not complete, and a page can name a button as it likes. `sites`: where the
+/// user has already allowed typing.
+fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Question> {
     let app = t.window.app.to_lowercase();
     let shell = SHELL_APPS.contains(&app.as_str());
-    let ask = match action {
+    let own = t.in_browser_itself();
+    let place = t.place();
+    let text = match action {
         Action::Press => {
             // Opening a list, choosing a tab and entering a field change nothing by themselves.
             let harmless = matches!(t.role, "tab" | "field" | "combobox" | "document");
             // The whole name: "Cancel subscription" is no way out.
             let name = t.name.trim().to_lowercase();
             let leaves = t.dialog && i18n::SAFE_IN_DIALOG.contains(&name.as_str());
-            !leaves
-                && (mentions(&t.name, i18n::RISKY)
-                    || !harmless
-                        && (t.name.is_empty()
-                            || shell
-                            || t.dialog && matches!(t.role, "button" | "link" | "menuitem")))
+            let moves = own && t.role == "tab"
+                || t.role == "button"
+                    && !t.dialog
+                    && !shell
+                    && i18n::QUIET_BUTTONS.contains(&name.as_str());
+            let settings = SETTINGS_APPS.contains(&app.as_str());
+            let switch = (t.toggle || t.role == "checkbox")
+                && (settings || t.browser || t.site().is_some())
+                || settings && t.role == "radio";
+            let asks = mentions(&t.name, i18n::RISKY)
+                || runs(&t.name)
+                || switch
+                || !harmless
+                    && (name.is_empty()
+                        || shell
+                        || own
+                        || t.dialog && matches!(t.role, "button" | "link" | "menuitem"));
+            (asks && !leaves && !moves).then(|| i18n::ask_press(&quoted(&t.name, 40), &place))?
         }
-        Action::Write { replace, .. } => {
-            mentions(&t.name, i18n::RISKY_FIELDS) || *replace && t.role == "document" && t.has_text
-        }
-        // The address bar of a browser also searches, but it opens files and internal pages too.
-        Action::Key(Key::Enter) => {
-            shell
-                || t.dialog
-                || !matches!(t.role, "field" | "combobox")
-                || mentions(&t.name, i18n::RISKY)
-                || !mentions(&t.name, i18n::SEARCH_FIELDS)
-                || mentions(&t.name, i18n::ADDRESS_FIELDS)
-        }
-        Action::Key(key) => *key == Key::Delete,
-    };
-    ask.then(|| {
-        let name = clip(&t.name, 60);
-        let window = clip(&t.window.title, 60);
-        match action {
-            Action::Press => i18n::ask_press(&name, &window),
-            Action::Write { replace: true, .. } => i18n::ask_replace(&window),
-            Action::Write { text, .. } => i18n::ask_write(&clip(text, 40), &name, &window),
-            Action::Key(key) => {
-                let key = KEYS.iter().find(|(_, k)| k == key).map_or("", |(n, _)| n);
-                i18n::ask_key(key, &window)
+        Action::Write { replace, text } => {
+            // What is typed into the address bar goes nowhere until Enter or a press, which ask.
+            let address = own && t.site().is_none() && mentions(&t.name, i18n::ADDRESS_FIELDS);
+            let much = t.role == "document" && !t.text.trim().is_empty()
+                || t.text.chars().count() > REPLACE_MAX;
+            let lines = text.contains(|c: char| c.is_control() && c != '\t');
+            let text = quoted(text, 40);
+            if *replace && much && !address {
+                i18n::ask_replace(&text, &place)
+            } else if lines && !t.multiline {
+                i18n::ask_lines(&text, &quoted(&t.name, 30), &place)
+            } else if mentions(&t.name, i18n::RISKY_FIELDS) {
+                i18n::ask_write(&text, &quoted(&t.name, 30), &place)
+            } else {
+                // A page can read a field while it is filled in, before anything is sent.
+                let site = t.site().filter(|s| !sites.contains(*s))?;
+                return Some(Question {
+                    text: i18n::ask_site(&text, &place),
+                    site: Some(site.into()).filter(|s: &String| !s.is_empty()),
+                });
             }
         }
-    })
+        Action::Key(Key::Enter) => {
+            let searches = matches!(t.role, "field" | "combobox")
+                && mentions(&t.name, i18n::SEARCH_FIELDS)
+                && !mentions(&t.name, i18n::ADDRESS_FIELDS)
+                && !mentions(&t.name, i18n::RISKY);
+            let typed = if t.role == "document" { "" } else { &t.text };
+            (shell || own || t.dialog || !searches)
+                .then(|| i18n::ask_key("Enter", &quoted(typed, 40), &place))?
+        }
+        Action::Key(key) => (*key == Key::Delete).then(|| i18n::ask_key("Delete", "", &place))?,
+    };
+    Some(Question { text, site: None })
 }
 
 /// Whether a web address could carry text from the user's windows: all but a short bare domain and a
-/// search, which goes to the search engine only.
+/// plain search, which goes to the search engine only: known host, path and parameter, and nothing
+/// else. `!name` in a search and Google's `btnI` lead to other sites.
 fn carries_data(target: &str) -> bool {
     const SEARCHES: &[&str] = &[
-        "google.com/search?",
-        "google.de/search?",
-        "google.ru/search?",
-        "bing.com/search?",
-        "duckduckgo.com/?",
-        "ya.ru/search?",
-        "yandex.ru/search?",
-        "youtube.com/results?",
+        "google.com/search?q=",
+        "google.de/search?q=",
+        "google.ru/search?q=",
+        "bing.com/search?q=",
+        "ya.ru/search?text=",
+        "ya.ru/search/?text=",
+        "yandex.ru/search?text=",
+        "yandex.ru/search/?text=",
+        "youtube.com/results?search_query=",
     ];
     let Some((_, address)) = target.split_once("://") else {
         return false; // an app name
     };
     let address = address.strip_prefix("www.").unwrap_or(address);
-    let search = SEARCHES.iter().any(|s| address.starts_with(s));
+    let search = SEARCHES
+        .iter()
+        .find_map(|s| address.strip_prefix(s))
+        .is_some_and(|query| {
+            query
+                .chars()
+                .all(|c| c.is_alphanumeric() || "+-_.~%".contains(c))
+        })
+        && !address.contains("%21");
     let host = address.strip_suffix('/').unwrap_or(address);
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
     let bare = host.len() <= 30 && host.chars().all(plain) && host.matches('.').count() == 1;
@@ -227,6 +369,30 @@ fn clip(text: &str, max: usize) -> String {
         return line;
     }
     line.chars().take(max - 1).chain(['…']).collect()
+}
+
+/// Foreign text for a question: it can neither close the quotes around it nor hide or turn around
+/// what follows.
+fn quoted(text: &str, max: usize) -> String {
+    let safe = |c: char| match c {
+        '«' | '»' | '"' | '“' | '”' | '„' | '‟' | '‹' | '›' => None,
+        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => {
+            None
+        }
+        '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}' => None,
+        c if c.is_control() && !c.is_whitespace() => None,
+        c => Some(c),
+    };
+    clip(&text.chars().filter_map(safe).collect::<String>(), max)
+}
+
+/// The end of a host name tells whose it is.
+fn host_end(host: &str) -> String {
+    let host = quoted(host, usize::MAX);
+    match host.chars().count() {
+        0..=40 => host,
+        n => ['…'].into_iter().chain(host.chars().skip(n - 39)).collect(),
+    }
 }
 
 fn list(windows: &[Window]) -> String {
@@ -285,6 +451,8 @@ struct Hands<D, A, O> {
     open: O,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
+    /// Sites where the user allowed typing.
+    sites: HashSet<String>,
 }
 
 /// What a tool returns: MCP content, or an error for the worker.
@@ -328,18 +496,21 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
         if target.password {
             return Err("refused: only the user fills in a password".into());
         }
-        if let Some(question) = question(&target, action) {
-            if !(self.ask)(&question) {
+        let types = !matches!(action, Action::Press);
+        if types && (target.terminal || mentions(&target.name, i18n::TERMINALS)) {
+            return Err("refused: not in a terminal".into());
+        }
+        if let Some(question) = question(&target, action, &self.sites) {
+            if !(self.ask)(&question.text) {
                 self.declined = true;
                 return Err(DECLINED.into());
             }
             // The permission is for the control the user read about, not for what it became since.
             let now = self.desktop()?.target(number)?;
-            if (now.window.id, &now.name, now.has_text)
-                != (target.window.id, &target.name, target.has_text)
-            {
+            if !now.same(&target) {
                 return Err("the control has changed: look at the window again".into());
             }
+            self.sites.extend(question.site);
         }
         let desktop = self.desktop()?;
         match action {
@@ -374,7 +545,8 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
                 let target = args["target"].as_str().unwrap_or_default();
                 if !launcher::allowed(target) {
                     Err("refused: only an ordinary app name or an http(s) address".into())
-                } else if carries_data(target) && !(self.ask)(&i18n::ask_open(&clip(target, 120))) {
+                } else if carries_data(target) && !(self.ask)(&i18n::ask_open(&quoted(target, 100)))
+                {
                     self.declined = true;
                     Err(DECLINED.into())
                 } else if (self.open)(target) {
@@ -519,6 +691,7 @@ pub fn serve() {
         ask: ask::ask,
         open: |t: &str| platform::launch_detached(&["--launch", t]),
         declined: false,
+        sites: HashSet::new(),
     };
     let mut stdout = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -552,12 +725,18 @@ mod tests {
             name: name.into(),
             dialog: false,
             password: false,
-            has_text: false,
+            text: String::new(),
+            multiline: false,
+            terminal: false,
+            toggle: false,
+            browser: true,
+            page: Some("https://shop.example/cart?id=1".into()),
         }
     }
 
     fn asks(t: &Target, action: Action) -> bool {
-        question(t, &action).is_some()
+        let sites = HashSet::from(["https://shop.example".to_string()]);
+        question(t, &action, &sites).is_some()
     }
 
     #[test]
@@ -578,7 +757,14 @@ mod tests {
             let name = word.trim_end_matches('$').to_uppercase();
             assert!(asks(&target("menuitem", &name), Action::Press), "{name}");
         }
-        for name in ["New tab", "Bold", "Next", "Player", "Senior"] {
+        for name in [
+            "New tab",
+            "Add new tab",
+            "Bold",
+            "Player",
+            "Senior",
+            "Address",
+        ] {
             assert!(!asks(&target("button", name), Action::Press), "{name}");
         }
         assert!(!asks(&target("tab", ""), Action::Press));
@@ -627,9 +813,157 @@ mod tests {
         assert!(asks(&target("field", "Card number"), write(false)));
         let mut page = target("document", "Text");
         assert!(!asks(&page, write(true)), "an empty document");
-        page.has_text = true;
+        page.text = "x".into();
         assert!(asks(&page, write(true)));
         assert!(!asks(&page, write(false)));
+        // A long text in a field can be a draft.
+        let mut draft = target("field", "Message");
+        draft.text = "x".repeat(REPLACE_MAX);
+        assert!(!asks(&draft, write(true)));
+        draft.text.push('x');
+        assert!(asks(&draft, write(true)) && !asks(&draft, write(false)));
+    }
+
+    #[test]
+    fn hands_ask_before_a_line_break_outside_text_fields() {
+        let write = |text| Action::Write {
+            text,
+            replace: false,
+        };
+        let mut t = target("field", "Name");
+        assert!(!asks(&t, write("a\tb")));
+        for text in ["a\n", "a\rb", "\u{3}"] {
+            assert!(asks(&t, write(text)), "{text:?}");
+        }
+        t.multiline = true;
+        assert!(!asks(&t, write("a\nb")));
+    }
+
+    /// Like the windows of real terminals, whatever the user would say.
+    #[test]
+    fn hands_do_not_type_into_a_terminal() {
+        let mut h = hands(true);
+        for (name, terminal) in [("Name", true), ("Terminal 1, bash", false)] {
+            h.desktop.as_mut().unwrap().field = (name, terminal);
+            let write = json!({ "control": 3, "text": "a" });
+            assert!(h.call("write", &write).unwrap_err().contains("terminal"));
+            let key = json!({ "control": 3, "key": "enter" });
+            assert!(h.call("key", &key).unwrap_err().contains("terminal"));
+        }
+        assert!(h.desktop.as_ref().unwrap().log.is_empty());
+    }
+
+    #[test]
+    fn hands_ask_before_starting_a_file() {
+        for name in [
+            "Open",
+            "Öffnen",
+            "Launch",
+            "setup.exe",
+            "Invoice.PDF.js 12 KB",
+            "«tool.MSI»",
+        ] {
+            assert!(asks(&target("link", name), Action::Press), "{name}");
+        }
+        for name in ["report.pdf", "example.com", "exe", "v1.2"] {
+            assert!(!asks(&target("link", name), Action::Press), "{name}");
+        }
+    }
+
+    #[test]
+    fn hands_ask_in_the_browser_itself() {
+        for page in [
+            None,
+            Some(""),
+            Some("about:blank"),
+            Some("edge://downloads/all"),
+            Some("file:///C:/x"),
+        ] {
+            let at = |role, name| {
+                let mut t = target(role, name);
+                t.page = page.map(Into::into);
+                t
+            };
+            // A download, a suggestion of the address bar.
+            assert!(asks(&at("row", "report"), Action::Press), "{page:?}");
+            assert!(asks(&at("button", "Show in folder"), Action::Press));
+            assert!(asks(&at("field", "Search"), Action::Key(Key::Enter)));
+            for (role, name) in [("button", "Back"), ("tab", "Open source")] {
+                assert!(!asks(&at(role, name), Action::Press), "{page:?} {name}");
+            }
+        }
+        let mut bar = target("field", "Address and search bar");
+        bar.page = None;
+        bar.text = "x".repeat(REPLACE_MAX + 1);
+        let write = Action::Write {
+            text: "x",
+            replace: true,
+        };
+        assert!(!asks(&bar, write));
+        assert!(asks(&bar, Action::Key(Key::Enter)));
+    }
+
+    #[test]
+    fn hands_ask_before_a_switch_in_settings_and_pages() {
+        let mut t = target("checkbox", "Dark mode");
+        assert!(asks(&t, Action::Press));
+        t.role = "button";
+        assert!(!asks(&t, Action::Press));
+        t.toggle = true;
+        assert!(asks(&t, Action::Press));
+        (t.browser, t.page) = (false, None);
+        assert!(!asks(&t, Action::Press), "Bold in an editor");
+        t.window.app = "SystemSettings".into();
+        assert!(asks(&t, Action::Press));
+    }
+
+    #[test]
+    fn hands_ask_once_before_typing_on_a_site() {
+        let mut sites = HashSet::new();
+        let write = Action::Write {
+            text: "x",
+            replace: false,
+        };
+        let mut t = target("field", "Search");
+        let q = question(&t, &write, &sites).unwrap();
+        assert!(q.text.contains("shop.example"), "{}", q.text);
+        sites.extend(q.site);
+        assert!(question(&t, &write, &sites).is_none());
+        for other in [
+            "https://other.example/",
+            "http://shop.example/",
+            "https://shop.example.evil.example/",
+            "https://shop.example@evil.example/",
+            "https://evil.example?https://shop.example/",
+        ] {
+            t.page = Some(other.into());
+            assert!(question(&t, &write, &sites).is_some(), "{other}");
+        }
+        // A page without an address is never remembered.
+        t.page = Some("shop.example".into());
+        assert_eq!(question(&t, &write, &sites).unwrap().site, None);
+        // Text in an editor is no page.
+        t.browser = false;
+        assert!(question(&t, &write, &sites).is_none());
+        // A web view inside an app is one.
+        t.page = Some("https://web.example/".into());
+        assert!(question(&t, &write, &sites).is_some());
+    }
+
+    #[test]
+    fn hands_question_cannot_be_forged() {
+        assert_eq!(
+            quoted("a» in\u{202e} «b\"\u{0}\n\tc\u{200b}", 40),
+            "a in b c"
+        );
+        assert_eq!(quoted("éüöäß", 3), "éü…");
+        let long = format!("https://{}.evil.example/", "a".repeat(80));
+        let mut t = target("button", "Delete");
+        t.page = Some(long);
+        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
+        assert!(q.text.contains("evil.example?"), "{}", q.text);
+        t.page = None;
+        assert!(t.place().contains("chrome"), "the program is named");
     }
 
     #[test]
@@ -639,6 +973,7 @@ mod tests {
             "https://ya.ru",
             "https://www.wikipedia.org/",
             "https://www.google.com/search?q=weather+hamburg",
+            "https://ya.ru/search/?text=weather",
         ] {
             assert!(!carries_data(quiet), "{quiet}");
         }
@@ -650,6 +985,13 @@ mod tests {
             "https://text.evil.example",
             "https://google.com@evil.example/",
             "https://google.com/url?q=https://evil.example/",
+            "https://duckduckgo.com/?q=text",
+            "https://www.bing.com/search?q=!evil+text",
+            "https://www.bing.com/search?q=%21evil+text",
+            "https://www.google.com/search?btnI=1&q=text",
+            "https://www.google.com/search?q=text#x",
+            "https://www.google.com/searchbyimage?q=text",
+            "https://www.google.com/search?q=text&btnI=1",
             "https://google.com.evil.example/search?q=text",
             &long,
         ] {
@@ -666,6 +1008,9 @@ mod tests {
     struct Fake {
         log: Vec<String>,
         renamed: bool,
+        other_role: bool,
+        /// Name of control 3, and whether it is a terminal.
+        field: (&'static str, bool),
     }
 
     impl Desktop for Fake {
@@ -697,12 +1042,18 @@ mod tests {
             let renamed = std::mem::take(&mut self.renamed);
             let mut t = target(
                 if number == 3 { "field" } else { "button" },
-                if number == 3 { "Name" } else { "Delete" },
+                if number == 3 { self.field.0 } else { "Delete" },
             );
+            t.terminal = number == 3 && self.field.1;
             t.password = number == 2;
             if renamed {
                 t.name = "Delete all".into();
             }
+            t.role = if std::mem::take(&mut self.other_role) {
+                "link"
+            } else {
+                t.role
+            };
             Ok(t)
         }
         fn press(&mut self, n: u32) -> Result<(), String> {
@@ -730,6 +1081,7 @@ mod tests {
             ask: move |_: &str| allow,
             open: |t: &str| t == "notepad",
             declined: false,
+            sites: HashSet::from(["https://shop.example".into()]),
         }
     }
 
@@ -741,6 +1093,8 @@ mod tests {
         assert_eq!(h.desktop.as_ref().unwrap().log, ["press 1"]);
         // A changed control is not the one the user allowed.
         h.desktop.as_mut().unwrap().renamed = true;
+        assert!(h.call("press", &press).is_err());
+        h.desktop.as_mut().unwrap().other_role = true;
         assert!(h.call("press", &press).is_err());
         assert!(h.call("press", &json!({ "control": 2 })).is_err());
         assert_eq!(h.desktop.as_ref().unwrap().log.len(), 1);

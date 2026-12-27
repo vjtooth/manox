@@ -195,7 +195,7 @@ impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
         self.icon.show(Face::of(info));
         let lines = capsule::lines(info);
-        let size = capsule::size(lines, capsule::asks(info));
+        let size = capsule::size(lines, capsule::rows(info));
         *self.size.lock().unwrap() = size;
         if lines == 0 {
             self.capsule.hide();
@@ -204,7 +204,7 @@ impl UiSink for Sink {
             self.capsule.show();
         }
         self.capsule
-            .set_input(if info.phase == Phase::Error || capsule::asks(info) {
+            .set_input(if info.phase == Phase::Error || capsule::rows(info) > 0 {
                 OverlayInput::All
             } else {
                 OverlayInput::None

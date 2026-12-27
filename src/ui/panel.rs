@@ -211,10 +211,10 @@ impl Panel {
         }
     }
 
-    fn answer(&mut self, n: u32, yes: bool) {
+    fn answer(&mut self, question: u32, yes: bool) {
         if let Some(core) = &self.core {
             let jobs = core.jobs.clone();
-            core.rt.spawn(async move { jobs.answer(n, yes) });
+            core.rt.spawn(async move { jobs.answer(question, yes) });
         }
     }
 
@@ -672,18 +672,21 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
                 .color(color),
         );
     if let Some(question) = &job.confirm {
+        let id = question.id;
         let button = |label: &'static str, yes: bool| {
             Button::new(label)
-                .on_press(move |s: &mut Panel| s.answer(n, yes))
+                .on_press(move |s: &mut Panel| s.answer(id, yes))
                 .build(k)
                 .key(if yes { "allow" } else { "deny" })
         };
-        row = row.child(line(question.clone()).key("question")).child(
-            rune::row()
-                .gap(8.0)
-                .child(button(i18n::ASK_ALLOW, true))
-                .child(button(i18n::ASK_DENY, false)),
-        );
+        row = row
+            .child(line(question.text.clone()).key("question"))
+            .child(
+                rune::row()
+                    .gap(8.0)
+                    .child(button(i18n::ASK_ALLOW, true))
+                    .child(button(i18n::ASK_DENY, false)),
+            );
     }
     if !job.result.is_empty() {
         row = row.child(line(job.result.clone()).key("result"));

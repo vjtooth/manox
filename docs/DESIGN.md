@@ -20,12 +20,12 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 | Listening | Waveform driven by mic level | "Слушаю…" plus the hotkey name |
 | Talker speaking | Waveform driven by output level, different tint | Live caption from the output transcript |
 | Worker running | Progress ring and job number | Current step ("Открываю Chrome…") |
-| Waiting for confirm | Amber accent | "Нужно ваше разрешение", the question ("Нажать «Удалить» в окне «Корзина»?") and the buttons "Разрешить" and "Нет" |
+| Waiting for confirm | Amber accent | "Нужно ваше разрешение", the question ("Нажать «Удалить» в окне «Корзина» (explorer)?", on a page "… на сайте example.com?") and the buttons "Разрешить" and "Нет" |
 | Error | Red accent | Short reason; click opens the panel |
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
 
-As built: the capsule is hidden while idle without a job (the tray icon shows that Manox runs), 320×44 with one line (a voice phase or a job) and 320×68 with both; a question adds 92. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is pressed. A tap keeps listening until the user stops speaking; holding the hotkey listens until it is released.
+As built: the capsule is hidden while idle without a job (the tray icon shows that Manox runs), 320×44 with one line (a voice phase or a job) and 320×68 with both; a question adds 92 or more, by its length, so that it is never cut. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is pressed. A tap keeps listening until the user stops speaking; holding the hotkey listens until it is released.
 
 ### The mark
 

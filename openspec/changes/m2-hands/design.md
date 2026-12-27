@@ -74,7 +74,12 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 - [The list of risky words is not complete, and a page can name a button as it likes] → Unnamed controls, dialogs, Enter and the desktop shell ask in any case. The user sees every step and can stop the job.
 - [Chromium takes the front for 60 to 120 ms on some actions] → The previous window gets it back. Keys typed in that moment can go astray.
 - [An outer job object forbids breakaway, for example in some terminals] → The app starts inside the tree and closes with the job. This does not affect Manox started normally.
-- [The worker can open any web page, with data in the address] → Every address asks first, except a bare domain of at most 30 characters and searches at known engines. Accepted: a domain name can still carry a word or two.
+- [The worker can open any web page, with data in the address] → Every address asks first, except a bare domain of at most 30 characters and plain searches at known engines. Accepted: a domain name can still carry a word or two, and the search engine sees the search.
+- [Text can leave through a page: a field is readable for the page at once, before anything is sent] → The first text on each site asks. Accepted: after the yes everything typed on that site during the job is covered, also text from other windows and text in frames of other sites on that page. Which link is pressed can also carry a little information.
+- [A page can react to a key or move the focus after the last check] → The focus is checked right before the key is sent. Accepted: the moment in between; a page can press its own buttons without us anyway.
+- [An app with its own command line that names it neither terminal nor console] → Accepted: Enter and line breaks ask there, but typing does not.
+- [Another program of the same user connects to the question port and blocks it] → Accepted: every answer is then a no.
+- [A minimized window that was read stays open] → Accepted: minimizing it after every look would flicker.
 - [In always-listening mode any speech the microphone hears lifts the task block of decision 10, for example a video on a page the worker opened] → Accepted. The microphone cannot tell who speaks. Push-to-talk, the default, needs a key press.
 
 ## Open Questions

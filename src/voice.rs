@@ -80,7 +80,7 @@ pub struct JobLine {
     pub n: u32,
     pub step: String,
     /// The question the user must answer now.
-    pub confirm: Option<String>,
+    pub confirm: Option<jobs::Question>,
 }
 
 impl JobLine {
@@ -1208,7 +1208,10 @@ mod tests {
         assert_eq!(milestone(&job), None, "steps are not voiced");
         let line = JobLine::of(&job).unwrap();
         assert_eq!((line.n, line.step.as_str()), (2, "look"));
-        job.confirm = Some("press?".into());
+        job.confirm = Some(jobs::Question {
+            id: 1,
+            text: "press?".into(),
+        });
         assert!(
             milestone(&job)
                 .unwrap()

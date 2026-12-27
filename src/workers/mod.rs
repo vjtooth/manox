@@ -1,6 +1,7 @@
 //! Workers run one desktop task each. No UI types here, so `manox-cli` can run them too.
 
 use std::pin::Pin;
+use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::sync::oneshot;
@@ -8,6 +9,9 @@ use tokio::sync::oneshot;
 pub mod ask;
 pub mod claude;
 pub mod selftest;
+
+/// The longest a job may take.
+pub const LIMIT: Duration = Duration::from_secs(600);
 
 #[derive(Debug)]
 pub enum Progress {

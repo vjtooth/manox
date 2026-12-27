@@ -149,7 +149,10 @@ mod tests {
                 job: waiting.map(|waiting| JobLine {
                     n: 1,
                     step: String::new(),
-                    confirm: waiting.then(String::new),
+                    confirm: waiting.then(|| crate::jobs::Question {
+                        id: 1,
+                        text: String::new(),
+                    }),
                 }),
             })
         };

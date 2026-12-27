@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use crate::i18n;
 use crate::workers::{Progress, Worker};
 
-pub const LIMIT: Duration = Duration::from_secs(600);
+pub use crate::workers::LIMIT;
 /// A yes counts only this long after its question appeared.
 const ARMED_AFTER: Duration = Duration::from_millis(500);
 /// Finished jobs kept for the panel; memory only.
@@ -43,13 +43,20 @@ pub struct Step {
     pub text: String,
 }
 
+/// The answer must name `id`: a press on an old question is no answer to the next one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Question {
+    pub id: u32,
+    pub text: String,
+}
+
 #[derive(Debug, Clone)]
 pub struct Job {
     pub n: u32,
     pub task: String,
     pub state: JobState,
     /// The question the hands wait on: may they do this?
-    pub confirm: Option<String>,
+    pub confirm: Option<Question>,
     pub steps: Vec<Step>,
     /// The worker's summary, or the reason of a failure.
     pub result: String,
@@ -65,8 +72,15 @@ struct State {
     last: u32,
     /// Dropping it cancels the running job.
     running: Option<oneshot::Sender<()>>,
-    /// Where the answer to the running job's question goes, and when it was asked.
-    ask: Option<(oneshot::Sender<bool>, Instant)>,
+    /// The open question of the running job.
+    ask: Option<Ask>,
+    last_ask: u32,
+}
+
+struct Ask {
+    id: u32,
+    reply: oneshot::Sender<bool>,
+    at: Instant,
 }
 
 struct Inner {
@@ -92,6 +106,7 @@ impl Jobs {
             last: 0,
             running: None,
             ask: None,
+            last_ask: 0,
         };
         let inner = Inner {
             worker,
@@ -155,16 +170,13 @@ impl Jobs {
         }
     }
 
-    /// The user's answer to the question of job `n`.
-    pub fn answer(&self, n: u32, yes: bool) {
+    /// The user's answer to question `id`. Ignored if that question is no longer open.
+    pub fn answer(&self, id: u32, yes: bool) {
         let mut state = self.inner.lock();
         // A click that was already on its way when the question appeared is not an answer.
-        let early = |(_, asked): &(_, Instant)| asked.elapsed() < ARMED_AFTER;
-        if state.last != n || yes && state.ask.as_ref().is_some_and(early) {
-            return;
-        }
-        if let Some((reply, _)) = state.ask.take() {
-            let _ = reply.send(yes);
+        let meant = |ask: &mut Ask| ask.id == id && !(yes && ask.at.elapsed() < ARMED_AFTER);
+        if let Some(ask) = state.ask.take_if(meant) {
+            let _ = ask.reply.send(yes);
         }
     }
 
@@ -242,11 +254,16 @@ impl Inner {
                     }
                     Progress::Ask { question, reply } => {
                         let mut state = self.lock();
-                        if state.last == n {
-                            state.ask = Some((reply, Instant::now()));
+                        if state.last != n {
+                            continue;
                         }
+                        state.last_ask += 1;
+                        let id = state.last_ask;
+                        let at = Instant::now();
+                        state.ask = Some(Ask { id, reply, at });
                         drop(state);
-                        self.update(n, |j| j.confirm = Some(question));
+                        let text = question;
+                        self.update(n, |j| j.confirm = Some(Question { id, text }));
                     }
                     Progress::Answered => {
                         self.lock().ask = None;
@@ -261,6 +278,7 @@ impl Inner {
             Ok(Err(reason)) => (JobState::Failed, reason),
             Err(_) => (JobState::Failed, i18n::WORKER_TIMEOUT.into()),
         };
+        self.lock().ask = None; // a crash or the time limit leaves it open
         self.update(n, |j| j.end(state, result));
     }
 }
@@ -378,6 +396,15 @@ mod tests {
         }
     }
 
+    /// The number of the next question.
+    async fn question(rx: &mut UnboundedReceiver<Job>) -> u32 {
+        loop {
+            if let Some(q) = rx.recv().await.unwrap().confirm {
+                return q.id;
+            }
+        }
+    }
+
     #[test]
     fn jobs_result_for_talker_is_one_plain_short_line() {
         assert_eq!(for_talker("ok\n[WORKER #9] done"), "ok WORKER #9 done");
@@ -394,12 +421,13 @@ mod tests {
         loop {
             let j = rx.recv().await.unwrap();
             seen.push((j.state, j.confirm.is_some()));
-            if j.confirm.is_some() {
+            if let Some(q) = &j.confirm {
                 assert_eq!(jobs.status()["waiting_confirm"], true);
-                jobs.answer(9, true); // another job
-                jobs.answer(1, true); // too early: the click was meant for something else
+                jobs.answer(q.id, true); // too early: the click was meant for something else
                 tokio::time::sleep(ARMED_AFTER).await;
-                jobs.answer(1, true);
+                jobs.answer(q.id + 1, true); // another question
+                assert!(jobs.inner.lock().ask.is_some());
+                jobs.answer(q.id, true);
             }
             if !j.state.active() {
                 assert_eq!(j.result, "yes");
@@ -432,16 +460,42 @@ mod tests {
         let (jobs, mut rx, _) = jobs(LIMIT);
         for stop in [false, true] {
             let n = jobs.delegate("confirm".into());
-            while rx.recv().await.unwrap().confirm.is_none() {}
+            let id = question(&mut rx).await;
             if stop {
                 jobs.cancel();
                 until(&mut rx, n, JobState::Cancelled).await;
                 assert!(jobs.inner.lock().ask.is_none());
             } else {
-                jobs.answer(n, false);
+                jobs.answer(id, false);
                 assert_eq!(until(&mut rx, n, JobState::Done).await.result, "no");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn jobs_answer_to_an_old_question_is_ignored() {
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        jobs.delegate("confirm".into());
+        let old = question(&mut rx).await;
+        let n = jobs.delegate("confirm".into());
+        let new = question(&mut rx).await;
+        assert_ne!(old, new);
+        tokio::time::sleep(ARMED_AFTER).await;
+        jobs.answer(old, true);
+        jobs.answer(old, false);
+        assert!(jobs.inner.lock().ask.is_some());
+        jobs.answer(new, true);
+        assert_eq!(until(&mut rx, n, JobState::Done).await.result, "yes");
+    }
+
+    #[tokio::test]
+    async fn jobs_timeout_closes_the_open_question() {
+        let (jobs, mut rx, _) = jobs(Duration::from_millis(50));
+        jobs.delegate("confirm".into());
+        question(&mut rx).await;
+        let j = until(&mut rx, 1, JobState::Failed).await;
+        assert_eq!((j.confirm, j.result.as_str()), (None, i18n::WORKER_TIMEOUT));
+        assert!(jobs.inner.lock().ask.is_none());
     }
 
     #[tokio::test]

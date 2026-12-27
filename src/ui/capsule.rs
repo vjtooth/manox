@@ -7,12 +7,15 @@ use rune_kit::{Button, ButtonVariant, Kit, Loader};
 use super::{Panel, open_panel};
 use crate::i18n;
 use crate::jobs::Jobs;
+use crate::jobs::Question;
 use crate::voice::{JobLine, Phase, PhaseInfo};
 
 pub const ONE_LINE: (f32, f32) = (320.0, 44.0);
 const TWO_LINES: (f32, f32) = (320.0, 68.0);
 /// Added below the lines while a question is open.
-const QUESTION: f32 = 92.0;
+const BUTTONS: f32 = 56.0;
+const ROW: f32 = 18.0;
+const ROWS_MAX: usize = 7;
 const AMBER: u32 = 0xffb340;
 
 /// Only the end of a long answer is shown.
@@ -24,17 +27,28 @@ pub fn lines(info: &PhaseInfo) -> u8 {
     u8::from(info.phase != Phase::Idle) + u8::from(info.job.is_some())
 }
 
-/// `asks`: with the job's question and its two buttons.
-pub fn size(lines: u8, asks: bool) -> (f32, f32) {
+/// `rows`: of the job's question, which also has two buttons.
+pub fn size(lines: u8, rows: usize) -> (f32, f32) {
     let (w, h) = match lines {
         0 | 1 => ONE_LINE,
         _ => TWO_LINES,
     };
-    (w, if asks { h + QUESTION } else { h })
+    (
+        w,
+        h + if rows > 0 {
+            BUTTONS + rows as f32 * ROW
+        } else {
+            0.0
+        },
+    )
 }
 
-pub fn asks(info: &PhaseInfo) -> bool {
-    info.job.as_ref().is_some_and(|j| j.confirm.is_some())
+/// Text rows the question needs, 0 without one. It must never be cut: it says what is allowed.
+pub fn rows(info: &PhaseInfo) -> usize {
+    let question = info.job.as_ref().and_then(|j| j.confirm.as_ref());
+    question.map_or(0, |q| {
+        q.text.chars().count().div_ceil(28).clamp(2, ROWS_MAX)
+    })
 }
 
 pub struct Capsule {
@@ -96,10 +110,10 @@ impl Capsule {
         self.ticks = self.ticks.wrapping_add(1);
     }
 
-    fn answer(&self, n: u32, yes: bool) {
+    fn answer(&self, question: u32, yes: bool) {
         if let Some((jobs, rt)) = &self.jobs {
             let jobs = jobs.clone();
-            rt.spawn(async move { jobs.answer(n, yes) });
+            rt.spawn(async move { jobs.answer(question, yes) });
         }
     }
 
@@ -163,7 +177,7 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
     if let Some(job) = job {
         root = root.child(job_line(job));
         if let Some(question) = &job.confirm {
-            root = root.child(question_box(job.n, question));
+            root = root.child(question_box(question));
         }
     }
     if phase != Phase::Error {
@@ -255,7 +269,8 @@ fn job_line(job: &JobLine) -> El {
         )
 }
 
-fn question_box(n: u32, question: &str) -> El {
+fn question_box(question: &Question) -> El {
+    let id = question.id;
     let k = Kit::neutral(true);
     let button = |label: &'static str, yes: bool| {
         Button::new(label)
@@ -264,21 +279,21 @@ fn question_box(n: u32, question: &str) -> El {
             } else {
                 ButtonVariant::Neutral
             })
-            .on_press(move |c: &mut Capsule| c.answer(n, yes))
+            .on_press(move |c: &mut Capsule| c.answer(id, yes))
             .build(&k)
             .key(if yes { "allow" } else { "deny" })
     };
     col()
         .key("question")
         .role("alertdialog")
-        .label(question.to_owned())
+        .label(question.text.clone())
         .w_full()
         .gap(8.0)
         .child(
-            line_text(question, 400.0)
+            line_text(&question.text, 400.0)
                 .key("question-text")
                 .wrap_anywhere()
-                .max_lines(2)
+                .max_lines(ROWS_MAX)
                 .w_full(),
         )
         .child(
@@ -312,9 +327,9 @@ mod tests {
             step: String::new(),
             confirm: None,
         });
-        assert_eq!(size(lines(&info), asks(&info)), ONE_LINE);
+        assert_eq!(size(lines(&info), rows(&info)), ONE_LINE);
         info.phase = Phase::Speaking;
-        assert_eq!(size(lines(&info), asks(&info)), TWO_LINES);
+        assert_eq!(size(lines(&info), rows(&info)), TWO_LINES);
     }
 
     #[test]

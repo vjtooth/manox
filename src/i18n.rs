@@ -242,9 +242,61 @@ pub const RISKY: &[&str] = &[
     "zahl",
     "zurücksetz",
     "zustimm",
+    "activat",
+    "add$",
+    "apply",
+    "connect",
+    "continue",
+    "create",
+    "disable",
+    "enable",
+    "grant",
+    "launch",
+    "next$",
+    "open",
+    "proceed",
+    "start$",
+    "turn$",
+    "активир",
+    "включ",
+    "далее$",
+    "добав",
+    "дальше$",
+    "отключ",
+    "откры",
+    "подключ",
+    "примен",
+    "продолж",
+    "созда",
+    "aktivier",
+    "anwend",
+    "ausführ",
+    "ausschalt",
+    "deaktivier",
+    "einschalt",
+    "erstell",
+    "hinzufüg",
+    "öffn",
+    "starten",
+    "übernehm",
+    "verbind",
+    "weiter",
 ];
 /// Whole names that leave a dialog without doing what it asks.
 pub const SAFE_IN_DIALOG: &[&str] = &["cancel", "отмена", "abbrechen"];
+/// Whole names of buttons that only move around, in spite of a word above.
+pub const QUIET_BUTTONS: &[&str] = &[
+    "back",
+    "new tab",
+    "add new tab",
+    "назад",
+    "новая вкладка",
+    "добавить новую вкладку",
+    "zurück",
+    "neuer tab",
+    "neue registerkarte",
+    "neue registerkarte hinzufügen",
+];
 /// Fields for data that must not be filled in unasked.
 pub const RISKY_FIELDS: &[&str] = &[
     "card",
@@ -257,16 +309,34 @@ pub const RISKY_FIELDS: &[&str] = &[
     "karte",
     "kontonummer",
 ];
+/// Names of command lines inside other apps, such as code editors.
+pub const TERMINALS: &[&str] = &[
+    "terminal",
+    "console",
+    "powershell",
+    "терминал",
+    "консоль",
+    "konsole",
+];
 /// Enter in such a field only searches.
 pub const SEARCH_FIELDS: &[&str] = &["search", "find", "поиск", "найти", "искать", "such"];
 /// A field that is one of these is no mere search field.
 pub const ADDRESS_FIELDS: &[&str] = &["address", "url", "адрес", "adress"];
 
-pub fn ask_press(name: &str, window: &str) -> String {
+/// Where something happens, for the questions below.
+pub fn on_site(host: &str) -> String {
+    format!("на сайте {host}")
+}
+
+pub fn in_window(title: &str, app: &str) -> String {
+    format!("в окне «{title}» ({app})")
+}
+
+pub fn ask_press(name: &str, place: &str) -> String {
     if name.is_empty() {
-        format!("Нажать кнопку без названия в окне «{window}»?")
+        format!("Нажать кнопку без названия {place}?")
     } else {
-        format!("Нажать «{name}» в окне «{window}»?")
+        format!("Нажать «{name}» {place}?")
     }
 }
 
@@ -274,16 +344,29 @@ pub fn ask_open(address: &str) -> String {
     format!("Открыть страницу {address}?")
 }
 
-pub fn ask_replace(window: &str) -> String {
-    format!("Заменить весь текст в окне «{window}»?")
+pub fn ask_replace(text: &str, place: &str) -> String {
+    format!("Заменить весь текст на «{text}» {place}?")
 }
 
-pub fn ask_write(text: &str, field: &str, window: &str) -> String {
-    format!("Ввести «{text}» в поле «{field}» в окне «{window}»?")
+pub fn ask_write(text: &str, field: &str, place: &str) -> String {
+    format!("Ввести «{text}» в поле «{field}» {place}?")
 }
 
-pub fn ask_key(key: &str, window: &str) -> String {
-    format!("Нажать клавишу {key} в окне «{window}»?")
+pub fn ask_lines(text: &str, field: &str, place: &str) -> String {
+    format!("Ввести строки «{text}» и Enter в поле «{field}» {place}?")
+}
+
+/// The yes covers all further typing there.
+pub fn ask_site(text: &str, place: &str) -> String {
+    format!("Вводить текст {place} до конца задачи? Сначала: «{text}»")
+}
+
+pub fn ask_key(key: &str, text: &str, place: &str) -> String {
+    if text.is_empty() {
+        format!("Нажать клавишу {key} {place}?")
+    } else {
+        format!("Нажать клавишу {key} после текста «{text}» {place}?")
+    }
 }
 
 pub fn first_audio(ms: u64) -> String {
@@ -347,7 +430,9 @@ pub mod sample {
         "Открой Блокнот, напиши в нём список покупок на неделю и оставь окно открытым";
     pub const TASK_SHORT: &str = "Открой Блокнот";
     pub const LONG_STEP: &str = "Открываю в браузере страницу с прогнозом погоды на неделю";
-    pub const ASK: &str = "Нажать «Удалить навсегда» в окне «Корзина — Проводник»?";
+    pub const ASK: &str = "Нажать «Удалить навсегда» в окне «Корзина — Проводник» (explorer)?";
+    /// As long as a question can get.
+    pub const ASK_LONG: &str = "Нажать клавишу Enter после текста «Здравствуйте! Встреча переносится на че…» на сайте …verwaltung.kundenportal-beispiel.example?";
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";
 }

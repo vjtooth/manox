@@ -77,7 +77,7 @@ fn class_of(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// The executable name without its extension.
+/// The executable name without its extension; `manox` for this program under any name.
 fn app_of(h: HWND) -> String {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
@@ -99,8 +99,11 @@ fn app_of(h: HWND) -> String {
             return String::new();
         }
     }
-    std::path::Path::new(&String::from_utf16_lossy(&buf[..len as usize]))
-        .file_stem()
+    let path = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+    if std::env::current_exe().is_ok_and(|own| own == path) {
+        return "manox".into();
+    }
+    path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
@@ -166,8 +169,8 @@ fn role(kind: UIA_CONTROLTYPE_ID) -> &'static str {
 struct Found {
     element: IUIAutomationElement,
     window: isize,
-    role: &'static str,
     name: String,
+    /// It was inside a dialog when the worker saw it.
     dialog: bool,
 }
 
@@ -177,6 +180,13 @@ pub struct WinDesktop {
     /// Controls of the last read, by the number the worker sees.
     found: HashMap<u32, Found>,
     last: u32,
+}
+
+struct Around {
+    dialog: bool,
+    terminal: bool,
+    /// Address of the outermost document: a page cannot choose what that one says.
+    page: Option<String>,
 }
 
 /// What the walk carries down the tree.
@@ -213,6 +223,22 @@ fn text_of(e: &IUIAutomationElement) -> Option<String> {
             .GetText(VALUE_MAX as i32 + 1)
             .ok()
             .map(|t| t.to_string())
+    }
+}
+
+fn is_edit(h: HWND) -> bool {
+    let class = class_of(h).to_lowercase();
+    !h.0.is_null() && (class == "edit" || class.starts_with("richedit"))
+}
+
+fn multiline(e: &IUIAutomationElement) -> bool {
+    // SAFETY: reads on a live element and on its own window.
+    unsafe {
+        let native = e.CurrentNativeWindowHandle().unwrap_or_default();
+        is_edit(native) && GetWindowLongPtrW(native, GWL_STYLE) as u32 & ES_MULTILINE as u32 != 0
+            // How browsers tell a text area from a field of one line.
+            || e.CurrentAriaProperties()
+                .is_ok_and(|p| p.to_string().contains("multiline=true"))
     }
 }
 
@@ -298,7 +324,6 @@ impl WinDesktop {
                     Found {
                         element: e.clone(),
                         window: above.window,
-                        role,
                         name: name.into(),
                         dialog,
                     },
@@ -337,6 +362,45 @@ impl WinDesktop {
                     ..above
                 };
                 self.walk(&child, below, seen, out);
+            }
+        }
+    }
+
+    /// What is around a control now.
+    fn around(&self, found: &Found) -> windows::core::Result<Around> {
+        let mut around = Around {
+            dialog: found.dialog,
+            terminal: false,
+            page: None,
+        };
+        let mut e = found.element.clone();
+        // SAFETY: reads on live elements of this thread's client, from the control up to its window.
+        unsafe {
+            let walker = self.uia.ControlViewWalker()?;
+            loop {
+                let is = |id| {
+                    let value = e.GetCurrentPropertyValue(id);
+                    value.is_ok_and(|v| bool::try_from(&v).unwrap_or(false))
+                };
+                let class = e.CurrentClassName()?.to_string().to_lowercase();
+                around.dialog |= is(UIA_IsDialogPropertyId)
+                    || is(UIA_WindowIsModalPropertyId)
+                    || class == "#32770";
+                // `xterm` draws the terminal of VS Code and most others in web apps.
+                around.terminal |= ["xterm", "terminal", "termcontrol", "console"]
+                    .iter()
+                    .any(|t| class.contains(t));
+                if e.CurrentControlType()? == UIA_DocumentControlTypeId {
+                    // Only the value: the text of a page is its own choice.
+                    let value = pattern::<IUIAutomationValuePattern>(&e, UIA_ValuePatternId)
+                        .and_then(|p| p.CurrentValue().ok());
+                    around.page = Some(value.unwrap_or_default().to_string());
+                }
+                if e.CurrentNativeWindowHandle()? == hwnd(found.window) {
+                    return Ok(around);
+                }
+                // Fails above the desktop: then the control has left its window.
+                e = walker.GetParentElement(&e)?;
             }
         }
     }
@@ -415,9 +479,8 @@ impl WinDesktop {
         // SAFETY: calls on a live element and on its own window with a NUL-terminated string.
         unsafe {
             let native = e.CurrentNativeWindowHandle().unwrap_or_default();
-            let class = class_of(native).to_lowercase();
             // The edit's own message keeps its undo history and tells the app about the change.
-            if !native.0.is_null() && (class == "edit" || class.starts_with("richedit")) {
+            if is_edit(native) {
                 if GetWindowLongPtrW(native, GWL_STYLE) as u32 & ES_READONLY as u32 != 0 {
                     return Err("the field is read-only".into());
                 }
@@ -490,6 +553,15 @@ impl WinDesktop {
                     .SetFocus()
                     .map_err(err("the control takes no keys"))?;
                 std::thread::sleep(Duration::from_millis(50));
+                // A page can pass the focus on, and the key would work on another control.
+                let there = self
+                    .uia
+                    .GetFocusedElement()
+                    .and_then(|e| self.uia.CompareElements(&found.element, &e))
+                    .is_ok_and(|same| same.as_bool());
+                if !there {
+                    return Err("the control did not keep the focus; no key was sent".into());
+                }
                 hwnd(found.window)
             } else {
                 native
@@ -590,26 +662,37 @@ impl Desktop for WinDesktop {
         let found = self.get(number)?;
         let gone = "the control is gone or has changed: look at the window again";
         // SAFETY: reads on an element of this thread's client; a dead element gives errors.
-        let (name, password) = unsafe {
+        let (name, password, kind) = unsafe {
             (
                 found.element.CurrentName().map_err(|_| gone)?.to_string(),
                 found.element.CurrentIsPassword().map_err(|_| gone)?,
+                found.element.CurrentControlType().map_err(|_| gone)?,
             )
         };
         if name.trim() != found.name {
             return Err(gone.into());
         }
         let window = describe(hwnd(found.window)).ok_or(gone)?;
-        let field = matches!(found.role, "field" | "combobox" | "document");
+        let around = self.around(found).map_err(|_| gone)?;
+        let class = class_of(hwnd(found.window));
+        let role = role(kind);
+        let field = matches!(role, "field" | "combobox" | "document");
         Ok(Target {
             window,
-            role: found.role,
+            role,
             name: found.name.clone(),
-            dialog: found.dialog,
+            dialog: around.dialog,
             password: password.as_bool(),
-            has_text: field
-                && !password.as_bool()
-                && text_of(&found.element).is_some_and(|t| !t.trim().is_empty()),
+            multiline: role == "document" || multiline(&found.element),
+            terminal: around.terminal,
+            text: (field && !password.as_bool())
+                .then(|| text_of(&found.element))
+                .flatten()
+                .unwrap_or_default(),
+            toggle: pattern::<IUIAutomationTogglePattern>(&found.element, UIA_TogglePatternId)
+                .is_some(),
+            browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
+            page: around.page,
         })
     }
 

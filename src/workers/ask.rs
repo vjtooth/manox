@@ -2,9 +2,8 @@
 //! the worker's process tree, where the stdio pipes belong to the worker. The random token keeps
 //! other programs from showing questions in Manox's name; it is only in the environment.
 
-use std::hash::{BuildHasher, RandomState};
 use std::io::{BufRead, Write};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
@@ -26,11 +25,15 @@ pub struct Desk {
 
 impl Desk {
     pub async fn open() -> std::io::Result<Self> {
-        // Each state is seeded by the OS; its hash cannot be guessed without the seed.
-        let random = || RandomState::new().hash_one(Instant::now());
+        let mut random = [0u8; 16];
+        #[allow(deprecated)] // for its key exchange, which is not used here
+        rustls::crypto::ring::default_provider()
+            .secure_random
+            .fill(&mut random)
+            .map_err(|_| std::io::Error::other("no random numbers"))?;
         Ok(Self {
             listener: TcpListener::bind(("127.0.0.1", 0)).await?,
-            token: format!("{:016x}{:016x}", random(), random()),
+            token: format!("{:032x}", u128::from_ne_bytes(random)),
         })
     }
 

@@ -16,23 +16,30 @@ pub fn run(as_json: bool) -> i32 {
     let start = Instant::now();
     let mut first_action_ms = None;
     let mut steps = Vec::new();
+    let mut asked = None;
     let outcome = rt.block_on(async {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let job = Claude::default().run(i18n::SELFTEST_WORKER_TASK.into(), tx);
         let log = async {
             while let Some(p) = rx.recv().await {
-                if let Progress::Step { text, action } = p {
-                    if action {
-                        first_action_ms.get_or_insert(start.elapsed().as_millis() as u64);
+                match p {
+                    Progress::Step { text, action } => {
+                        if action {
+                            first_action_ms.get_or_insert(start.elapsed().as_millis() as u64);
+                        }
+                        steps.push(text);
                     }
-                    steps.push(text);
-                } // A question is dropped here, which is a no.
+                    // Dropped, which is a no: the task cannot be done then.
+                    Progress::Ask { question, .. } => asked = Some(question),
+                    Progress::Answered => {}
+                }
             }
         };
         let (outcome, ()) = tokio::join!(tokio::time::timeout(LIMIT, job), log);
         outcome.unwrap_or_else(|_| Err(i18n::WORKER_TIMEOUT.into()))
     });
     let total_ms = start.elapsed().as_millis() as u64;
+    let outcome = asked.map_or(outcome, Err);
     let ok = outcome.is_ok();
     let text = outcome.unwrap_or_else(|e| e);
     if as_json {

@@ -356,3 +356,16 @@
 - Found and fixed on the way: Edge came to the front on `write`, `key` and `scroll`. The address bar of a browser counted as a search field, so Enter there could have opened local files without a question. An automated security review found that `open_app` could send window text away in a web address without a question, and that opened apps inherited the question token; both are closed. A second one found that Enter on a button and names such as "Cancel subscription" got past the rules; closed with tests.
 - Release build of `1b5bdf9`, measured before this change: ready in 1.9 s, 34 MB, 0 % CPU over 30 s when idle. A debug build used 25 to 30 % of one core during a conversation.
 - Not checked: a press on the real capsule with a mouse, a job started by voice with the new hands, other apps (Explorer, Office, mail, messengers), a second monitor, macOS (compiles in CI only), and the success rate over 10 runs.
+
+## 2026-12-27 — M2: findings of the reviews of PR 4
+
+- Requested: close the findings of a security review and a correctness review of `b095f3f` before the merge.
+- Shipped:
+  - New questions: anything pressed in the browser itself (downloads, suggestions, internal pages), program files by name, switches in settings and on pages, the first text on each site, a long text about to be replaced, a line break in a field of one line, and more words (open, continue, enable, add …). Free searches are now matched by host, path and one parameter; DuckDuckGo is no longer free.
+  - Keys are sent only while the control has the focus. Terminals inside other apps take no text and no keys.
+  - Questions have numbers, name the site or program, and cannot be forged with quotes or invisible characters. The capsule grows with a long question; before, the end with the name of the site was cut.
+  - After a yes the role, dialog, text and site are compared too. A question left open by a time limit or crash is closed.
+  - `mcp.json` sets the time limit of a tool call. With `MCP_TOOL_TIMEOUT=5000` in the environment Claude Code gave up after 5 s while the question stayed open, so a late yes would have acted.
+  - The token comes from the random source of `rustls`. `--selftest worker` now fails when the job had to ask; before, a refused job counted as passed.
+- Verified live on Windows 11: a test page in a separate Edge (one question per site, a page that moves the focus gets no key, a faked address does not help, switches, the address bar); a downloaded text file (the old build asked for the link "Открыть файл" but not for the row, which it only selected; now both ask); the terminal of a portable VS Code (refused; with the old build the text did not run there either, so that danger is not confirmed); an answer after 50 s with the real Claude Code.
+- Not checked: Chrome and Firefox, the Windows settings app, terminals of other editors, a real mouse press on the capsule (task 8.4, by the owner after the merge).
