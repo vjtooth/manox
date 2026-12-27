@@ -302,12 +302,19 @@ fn searches(path: &str, name: &str, value: &str) -> bool {
 
 /// Opening the address does something, such as `/delete?id=1` or `?action=logout`.
 fn acts(url: &str) -> bool {
-    let action = |word: &str| mentions(word, i18n::ADDRESS_ACTIONS);
+    let action =
+        |word: &str| mentions(word, i18n::ADDRESS_ACTIONS) && !mentions(word, i18n::NO_ACTIONS);
     // `title`: a longer part is one, and so is a word in the middle of three.
     let test = |part: &str, title: bool| {
-        let words = words_of(part);
+        let words: Vec<&str> = part
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .collect();
         let last = words.len().saturating_sub(1);
-        let named = |(n, w): (usize, &String)| (!title || n == 0 || n == last) && action(w);
+        // `deleteMyAccount` begins with one, `accountDelete` has one inside.
+        let named = |(n, w): (usize, &&str)| {
+            (!title || n == 0 || n == last) && (action(w) || pieces(w).iter().any(|p| action(p)))
+        };
         words.len() <= 3
             && (words.iter().enumerate().any(named)
                 // `sign_out`
@@ -322,21 +329,18 @@ fn acts(url: &str) -> bool {
         })
 }
 
-/// The words of a part of an address, also of `accountDelete`.
-fn words_of(part: &str) -> Vec<String> {
-    let mut words = vec![String::new()];
+/// The words of `accountDelete`.
+fn pieces(word: &str) -> Vec<String> {
+    let mut pieces = vec![String::new()];
     let mut small = false;
-    for c in part.chars() {
-        if !c.is_alphanumeric() || small && c.is_uppercase() {
-            words.push(String::new());
+    for c in word.chars() {
+        if small && c.is_uppercase() {
+            pieces.push(String::new());
         }
-        if c.is_alphanumeric() {
-            words.last_mut().unwrap().push(c);
-        }
+        pieces.last_mut().unwrap().push(c);
         small = c.is_lowercase();
     }
-    words.retain(|w| !w.is_empty());
-    words
+    pieces
 }
 
 /// The address can pass its text on to another site: one of its parameters names an address.
@@ -1878,6 +1882,10 @@ mod tests {
             ("https://www.amazon.de/url?q=+evil.example", false),
             ("https://www.amazon.de/url?q=x@evil.example", false),
             ("https://www.amazon.de/x?a=+x:y@evil.example:80/", false),
+            ("https://www.amazon.de/deleteMyUserAccount", false),
+            ("https://www.amazon.de/x?action=deleteAllUserData", false),
+            ("https://www.amazon.de/removeitem", false),
+            ("https://www.amazon.de/cart/removeItem?id=1", false),
             ("https://www.amazon.de/users/sign_out", false),
             ("https://www.amazon.de/log-out", false),
             ("https://www.amazon.de/accountDelete?id=1", false),

@@ -529,7 +529,7 @@ pub const ADDRESS_ACTIONS: &[&str] = &[
     "logout",
     "publish$",
     "purge$",
-    "remove$",
+    "remove",
     "send$",
     "signout",
     "submit$",
@@ -546,6 +546,8 @@ pub const ADDRESS_ACTIONS: &[&str] = &[
     "otpravit",
     "udalit",
 ];
+/// Products, in spite of a word above.
+pub const NO_ACTIONS: &[&str] = &["remover$", "removers$"];
 /// Parameters and parts of a path that lead on to another address.
 pub const REDIRECTS: &[&str] = &[
     "continue",
