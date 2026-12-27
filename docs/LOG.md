@@ -432,3 +432,22 @@
   - New test: a cancel in the middle of a Codex job leaves no process of it.
 - Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy, rustfmt, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
 - Not run: the live checks on the desktop of the owner (tasks 1.5, 2.1, 2.3, 2.4), `diagnose`, `selftest voice`, macOS.
+
+## 2026-12-28 — M3 groups 1 and 2: live checks on the desktop
+
+- Requested: tasks 1.5, 2.1, 2.3 and 2.4 on the desktop of the owner, who allowed it, and a check that the `exec` of Codex starts no program and writes no file.
+- How: debug builds, `--selftest worker`. For 2.1, 2.3 and `exec` a build that is not in git took the task, the answer to the question and the moment of the cancel from the environment. So the yes and the no came from the test, not from the buttons, and the cancel dropped the job as `Jobs` does, not by voice or button. The page with "Delete" was a local one in a window of its own.
+
+| Check | Result | First action | Total |
+|---|---|---|---|
+| 1.5 Claude Code, Notepad (`7170212`) | passed, Notepad stays open | 4577 ms | 17644 ms |
+| 2.4 Codex, Notepad | passed, Notepad stays open | 11628 ms | 21636 ms |
+| 2.3 yes after 50 s | the page got one delete | 6454 ms | 72623 ms |
+| 2.3 no | no delete, Codex says so | 7496 ms | 17223 ms |
+| 2.3 no answer for 60 s | no delete, Codex says so | 9792 ms | 84125 ms |
+| 2.3 cancel 9 s after the first action | no process of the job left, the opened app stays | 9047 ms | 18055 ms |
+| 2.1 `look` and `picture` of the page | colour and button named correctly | 7269 ms | 14353 ms |
+
+- `exec` of Codex: with the rules of Manox it refused to try, twice. With neutral instructions and otherwise the same command, both calls of `apply_patch` ended with "writing is blocked by read-only sandbox", and there was no tool for a command. No file, no program.
+- After every run no process of the job was left.
+- To know: the first action of Codex took 6.5 to 11.6 s in seven runs, and the owner had accepted 6 to 8 s. Claude Code opened Notepad twice, because the window was not in `windows` yet when it looked. A refused action arrives from Codex as `"status":"failed"` with `"error":null`.

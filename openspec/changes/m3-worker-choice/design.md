@@ -138,4 +138,4 @@ No data to move. `settings.json` gets three fields with defaults. An older Manox
 
 ## Open Questions
 
-- Whether a job that asks for permission works from start to end with Codex. A call of 65 s went through with a stand-in for the hands; task 2.3 checks the whole.
+- None. A job that asks for permission works from start to end with Codex (LOG, 2026-12-28).
