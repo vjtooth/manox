@@ -10,6 +10,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::secrets::Secrets;
+use crate::workers::ask;
 use crate::{hands, i18n, platform};
 
 const ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
@@ -239,6 +240,17 @@ pub fn google_url(query: &str) -> String {
 /// Whether a press may open this address: a plain web address, never an app or a file.
 pub fn is_web(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && crate::launcher::allowed(url)
+}
+
+/// The hosts in an answer and its sources. Google gives the domain of a source as its title.
+pub fn hosts(found: &Found) -> Vec<String> {
+    let url_host = |url: &str| url.split('/').nth(2).unwrap_or_default().to_string();
+    let sources = found.sources.iter();
+    let sources = sources.flat_map(|s| [s.title.clone(), url_host(&s.url)]);
+    std::iter::once(found.text.clone())
+        .chain(sources)
+        .flat_map(|text| ask::hosts(&text))
+        .collect()
 }
 
 /// Whether an answer as one line is too long for the talker or a worker.

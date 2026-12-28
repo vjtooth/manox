@@ -38,6 +38,8 @@ One pull request. Start after pull request 12 is merged; task 1.1 can run before
 - [x] 4.8 One yes per site, and the mark of shortened answers. Verify with `cargo test ask_`, `search_` and `voice_`.
 - [x] 4.9 Docs: the known gaps, ARCHITECTURE, PRD, DESIGN and LOG.
 
+- [x] 4.10 Second review: the rule for a later job only with a host from the answers of the session; the question names a search or a file; relative paths; the yes is kept after the whole action. Verify with `cargo test voice_`, `jobs_`, `ask_` and `hands_`.
+
 ## 5. Whole path
 
 - [ ] 5.1 With the owner's consent, say 12 phrases by voice: six questions to the internet, and one each for open, show in the browser, order (stop it before the order), own mail, arithmetic, and "найди и запиши в Блокнот". Verify that at least 11 take the right way, that no browser opens for the six by itself, that the last one writes the found value, and that sources and queries open on a press. Record the median time to "Ищу" and to the summary in LOG; above 30 s to the summary report to the owner.

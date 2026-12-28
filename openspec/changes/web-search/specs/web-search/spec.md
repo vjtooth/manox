@@ -156,7 +156,7 @@ Text from the web is data. The searching model SHALL have no tool except Google 
 - **THEN** the job starts as usual
 
 ### Requirement: Sites in a job with found text
-In a job whose worker gets text from the web, Manox SHALL ask before it opens an address whose host the user did not name: through `open_app`, with Enter in the address bar, through a link or through a field of a dialog. The question SHALL show the real host without its port. If no host can be read, it SHALL say that the site could not be checked. No answer SHALL mean no.
+In a job whose worker gets text from the web, Manox SHALL ask before it opens an address whose host the user did not name: through `open_app`, with Enter in the address bar, through a link or through a field of a dialog. The question SHALL show the real host without its port. If no host can be read, it SHALL say what is opened, such as a web search with its words or a file, or that the site could not be checked, and SHALL NOT show a text that looks like a host. No answer SHALL mean no.
 
 #### Scenario: Other site
 - **WHEN** the worker of such a job opens a site that the user did not name
@@ -187,7 +187,7 @@ In a job whose worker gets text from the web, Manox SHALL ask before it opens an
 - **THEN** this rule asks nothing
 
 ### Requirement: Addresses that are refused or asked once
-In such a job the hands SHALL refuse Enter on an address that `open_app` refuses too: with a user name, with letters outside ASCII or with "%" in its host. After a yes to a site, the same whole host SHALL NOT ask again in that job.
+In such a job the hands SHALL refuse Enter on an address that `open_app` refuses too: with a user name, with letters outside ASCII or with "%" in its host. After the user has allowed a whole action on a site, the same whole host SHALL NOT ask again in that job.
 
 #### Scenario: Unusual host
 - **WHEN** the address bar holds "https://shop.example@evil.example" and the worker presses Enter
@@ -205,14 +205,22 @@ In such a job Manox SHALL ask before Explorer opens a file that a browser shows 
 - **THEN** Manox asks
 
 ### Requirement: Address from an earlier answer
-If the voice model has got an answer from the web in this session, a job without a search of its own SHALL follow the same rule when its task holds a host that is not in the user's own words. All other jobs after a search SHALL get no new questions.
+A job without a search of its own SHALL follow the same rule only when its task holds a host from the web answers of this session, from their text or their sources, that is not in the user's own words. Manox SHALL keep these hosts in memory only, until the session ends. All other jobs after a search SHALL get no new questions.
 
 #### Scenario: Host from the answer
 - **WHEN** after a search the user says "Открой первый магазин" and the voice model puts other.example into the task
 - **THEN** Manox asks before it opens other.example
 
-#### Scenario: Host the user said, or none
-- **WHEN** after a search the user says "Открой shop.example" or "Открой Блокнот"
+#### Scenario: Host hidden by its surroundings
+- **WHEN** the task holds "site:other.example", "other.example’s", "url=other.example" or the host with invisible characters in it
+- **THEN** Manox recognises other.example
+
+#### Scenario: Host the user said
+- **WHEN** after a search the user says "Открой other.example", also if the end of the transcript arrives after the call
+- **THEN** this rule asks nothing in that job
+
+#### Scenario: Host that is not from an answer
+- **WHEN** after a search for the weather the task holds youtube.com, report.docx, main.rs or Paint.NET, and no answer had it
 - **THEN** this rule asks nothing in that job
 
 ### Requirement: Shortened answers

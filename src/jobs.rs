@@ -83,10 +83,8 @@ struct State {
     last_ask: u32,
     /// What the user said when they asked for the last job, as far as it is known.
     words: String,
-    #[cfg(test)]
-    ask_sites: bool,
-    /// The sites in it. The job has the same list.
-    sites: Arc<Mutex<Vec<String>>>,
+    /// What follows from them. The job has the same.
+    sites: ask::Sites,
     /// The last job begins with a search.
     search_first: bool,
     /// The running search. Dropping the sender cancels it.
@@ -132,9 +130,7 @@ impl Jobs {
             ask: None,
             last_ask: 0,
             words: String::new(),
-            #[cfg(test)]
-            ask_sites: false,
-            sites: Arc::default(),
+            sites: None,
             search_first: false,
             search: None,
             worker: worker.into(),
@@ -160,13 +156,18 @@ impl Jobs {
 
     #[cfg(test)]
     pub fn delegate(&self, task: String) -> u32 {
-        self.delegate_after(None, task, false)
+        self.delegate_after(None, task, Vec::new())
     }
 
     /// Starts a job at once and returns its number. A running job is cancelled first. The worker
-    /// starts after the search `query` and gets what it found. Such a job, or one with `ask_sites`, asks
-    /// before sites that the user has not named.
-    pub fn delegate_after(&self, query: Option<String>, task: String, ask_sites: bool) -> u32 {
+    /// starts after the search `query` and gets what it found. Such a job asks before sites that the
+    /// user has not named, and so does one with hosts `from_web` in its task.
+    pub fn delegate_after(
+        &self,
+        query: Option<String>,
+        task: String,
+        from_web: Vec<String>,
+    ) -> u32 {
         let mut state = self.inner.lock();
         self.inner.cancel(&mut state);
         state.last += 1;
@@ -179,12 +180,10 @@ impl Jobs {
         state.jobs.push_back(job);
         state.search_first = query.is_some();
         state.words.clear();
-        state.sites = Arc::default();
-        let sites = (ask_sites || query.is_some()).then(|| state.sites.clone());
-        #[cfg(test)]
-        {
-            state.ask_sites = sites.is_some();
-        }
+        let from_web = query.is_none().then_some(from_web);
+        let asks = from_web.as_ref().is_none_or(|web| !web.is_empty());
+        state.sites = asks.then(|| Arc::new(Mutex::new(ask::Rule::new(from_web))));
+        let sites = state.sites.clone();
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
@@ -252,14 +251,17 @@ impl Jobs {
         let mut state = self.inner.lock();
         if state.jobs.back().is_some_and(|j| j.n == n) {
             state.words.push_str(words);
-            *ask::lock(&state.sites) = ask::named(&state.words);
+            if let Some(rule) = &state.sites {
+                ask::lock(rule).hear(&state.words);
+            }
         }
     }
 
     /// The last job asks before sites that the user has not named.
     #[cfg(test)]
     pub fn asks_sites(&self) -> bool {
-        self.inner.lock().ask_sites
+        let state = self.inner.lock();
+        state.sites.as_ref().is_some_and(|r| ask::lock(r).is_on())
     }
 
     #[cfg(test)]
@@ -313,10 +315,9 @@ impl Jobs {
         status
     }
 
-    /// The last job has an answer from the web.
-    pub fn has_web_answer(&self) -> bool {
-        let state = self.inner.lock();
-        state.jobs.back().is_some_and(|j| j.found.is_some())
+    /// The answer from the web that the last job has.
+    pub fn web_answer(&self) -> Option<Arc<Found>> {
+        self.inner.lock().jobs.back()?.found.clone()
     }
 
     /// Cancels and waits until the worker's processes are gone (app quit).
@@ -858,13 +859,13 @@ mod tests {
     async fn jobs_cancel_in_search_leaves_a_working_job_alone() {
         let (jobs, mut rx, _) = jobs(LIMIT);
         assert_eq!(jobs.cancel_in_search(), None);
-        jobs.delegate_after(Some("hang".into()), "write it".into(), false);
+        jobs.delegate_after(Some("hang".into()), "write it".into(), Vec::new());
         until(&mut rx, 1, JobState::Running).await;
         assert_eq!(jobs.cancel_in_search(), Some(1));
         until(&mut rx, 1, JobState::Cancelled).await;
         assert_eq!(jobs.cancel_in_search(), None, "ended");
         // The worker has begun: with the answer of the search, or without a search.
-        jobs.delegate_after(Some("x".into()), "hang".into(), false);
+        jobs.delegate_after(Some("x".into()), "hang".into(), Vec::new());
         while until(&mut rx, 2, JobState::Running).await.steps.len() < 2 {}
         assert_eq!(jobs.cancel_in_search(), None);
         jobs.delegate("hang".into());
@@ -874,7 +875,7 @@ mod tests {
     }
 
     /// Keeps the tasks it gets.
-    type Kept = (String, Option<Vec<String>>);
+    type Kept = (String, Option<ask::Rule>);
     struct Keeps(Arc<Mutex<Vec<Kept>>>);
     impl Worker for Keeps {
         fn run(
@@ -898,19 +899,22 @@ mod tests {
         });
         let worker = Box::new(Keeps(tasks.clone()));
         let jobs = Jobs::new(Handle::current(), worker, fake_search(), LIMIT, sink);
-        jobs.delegate_after(Some("rate".into()), "write it".into(), false);
+        jobs.delegate_after(Some("rate".into()), "write it".into(), Vec::new());
         let done = until(&mut rx, 1, JobState::Done).await;
         assert!(!done.search && done.task == "write it" && done.result == "written");
         assert_eq!(done.steps[0].text, i18n::search_step("rate"));
         let found = done.found.unwrap();
         assert_eq!(
             *tasks.lock().unwrap(),
-            [(search::for_worker("write it", &found), Some(Vec::new()))]
+            [(
+                search::for_worker("write it", &found),
+                Some(ask::Rule::new(None))
+            )]
         );
         // Without an answer, or cancelled before it, the worker never starts.
-        jobs.delegate_after(Some("fail".into()), "write it".into(), false);
+        jobs.delegate_after(Some("fail".into()), "write it".into(), Vec::new());
         assert_eq!(until(&mut rx, 2, JobState::Failed).await.result, "nothing");
-        jobs.delegate_after(Some("hang".into()), "write it".into(), false);
+        jobs.delegate_after(Some("hang".into()), "write it".into(), Vec::new());
         until(&mut rx, 3, JobState::Running).await;
         jobs.cancel();
         until(&mut rx, 3, JobState::Cancelled).await;
@@ -938,24 +942,31 @@ mod tests {
         let jobs = Jobs::new(Handle::current(), worker, search, LIMIT, sink);
         // Neither the task nor the found text names a site.
         let task = "open wording.example";
-        let n = jobs.delegate_after(Some("source.example".into()), task.into(), false);
+        let n = jobs.delegate_after(Some("source.example".into()), task.into(), Vec::new());
         jobs.hear(n, "find it and open shop.");
         jobs.hear(n, "example");
         jobs.hear(n + 1, " evil.example");
         go.notify_one();
         until(&mut rx, n, JobState::Done).await;
         // The next job starts without these words, and without a search every site is open.
-        let n = jobs.delegate_after(Some("x".into()), task.into(), false);
+        let n = jobs.delegate_after(Some("x".into()), task.into(), Vec::new());
         go.notify_one();
         until(&mut rx, n, JobState::Done).await;
         jobs.delegate(task.into());
         until(&mut rx, n + 1, JobState::Done).await;
-        // With an address from an earlier answer.
-        jobs.delegate_after(None, task.into(), true);
+        // With a host from an earlier answer.
+        let web = vec!["wording.example".to_string()];
+        jobs.delegate_after(None, task.into(), web.clone());
         until(&mut rx, n + 2, JobState::Done).await;
         let sites: Vec<_> = tasks.lock().unwrap().iter().map(|t| t.1.clone()).collect();
-        let named = vec!["shop.example".to_string()];
-        let none = Some(Vec::new());
-        assert_eq!(sites, [Some(named), none.clone(), None, none]);
+        let mut named = ask::Rule::new(None);
+        named.hear("shop.example");
+        let rules = [
+            Some(named),
+            Some(ask::Rule::new(None)),
+            None,
+            Some(ask::Rule::new(Some(web))),
+        ];
+        assert_eq!(sites, rules);
     }
 }

@@ -499,8 +499,8 @@ struct Actor {
     words_open: bool,
     /// The job it started.
     words_job: Option<u32>,
-    /// The talker has got text from the web in this session, itself or in the report of a job.
-    knows_web: bool,
+    /// The hosts in the web answers of this session.
+    web_hosts: HashSet<String>,
     talker_text: String,
     released_at: Option<Instant>,
     ticks: u32,
@@ -572,7 +572,7 @@ impl Actor {
             words: String::new(),
             words_open: false,
             words_job: None,
-            knows_web: false,
+            web_hosts: HashSet::new(),
             talker_text: String::new(),
             released_at: None,
             ticks: 0,
@@ -759,7 +759,7 @@ impl Actor {
         self.no_speaker = false;
         self.user_text.clear();
         self.words_open = false;
-        self.knows_web = false;
+        self.web_hosts.clear();
         self.talker_text.clear();
         self.released_at = None;
         self.reports.clear();
@@ -807,9 +807,9 @@ impl Actor {
     /// Starts a task the talker knows about, so the end of the job it replaces is not reported.
     fn start_task(&mut self, query: Option<String>, task: String) -> u32 {
         self.quiet.extend(self.jobs.cancel());
-        // Such a site can come from an earlier answer.
-        let ask_sites = self.knows_web && ask::names_other(&task, &self.words);
-        let n = self.jobs.delegate_after(query, task, ask_sites);
+        let web = self.web_hosts.iter().filter(|h| ask::holds(&task, h));
+        let from_web = web.cloned().collect();
+        let n = self.jobs.delegate_after(query, task, from_web);
         self.jobs.hear(n, &self.words);
         self.words_job = Some(n);
         n
@@ -861,7 +861,11 @@ impl Actor {
     fn on_job(&mut self, job: &Job) {
         self.ui.job(job);
         // Its report follows.
-        self.knows_web |= job.found.is_some() && self.session.is_some();
+        if self.session.is_some()
+            && let Some(found) = &job.found
+        {
+            self.web_hosts.extend(search::hosts(found));
+        }
         if let Some(found) = &job.found
             && self.found.insert(job.n)
         {
@@ -964,7 +968,9 @@ impl Actor {
                 answer
             }
             "task_status" => {
-                self.knows_web |= self.jobs.has_web_answer();
+                if let Some(found) = self.jobs.web_answer() {
+                    self.web_hosts.extend(search::hosts(&found));
+                }
                 self.block_tasks();
                 self.jobs.status()
             }
@@ -2117,15 +2123,46 @@ mod tests {
         };
         let other = "open other.example";
         assert!(!asks(&mut a, "open it", other), "no answer so far");
-        a.on_job(&search_job(9, JobState::Done));
-        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        let mut job = search_job(9, JobState::Done);
+        let mut found = Found::clone(job.found.as_ref().unwrap());
+        found.text = "The best are at **other.example**.".into();
+        found.sources = vec![crate::search::Source {
+            title: "source.example".into(),
+            url: "https://redirect.example/x".into(),
+        }];
+        job.found = Some(Arc::new(found));
+        a.on_job(&job);
         while !a.reports.is_empty() {
-            a.flush_reports();
             a.on_event(Event::Server(ServerEvent::TurnComplete));
+            a.flush_reports();
         }
-        assert!(asks(&mut a, "open the first shop", other));
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        for task in [
+            other,
+            "open source.example",
+            "search site:other.example",
+            "open other.example\u{2019}s page",
+            "open url=other.example",
+            "open the shop -other.example",
+            "open oth\u{200b}er.example",
+        ] {
+            assert!(asks(&mut a, "open the first shop", task), "{task}");
+        }
+        for task in [
+            "open youtube.com",
+            "open report.docx",
+            "open main.rs",
+            "open Paint.NET",
+            "open Notepad",
+            "open login.other.example",
+        ] {
+            assert!(!asks(&mut a, "open it", task), "{task}");
+        }
         assert!(!asks(&mut a, "open other.example", other));
-        assert!(!asks(&mut a, "open Notepad", "open Notepad"));
+        // The end of the words comes after the call.
+        assert!(asks(&mut a, "open other.", other));
+        a.on_event(Event::Server(ServerEvent::InputText("example".into())));
+        assert!(!a.jobs.asks_sites());
         a.stop();
         let _again = fake_session(&mut a);
         a.words.clear();

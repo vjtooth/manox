@@ -1093,6 +1093,19 @@ pub fn ask_unchecked(place: &str) -> String {
     format!("Открыть введённый адрес {place}? Какой это сайт, проверить не удалось.")
 }
 
+/// What the text of an address bar opens if it is no site.
+pub fn ask_search(words: &str, place: &str) -> String {
+    format!("Искать в интернете «{words}» {place}?")
+}
+
+pub fn ask_file(place: &str) -> String {
+    format!("Открыть файл с компьютера или из сети через адресную строку {place}?")
+}
+
+pub fn ask_scheme(scheme: &str, place: &str) -> String {
+    format!("Открыть адрес вида «{scheme}:» {place}? Куда он ведёт, проверить не удалось.")
+}
+
 /// A file that a browser shows as a page.
 pub fn ask_page(name: &str, place: &str) -> String {
     format!("Открыть веб-страницу с компьютера: «{name}» {place}? Она может вести на любой сайт.")

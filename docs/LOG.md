@@ -646,5 +646,8 @@
   - One yes per site and job, as the owner had decided. An answer cut at 6,000 characters is marked for the worker and the voice.
   - Question texts of links on pages of the browser itself, such as downloads, no longer replace the question about the file.
   - Known gaps: see ARCHITECTURE, "Questions".
+- Changed after the third review of PR 15 (`7be1e7e`). It found the rule for later jobs wider than agreed:
+  - It holds now only for hosts that really stand in the web answers of the session or their sources. Before, any host in the task that the user had not said turned it on, also "youtube.com" or "report.docx".
+  - The question for the address bar names a web search with its words, or a file. A relative path is no site. The yes for a site is kept only after the whole action was allowed.
   - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
 - Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 5.1.

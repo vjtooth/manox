@@ -6,9 +6,9 @@
 //! runs Manox's own executable: there is no secret that a worker or its children could use. And the
 //! core itself asks before it opens an address that does something by itself, such as deleting, so a
 //! yes is always for the address that opens.
-//! One message per connection and line: `ask <question>`, `visit <host> <question>`, whose yes counts
-//! for that site until the job ends, `open <target>`, `site <host>`, which tells whether to ask before
-//! that site, or `may act`, which tells hands that were started anew of an earlier no.
+//! One message per connection and line: `ask <question>`, `open <target>`, `site <host>`, which tells
+//! whether to ask before that site, `allow <host>`, after the user has allowed a whole action there, or
+//! `may act`, which tells hands that were started anew of an earlier no.
 
 use std::io::{BufRead, Write};
 use std::process::Stdio;
@@ -31,16 +31,84 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// Longer than any command line of Windows, so it limits no web address that can be opened.
 const LINE_MAX: u64 = 32 * 1024;
 
-/// The sites a job may open without a question, because the user named them. `None`: any site, nothing
-/// in the job comes from the web. The list grows while the user's words still arrive.
-pub type Sites = Option<Arc<Mutex<Vec<String>>>>;
+/// Which sites a job asks about. `None`: none, nothing in the job comes from the web. The rule changes
+/// while the user's words still arrive.
+pub type Sites = Option<Arc<Mutex<Rule>>>;
 
-pub fn lock(sites: &Mutex<Vec<String>>) -> MutexGuard<'_, Vec<String>> {
-    sites.lock().unwrap_or_else(|e| e.into_inner())
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Rule {
+    /// Open without a question, because the user named them.
+    named: Vec<String>,
+    /// All hosts in the user's words, however they stand there.
+    said: Vec<String>,
+    /// Hosts in the task that come from earlier answers. The job asks only while the user has not said
+    /// one of them. `None`: the job has found text itself and always asks.
+    from_web: Option<Vec<String>>,
+}
+
+impl Rule {
+    pub fn new(from_web: Option<Vec<String>>) -> Self {
+        Self {
+            from_web,
+            ..Self::default()
+        }
+    }
+
+    /// `words`: all that the user has said in the request so far.
+    pub fn hear(&mut self, words: &str) {
+        self.named = named(words);
+        self.said = hosts(words);
+    }
+
+    pub fn is_on(&self) -> bool {
+        let new = |host: &String| !self.said.contains(host);
+        self.from_web.as_ref().is_none_or(|web| web.iter().any(new))
+    }
+
+    fn asks(&self, host: &str) -> bool {
+        self.is_on() && !site(host).is_some_and(|host| self.named.contains(&host))
+    }
+}
+
+pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Lower case, without hidden characters and with the full stops that browsers read as a dot.
+fn plain(text: &str) -> String {
+    text.replace(hands::invisible, "")
+        .replace(['\u{3002}', '\u{ff0e}', '\u{ff61}'], ".")
+        .to_lowercase()
+}
+
+/// All hosts in a text, whatever stands next to them.
+pub fn hosts(text: &str) -> Vec<String> {
+    plain(text)
+        .split(|c: char| !c.is_ascii_alphanumeric() && !".-".contains(c))
+        .filter_map(|run| {
+            let run = run.trim_matches(['.', '-']);
+            let ip = run.parse::<std::net::Ipv4Addr>().is_ok();
+            if ip { Some(run.into()) } else { site(run) }
+        })
+        .collect()
+}
+
+/// Whether the text holds this host of `hosts`. Another host around it is another site.
+pub fn holds(text: &str, host: &str) -> bool {
+    let text = plain(text);
+    text.match_indices(host).any(|(i, _)| {
+        let inside = |c: char| c.is_ascii_alphanumeric();
+        let before = &text[..i];
+        let before = before.strip_suffix("www.").unwrap_or(before);
+        let before = before.strip_suffix('-').unwrap_or(before);
+        let after = &text[i + host.len()..];
+        let after = after.strip_prefix('.').unwrap_or(after);
+        !before.ends_with(|c| inside(c) || c == '.') && !after.starts_with(inside)
+    })
 }
 
 fn tokens(words: &str) -> impl Iterator<Item = &str> {
-    words.split(|c: char| c.is_whitespace() || ",;()[]{}<>«»\"“”„'`*".contains(c))
+    words.split(|c: char| c.is_whitespace() || ",;()[]{}<>«»\"“”„'’`*".contains(c))
 }
 
 /// The site in one word of a text.
@@ -53,18 +121,6 @@ fn site_in(word: &str) -> Option<String> {
 /// The sites named in the user's own words.
 pub fn named(words: &str) -> Vec<String> {
     tokens(words).filter_map(site_in).collect()
-}
-
-/// Whether the task holds a site that is not in the user's own words.
-pub fn names_other(task: &str, words: &str) -> bool {
-    let named = named(words);
-    tokens(task).any(|word| match site_in(word) {
-        Some(site) => !named.contains(&site),
-        None => {
-            let ip = |host: &str| host.parse::<std::net::Ipv4Addr>().is_ok();
-            word.contains("://") || word.split(['/', ':']).next().is_some_and(ip)
-        }
-    })
 }
 
 /// A host to compare: lower case, without port and "www.". `None`: not the name of a site. No other
@@ -155,9 +211,9 @@ impl Desk {
         let message = line.strip_suffix('\n').and_then(|m| m.split_once(' '));
         let reply = match message {
             Some(("ask", question)) => self.ask(question.into(), progress, declined).await,
-            Some(("visit", visit)) => {
-                let (host, question) = visit.split_once(' ').unwrap_or_default();
-                self.visit(host, question.into(), progress, declined).await
+            Some(("allow", host)) if !*declined => {
+                self.allow(host);
+                Reply::Yes
             }
             Some(("open", target)) => self.start(target, progress, declined).await,
             Some(("site", host)) if self.asks(host) => Reply::Ask,
@@ -171,26 +227,16 @@ impl Desk {
 
     /// Whether the user must be asked before a site. An empty host is an unknown one.
     fn asks(&self, host: &str) -> bool {
-        let Some(named) = &self.sites else {
-            return false;
-        };
-        let known = |host| lock(named).contains(&host) || lock(&self.allowed).contains(&host);
-        !site(host).is_some_and(known)
+        let allowed = |host| lock(&self.allowed).contains(&host);
+        self.sites
+            .as_ref()
+            .is_some_and(|rule| lock(rule).asks(host))
+            && !site(host).is_some_and(allowed)
     }
 
-    /// Asks before a site. A yes counts for the same whole host until the job ends.
-    async fn visit(
-        &self,
-        host: &str,
-        question: String,
-        progress: &UnboundedSender<Progress>,
-        declined: &mut bool,
-    ) -> Reply {
-        let reply = self.ask(question, progress, declined).await;
-        if reply == Reply::Yes {
-            lock(&self.allowed).extend(site(host));
-        }
-        reply
+    /// The same whole host does not ask again until the job ends.
+    fn allow(&self, host: &str) {
+        lock(&self.allowed).extend(site(host));
     }
 
     async fn ask(
@@ -221,11 +267,11 @@ impl Desk {
         if !launcher::allowed(target) {
             return Reply::Failed;
         }
-        let host = target.split(['/', '?', '#']).nth(2).unwrap_or_default();
-        if let Some(question) = hands::question_open(target, |host| self.asks(host))
-            && self.visit(host, question, progress, declined).await != Reply::Yes
-        {
-            return Reply::No;
+        if let Some(question) = hands::question_open(target, |host| self.asks(host)) {
+            if self.ask(question, progress, declined).await != Reply::Yes {
+                return Reply::No;
+            }
+            self.allow(target.split(['/', '?', '#']).nth(2).unwrap_or_default());
         }
         let Ok(mut cmd) = (self.launcher)(target) else {
             return Reply::Failed;
@@ -244,14 +290,14 @@ impl Desk {
     }
 }
 
-/// Asks the user from the hands' process and waits. Only `Yes` is a yes, also for `host` until the job
-/// ends. An empty host: the question is about something else.
-pub fn ask(host: &str, question: &str) -> Reply {
-    if host.is_empty() {
-        send(&format!("ask {question}"))
-    } else {
-        send(&format!("visit {host} {question}"))
-    }
+/// Asks the user from the hands' process and waits. Only `Yes` is a yes.
+pub fn ask(question: &str) -> Reply {
+    send(&format!("ask {question}"))
+}
+
+/// The user has allowed a whole action on this site: it does not ask again in this job.
+pub fn allow(host: &str) -> Reply {
+    send(&format!("allow {host}"))
 }
 
 /// Whether the user has said no to nothing in this job so far.
@@ -441,28 +487,57 @@ mod tests {
     }
 
     #[test]
-    fn ask_knows_a_site_the_user_did_not_say() {
-        for (task, other) in [
-            ("open shop.example", false),
-            (
-                "open https://www.shop.example/a and write to me@evil.example",
-                false,
-            ),
-            ("open Notepad and write 3.5", false),
-            ("open the first shop", false),
-            ("open evil.example", true),
-            ("open `evil.example`", true),
-            ("open [the shop](evil.example/a)", true),
-            ("open 192.0.2.1:80/a", true),
-            ("open login.shop.example", true),
-            ("open https://shop.example@evil.example/", true),
+    fn ask_finds_a_host_whatever_stands_next_to_it() {
+        let host = "evil.example";
+        for text in [
+            "evil.example",
+            "open EVIL.example.",
+            "https://www.evil.example:80/a",
+            "site:evil.example",
+            "url=evil.example&x",
+            "evil.example's page",
+            "evil.example\u{2019}s page",
+            "the shop \u{2014}evil.example\u{2014} now",
+            "-evil.example- and",
+            "evil.example-reviews",
+            "ev\u{200b}il.\u{ad}example",
+            "evil\u{3002}example",
+            "`evil.example`",
+            "[a](evil.example)",
+            "\u{43d}\u{430}evil.example",
+            "me@evil.example",
         ] {
-            assert_eq!(
-                names_other(task, "please open shop.example"),
-                other,
-                "{task}"
-            );
+            assert!(holds(text, host), "{text}");
         }
+        for text in [
+            "login.evil.example",
+            "evil.example.com",
+            "myevil.example",
+            "my-evil.example",
+            "evil.examples",
+            "evil",
+        ] {
+            assert!(!holds(text, host), "{text}");
+        }
+        assert_eq!(
+            hosts("See **shop.example**, www.a.example\u{2019}s, 192.0.2.1 and 3.5"),
+            ["shop.example", "a.example", "192.0.2.1"]
+        );
+    }
+
+    /// A later job asks only while the user has not said the site from the answer.
+    #[test]
+    fn ask_rule_of_a_later_job_ends_when_the_user_has_said_the_host() {
+        let mut rule = Rule::new(Some(vec!["shop.example".into()]));
+        assert!(rule.asks("shop.example") && rule.asks("other.example") && rule.asks(""));
+        rule.hear("open shop.");
+        assert!(rule.is_on());
+        rule.hear("open shop.example");
+        assert!(!rule.asks("shop.example") && !rule.asks("other.example") && !rule.asks(""));
+        // Found text of its own: the rule stays.
+        let mut rule = Rule::new(None);
+        rule.hear("open shop.example");
+        assert!(!rule.asks("shop.example") && rule.asks("other.example"));
     }
 
     /// In a job with text from the web only the sites the user named open without a question.
@@ -473,7 +548,11 @@ mod tests {
             STARTED.lock().unwrap().push(target.into());
             Err(std::io::ErrorKind::NotFound.into())
         };
-        let sites = || Some(Arc::new(Mutex::new(named("open shop.example"))));
+        let sites = || {
+            let mut rule = Rule::new(None);
+            rule.hear("open shop.example");
+            Some(Arc::new(Mutex::new(rule)))
+        };
         let asked = with_sites(
             sites(),
             launcher,
@@ -504,13 +583,15 @@ mod tests {
                 assert_eq!(say(port, again).await, "Failed");
                 assert_eq!(say(port, "site other.example\n").await, "Yes");
                 assert_eq!(say(port, "site login.other.example\n").await, "Ask");
-                let visit = "visit third.example Open third.example?\n";
-                assert_eq!(say(port, visit).await, "Yes");
+                // A yes to a question of the hands alone allows no site yet.
+                assert_eq!(say(port, "ask Open third.example?\n").await, "Yes");
+                assert_eq!(say(port, "site third.example\n").await, "Ask");
+                assert_eq!(say(port, "allow third.example\n").await, "Yes");
                 assert_eq!(say(port, "site third.example\n").await, "Yes");
                 // An action that is hard to undo still asks, and a no is remembered as a no only.
                 let delete = "open https://other.example/delete\n";
                 assert_eq!(say(port, delete).await, "No");
-                assert_eq!(say(port, "visit fourth.example ?\n").await, "No");
+                assert_eq!(say(port, "allow fourth.example\n").await, "");
                 assert_eq!(say(port, "site fourth.example\n").await, "Ask");
             },
         )
