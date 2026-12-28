@@ -548,3 +548,29 @@
 - Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
 - Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — Plan: `open_app` waits for its window (OpenSpec `open-app-wait`)
+
+- Requested: Manox opens folders and apps twice, because `open_app` answers before the window is there and does not name it. A short plan for the fix, approved by the owner; no code yet.
+- Shipped: the change `openspec/changes/open-app-wait` with proposal, design, delta specs for `desktop-hands` and `claude-worker`, and tasks. The code starts after `vjtooth/m3-codex` is merged.
+- Left out: paths to folders in `open_app`. A safe check needs more than a few lines (design decision 7).
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — `open_app` waits for its window (OpenSpec `open-app-wait`)
+
+- Requested: build the plan above, first in line, because the owner complains about folders and apps that open twice. Without folder paths.
+- Shipped:
+  - `open_app` compares the windows for up to 3 s after a start and names the new or changed ones, also an app that came to the front and a new tab. Without one it lists the open windows and says not to start again.
+  - The hands read their requests in a thread, so other calls are answered during the wait. A second start comes after the first one.
+  - The worker rules, common to Claude Code and Codex, say not to open the same thing again.
+- Verified on Windows 11, locally on `2b6d5c4`: `cargo test` 127 passed with and without `ui-check`, and the launch test; clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 15 of 15. The tests use made-up windows.
+- Not run: `diagnose` and `selftest voice`, which expect a machine without keys. The workflows on GitHub did not start because of the billing of the account, so macOS is not compiled either (tasks 3.1 and 3.2 stay open).
+- Not checked on a real desktop: Notepad closed and already open, Explorer with a new window and with a tab, a page in an open browser, an app with a splash screen, and a cancel during the wait.
+
+## 2026-12-28 — A foreign window does not end the wait of `open_app` (PR 14)
+
+- Requested: fix the one finding of the review of PR 14. A window that popped up or came to the front during the wait ended it after 500 ms and was named as the right one, for example Telegram while Word still started. The same with a new title in Slack or Discord when a page opened.
+- Shipped: only windows of the started app end the wait early; for a page these are the known browsers. The others are named apart as "may be unrelated", not dropped, because the window of `calc` belongs to `applicationframehost`. So `calc`, an app under another name and an unknown browser take the full 3 s. The worker rules say when to use such a window.
+- Verified on Windows 11, locally on `bf5cd7a`: `cargo test` 128 passed with and without `ui-check`, and the launch test; clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 15 of 15. New tests: a foreign window before the own one, and without an own one.
+- One release build of `bf5cd7a` for the owner's check of repeated opening and of the speed of Claude Code. It was not started here.
+- Not run or checked: the same as in the entry above, also macOS, because the workflows on GitHub still do not start.
