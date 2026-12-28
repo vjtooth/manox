@@ -11,7 +11,7 @@ use tokio::process::{ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::ask::{self, Desk};
-use super::{Outcome, Progress, RULES, Worker, clip, next_line, tool_step, work_dir};
+use super::{Outcome, Progress, RULES, Sites, Worker, clip, next_line, tool_step, work_dir};
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
@@ -34,16 +34,24 @@ impl Worker for Claude {
     fn run(
         &self,
         task: String,
+        sites: Sites,
         progress: UnboundedSender<Progress>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
-        Box::pin(run(self.program.clone(), task, progress))
+        Box::pin(run(self.program.clone(), task, sites, progress))
     }
 }
 
-async fn run(program: String, task: String, progress: UnboundedSender<Progress>) -> Outcome {
+async fn run(
+    program: String,
+    task: String,
+    sites: Sites,
+    progress: UnboundedSender<Progress>,
+) -> Outcome {
     let program = resolve_program(&program).ok_or_else(|| i18n::worker_missing(NAME))?;
     let work = prepare_work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
-    let desk = Desk::open().await.map_err(|_| i18n::worker_start(NAME))?;
+    let desk = Desk::open(sites)
+        .await
+        .map_err(|_| i18n::worker_start(NAME))?;
     let env = desk.env().map_err(|_| i18n::worker_start(NAME))?;
     let mut tree =
         platform::spawn_tree(command(&program, &work).env(ask::ENV, env)).map_err(|e| {
@@ -279,7 +287,7 @@ mod tests {
     async fn claude_missing_cli_says_so() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
-            run("manox-no-such-claude".into(), "x".into(), tx).await,
+            run("manox-no-such-claude".into(), "x".into(), None, tx).await,
             Err(i18n::worker_missing(NAME))
         );
     }

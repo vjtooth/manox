@@ -12,6 +12,7 @@ When the owner asks by voice to find something on the internet, the talker deleg
 - A search can be cancelled by voice or button, ends after 60 s, and names a clear reason when it fails. It is listed in the Jobs tab with its step and time, and does not stop a running job.
 - "Найди и запиши в Блокнот" stays one job. Its first step is the same search; the worker then gets the answer as marked data.
 - Text from the web cannot start a task or another search.
+- In a job whose worker gets found text, Manox asks before it opens a site that the owner did not name in the request.
 
 Not in this change:
 
@@ -27,11 +28,11 @@ Not in this change:
 
 ### Modified Capabilities
 
-None in `openspec/specs/`. `m2-hands` (not archived) says that worker text cannot start tasks. That stays as it is; this change adds the same rule for text from the web.
+- `desktop-hands`: opening a site that the user did not name is no longer an ordinary action in a job with text from the web.
 
 ## Impact
 
-- Code: a new `search.rs` (request, parser, errors); `talker/protocol.rs` (two function descriptions and `web_search`), `voice.rs` (call, report, block), `jobs.rs` (search beside a job and as its first step), `i18n.rs`, `ui/capsule.rs`, `ui/mod.rs`, `ui/panel.rs`, `ui/scenes.rs`.
+- Code: a new `search.rs` (request, parser, errors); `talker/protocol.rs` (two function descriptions and `web_search`), `voice.rs` (call, report, block), `jobs.rs` (search beside a job and as its first step), `workers/ask.rs` and `hands.rs` (question before a site that was not named), `i18n.rs`, `ui/capsule.rs`, `ui/mod.rs`, `ui/panel.rs`, `ui/scenes.rs`.
 - Dependency: `reqwest` 0.13 with `default-features = false` and the features `json` and `rustls-no-provider`, for one HTTPS request without redirects. It uses the rustls provider `ring` that is in the build already.
 - Key: the existing Gemini key. Google offers this search on the **paid tier** only. The owner's key is on it (probe of 2026-12-28).
 - Cost: about $0.03 for a question like the keyboards, measured; $0.13 to $0.16 once the 5,000 free queries of a month are used up (design, "Cost"). Such an answer takes about 24 s, the weather 8 s.

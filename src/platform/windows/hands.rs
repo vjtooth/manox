@@ -195,6 +195,8 @@ struct Around {
     terminal: bool,
     /// Address of the outermost document: a page cannot choose what that one says.
     page: Option<String>,
+    /// Where the link leads that the control is or lies in.
+    link: Option<String>,
     /// Addresses of the documents inside it, from the control outwards.
     frames: Vec<String>,
 }
@@ -382,6 +384,7 @@ impl WinDesktop {
             dialog: found.dialog,
             terminal: false,
             page: None,
+            link: None,
             frames: Vec::new(),
         };
         let mut e = found.element.clone();
@@ -401,11 +404,22 @@ impl WinDesktop {
                 around.terminal |= ["xterm", "terminal", "termcontrol", "console"]
                     .iter()
                     .any(|t| class.contains(t));
-                if e.CurrentControlType()? == UIA_DocumentControlTypeId {
-                    // Only the value: the text of a page is its own choice.
+                let kind = e.CurrentControlType()?;
+                // Only the value: the text of a page is its own choice.
+                let address = || {
                     let value = pattern::<IUIAutomationValuePattern>(&e, UIA_ValuePatternId)
                         .and_then(|p| p.CurrentValue().ok());
-                    let outer = Some(value.unwrap_or_default().to_string());
+                    Some(value.unwrap_or_default().to_string())
+                };
+                // A press on something inside a link opens the link.
+                if kind == UIA_HyperlinkControlTypeId
+                    && around.link.is_none()
+                    && around.page.is_none()
+                {
+                    around.link = address();
+                }
+                if kind == UIA_DocumentControlTypeId {
+                    let outer = address();
                     let inner = std::mem::replace(&mut around.page, outer);
                     around.frames.extend(inner);
                 }
@@ -761,6 +775,7 @@ impl Desktop for WinDesktop {
             toggle: pattern::<IUIAutomationTogglePattern>(&found.element, UIA_TogglePatternId)
                 .is_some(),
             page: around.page,
+            link: around.link,
             frames: around.frames,
         })
     }

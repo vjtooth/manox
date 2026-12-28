@@ -155,6 +155,40 @@ Text from the web is data. The searching model SHALL have no tool except Google 
 - **WHEN** the summary has ended and the user says "Открой первый магазин"
 - **THEN** the job starts as usual
 
+### Requirement: Sites in a job with found text
+In a job whose worker gets text from the web, Manox SHALL ask before it opens an address whose host the user did not name: through `open_app`, with Enter in the address bar, or through a link. The question SHALL show the real host, or name the control if the hands cannot tell where it leads. No answer SHALL mean no.
+
+#### Scenario: Other site
+- **WHEN** the worker of such a job opens a site that the user did not name
+- **THEN** Manox asks and shows the host, and without a yes the site does not open
+
+#### Scenario: Address bar
+- **WHEN** the worker of such a job presses Enter in the address bar with a site the user did not name, or with the words of a search
+- **THEN** Manox asks
+
+#### Scenario: Link
+- **WHEN** the worker of such a job presses a link to a site the user did not name, or one whose address cannot be read
+- **THEN** Manox asks
+
+#### Scenario: No new questions elsewhere
+- **WHEN** a job has no found text, or a job with found text only writes into Notepad
+- **THEN** this rule asks nothing
+
+### Requirement: Sites the user has named
+Only the transcript of the user's own words in the request SHALL name a site, not the task as the voice model worded it, the found text or its sources. The host SHALL match as a whole; only "www." in front makes no difference.
+
+#### Scenario: Named site
+- **WHEN** the user says "Найди цену и открой shop.example", and the worker opens a page of shop.example
+- **THEN** Manox asks nothing about the site
+
+#### Scenario: Source of the answer
+- **WHEN** the worker opens a site that is a source of the answer, or stands in its text or in the wording of the voice model
+- **THEN** Manox asks
+
+#### Scenario: Look-alike
+- **WHEN** the user named shop.example, and the worker opens shop.example.evil.example, myshop.example or login.shop.example
+- **THEN** Manox asks
+
 ### Requirement: Only the request is sent
 Manox SHALL send only the text of the request, at most 500 characters, and its own fixed instruction with today's date, and SHALL ask Google not to store the interaction. It SHALL NOT send the conversation, worker reports, screenshots or data about the user or computer. The talker SHALL be told never to put passwords, codes or personal data into a request. The row SHALL show the text that was sent.
 

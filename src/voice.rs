@@ -486,6 +486,12 @@ struct Actor {
     no_key: bool,
     shown: Option<PhaseInfo>,
     user_text: String,
+    /// What the user said in the turn of the last task. The end of it can come after the call.
+    words: String,
+    /// That turn is still running.
+    words_open: bool,
+    /// The job it started.
+    words_job: Option<u32>,
     talker_text: String,
     released_at: Option<Instant>,
     ticks: u32,
@@ -554,6 +560,9 @@ impl Actor {
             no_key: false,
             shown: None,
             user_text: String::new(),
+            words: String::new(),
+            words_open: false,
+            words_job: None,
             talker_text: String::new(),
             released_at: None,
             ticks: 0,
@@ -739,6 +748,7 @@ impl Actor {
         self.no_mic = false;
         self.no_speaker = false;
         self.user_text.clear();
+        self.words_open = false;
         self.talker_text.clear();
         self.released_at = None;
         self.reports.clear();
@@ -786,7 +796,10 @@ impl Actor {
     /// Starts a task the talker knows about, so the end of the job it replaces is not reported.
     fn start_task(&mut self, query: Option<String>, task: String) -> u32 {
         self.quiet.extend(self.jobs.cancel());
-        self.jobs.delegate_after(query, task)
+        let n = self.jobs.delegate_after(query, task);
+        self.jobs.hear(n, &self.words);
+        self.words_job = Some(n);
+        n
     }
 
     fn on_search(&mut self, job: &Job) {
@@ -890,6 +903,8 @@ impl Actor {
                     return json!({ "status": "refused", "reason": "tasks start only from the user's own words" });
                 }
                 let query = query(&args["search"]);
+                self.words = self.user_text.clone();
+                (self.words_open, self.words_job) = (true, None);
                 // Until group 4 of m3-worker-choice the jobs run on Claude Code and the disclosure names
                 // Anthropic, whatever `settings.worker` says.
                 if !self.settings.worker_consents.contains(&WorkerKind::Claude) {
@@ -1091,6 +1106,7 @@ impl Actor {
         }
         if mic {
             self.user_text.clear();
+            self.words_open = false;
             self.google = None;
             self.user_pressed();
             self.open_capture();
@@ -1244,6 +1260,12 @@ impl Actor {
                     self.google = None;
                 }
                 self.user_text.push_str(&t);
+                if self.words_open {
+                    self.words.push_str(&t);
+                    if let Some(n) = self.words_job {
+                        self.jobs.hear(n, &t);
+                    }
+                }
             }
             Event::Server(ServerEvent::OutputText(t)) => {
                 self.talker_text.push_str(&t);
@@ -1252,6 +1274,7 @@ impl Actor {
             Event::Server(ServerEvent::Interrupted) => self.audio.flush(),
             Event::Server(ServerEvent::TurnComplete) => {
                 let at = now_ms();
+                self.words_open = false;
                 let user = std::mem::take(&mut self.user_text);
                 let talker = std::mem::take(&mut self.talker_text);
                 for (who, text) in [("user", user), ("talker", talker)] {
@@ -1566,6 +1589,7 @@ mod tests {
         fn run(
             &self,
             _: String,
+            _: crate::workers::Sites,
             _: mpsc::UnboundedSender<crate::workers::Progress>,
         ) -> std::pin::Pin<Box<dyn Future<Output = crate::workers::Outcome> + Send>> {
             Box::pin(std::future::pending())
@@ -2029,6 +2053,36 @@ mod tests {
             serde_json::json!({ "status": "cancelled", "job": 1 })
         );
         assert_eq!(a.tool_call("cancel_task", &only)["status"], "no_job");
+    }
+
+    #[test]
+    fn voice_keeps_the_words_of_the_request() {
+        let ui = Recorder::default();
+        let (mut a, _rt, dir) = actor("words", &ui);
+        let _sent = fake_session(&mut a);
+        let say = |a: &mut Actor, t: &str| {
+            a.on_event(Event::Server(ServerEvent::InputText(t.into())));
+        };
+        let task = serde_json::json!({ "task": "open wording.example", "search": "rate" });
+        say(&mut a, "hello old.example");
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        // Waiting for the consent keeps them too.
+        say(&mut a, "find it and open shop.");
+        a.tool_call("delegate_task", &task);
+        say(&mut a, "example");
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        say(&mut a, "yes later.example");
+        assert_eq!(a.worker_consent_accept(), Ok(()));
+        assert_eq!(a.jobs.words(), "find it and open shop.example");
+        // The end of the words comes after the call.
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        say(&mut a, "open two.");
+        a.tool_call("delegate_task", &task);
+        say(&mut a, "example");
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        say(&mut a, " three.example");
+        assert_eq!(a.jobs.words(), "open two.example");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

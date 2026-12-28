@@ -6,8 +6,9 @@
 //! runs Manox's own executable: there is no secret that a worker or its children could use. And the
 //! core itself asks before it opens an address that does something by itself, such as deleting, so a
 //! yes is always for the address that opens.
-//! One message per connection and line: `ask <question>`, `open <target>` or `may act`, which tells
-//! hands that were started anew of an earlier no.
+//! One message per connection and line: `ask <question>`, `open <target>`, `site <host>`, which tells
+//! whether to ask before that site, or `may act`, which tells hands that were started anew of an
+//! earlier no.
 
 use std::io::{BufRead, Write};
 use std::process::Stdio;
@@ -29,10 +30,44 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// Longer than any command line of Windows, so it limits no web address that can be opened.
 const LINE_MAX: u64 = 32 * 1024;
 
+/// The sites a job may open without a question, because the user named them. `None`: any site, the
+/// worker has no text from the web.
+pub type Sites = Option<Vec<String>>;
+
+/// The sites named in the user's own words.
+pub fn named(words: &str) -> Vec<String> {
+    words
+        .split(|c: char| c.is_whitespace() || ",;()<>«»\"“”„'".contains(c))
+        .filter_map(|word| {
+            let word = word.split_once("://").map_or(word, |(_, rest)| rest);
+            let host = word.split(['/', '?', '#']).next()?;
+            site(host.trim_end_matches(['.', ':', '!', '…']))
+        })
+        .collect()
+}
+
+/// A host to compare: lower case, without port and "www.". `None`: not the name of a site. No other
+/// subdomain is left out: on many sites anybody can have one.
+fn site(host: &str) -> Option<String> {
+    let (host, port) = host.split_once(':').unwrap_or((host, ""));
+    let host = host.to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let label = |l: &str| !l.is_empty() && l.chars().all(|c| c.is_ascii_alphanumeric() || c == '-');
+    let (name, end) = host.rsplit_once('.')?;
+    (name.split('.').all(label)
+        && label(end)
+        && end.starts_with(|c: char| c.is_ascii_alphabetic())
+        && port.chars().all(|c| c.is_ascii_digit()))
+    .then(|| host.into())
+}
+
 /// What the core answers the hands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reply {
     Yes,
+    /// To `site`: the user has not named it, so they must be asked.
+    Ask,
     /// The user did not allow it.
     No,
     /// The app or page did not start.
@@ -48,14 +83,16 @@ pub struct Desk {
     listener: TcpListener,
     launcher: fn(&str) -> std::io::Result<Command>,
     limit: Duration,
+    sites: Sites,
 }
 
 impl Desk {
-    pub async fn open() -> std::io::Result<Self> {
+    pub async fn open(sites: Sites) -> std::io::Result<Self> {
         Ok(Self {
             listener: TcpListener::bind(("127.0.0.1", 0)).await?,
             launcher: platform::launcher,
             limit: LIMIT,
+            sites,
         })
     }
 
@@ -95,11 +132,19 @@ impl Desk {
         let reply = match message {
             Some(("ask", question)) => self.ask(question.into(), progress, declined).await,
             Some(("open", target)) => self.start(target, progress, declined).await,
+            Some(("site", host)) if self.asks(host) => Reply::Ask,
+            Some(("site", _)) => Reply::Yes,
             Some(("may", "act")) if *declined => Reply::No,
             Some(("may", "act")) => Reply::Yes,
             _ => return Ok(()),
         };
         write.write_all(format!("{reply:?}\n").as_bytes()).await
+    }
+
+    /// Whether the user must be asked before a site. An empty host is an unknown one.
+    fn asks(&self, host: &str) -> bool {
+        let named = |sites: &Vec<String>| site(host).is_some_and(|host| sites.contains(&host));
+        self.sites.as_ref().is_some_and(|sites| !named(sites))
     }
 
     async fn ask(
@@ -130,7 +175,7 @@ impl Desk {
         if !launcher::allowed(target) {
             return Reply::Failed;
         }
-        if let Some(question) = hands::question_open(target)
+        if let Some(question) = hands::question_open(target, |host| self.asks(host))
             && self.ask(question, progress, declined).await != Reply::Yes
         {
             return Reply::No;
@@ -162,6 +207,11 @@ pub fn may_act() -> Reply {
     send("may act")
 }
 
+/// Whether the hands must ask before a site: `Yes` or `Ask`. An empty host is an unknown one.
+pub fn site_reply(host: &str) -> Reply {
+    send(&format!("site {host}"))
+}
+
 /// Lets the core start an app or a web page. It asks the user where that is needed.
 pub fn open(target: &str) -> Reply {
     send(&format!("open {target}"))
@@ -182,10 +232,16 @@ fn send(message: &str) -> Reply {
         Some(reply)
     }
     let reply = answer(message).unwrap_or_default();
-    [Reply::Yes, Reply::No, Reply::Failed, Reply::Late]
-        .into_iter()
-        .find(|o| reply == format!("{o:?}\n"))
-        .unwrap_or(Reply::Lost)
+    [
+        Reply::Yes,
+        Reply::Ask,
+        Reply::No,
+        Reply::Failed,
+        Reply::Late,
+    ]
+    .into_iter()
+    .find(|o| reply == format!("{o:?}\n"))
+    .unwrap_or(Reply::Lost)
 }
 
 // They need `is_this_program`.
@@ -211,7 +267,16 @@ mod tests {
         answers: &[Option<bool>],
         hands: impl FnOnce(u16) -> F,
     ) -> Vec<String> {
-        let mut desk = Desk::open().await.unwrap();
+        with_sites(None, launcher, answers, hands).await
+    }
+
+    async fn with_sites<F: Future<Output = ()>>(
+        sites: Sites,
+        launcher: fn(&str) -> std::io::Result<Command>,
+        answers: &[Option<bool>],
+        hands: impl FnOnce(u16) -> F,
+    ) -> Vec<String> {
+        let mut desk = Desk::open(sites).await.unwrap();
         desk.launcher = launcher;
         desk.limit = Duration::from_secs(2);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -307,6 +372,84 @@ mod tests {
         assert!(asked[1].contains("ya.ru") && asked[2].contains("evil.example"));
     }
 
+    #[test]
+    fn ask_knows_the_sites_in_the_words_of_the_user() {
+        for (words, sites) in [
+            ("Find a price and open Shop.example.", vec!["shop.example"]),
+            (
+                "https://www.a.example/x?u=b.example, c-d.example:80!",
+                vec!["a.example", "c-d.example"],
+            ),
+            ("write 3.5 to me@evil.example or 127.0.0.1", vec![]),
+            ("on amazon", vec![]),
+            ("", vec![]),
+        ] {
+            assert_eq!(named(words), sites, "{words}");
+        }
+    }
+
+    /// In a job with text from the web only the sites the user named open without a question.
+    #[tokio::test]
+    async fn ask_opens_a_site_that_was_not_named_only_after_a_yes() {
+        static STARTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+        let launcher = |target: &str| {
+            STARTED.lock().unwrap().push(target.into());
+            Err(std::io::ErrorKind::NotFound.into())
+        };
+        let sites = || Some(named("open shop.example"));
+        let asked = with_sites(sites(), launcher, &[Some(true)], |port| async move {
+            for free in [
+                "notepad",
+                "https://shop.example/a?b=c",
+                "https://WWW.Shop.example:443",
+            ] {
+                assert_eq!(say(port, &format!("open {free}\n")).await, "Failed");
+                assert_eq!(STARTED.lock().unwrap().pop().as_deref(), Some(free));
+            }
+            for (host, reply) in [
+                ("shop.example", "Yes"),
+                ("www.shop.example", "Yes"),
+                ("shop.example:x", "Ask"),
+                ("other.example", "Ask"),
+                ("", "Ask"),
+            ] {
+                assert_eq!(say(port, &format!("site {host}\n")).await, reply, "{host}");
+            }
+            let open = "open https://other.example/x\n";
+            assert_eq!(say(port, open).await, "Failed", "a yes opens it");
+            assert_eq!(STARTED.lock().unwrap().len(), 1);
+        })
+        .await;
+        assert_eq!(asked.len(), 1);
+        STARTED.lock().unwrap().clear();
+        // Look-alikes, and a source as Google gives it. `None`: the user does not answer.
+        for (host, answer) in [
+            ("shop.example.evil.example", Some(false)),
+            ("myshop.example", Some(false)),
+            ("login.shop.example", Some(false)),
+            ("vertexaisearch.cloud.google.com", None),
+        ] {
+            let open = format!("open https://{host}/shop.example\n");
+            let asked = with_sites(sites(), launcher, &[answer], |port| async move {
+                assert_eq!(say(port, &open).await, "No");
+            })
+            .await;
+            assert!(
+                asked.len() == 1 && asked[0].contains(&format!(" {host}?")),
+                "{asked:?}"
+            );
+        }
+        assert!(STARTED.lock().unwrap().is_empty());
+        // Without text from the web nothing changes.
+        let asked = with_desk(launcher, &[], |port| async move {
+            assert_eq!(say(port, "site other.example\n").await, "Yes");
+            assert_eq!(say(port, "site \n").await, "Yes");
+            assert_eq!(say(port, "open https://other.example/\n").await, "Failed");
+        })
+        .await;
+        assert!(asked.is_empty());
+    }
+
     #[tokio::test]
     async fn ask_reports_a_slow_start() {
         let launcher = |_: &str| {
@@ -388,7 +531,7 @@ mod tests {
     /// the tree.
     #[tokio::test]
     async fn ask_opened_app_survives_the_process_tree() {
-        let mut desk = Desk::open().await.unwrap();
+        let mut desk = Desk::open(None).await.unwrap();
         // Stands in for `manox --launch`: starts an "app" and ends.
         desk.launcher = |target| {
             assert_eq!(target, "notepad");

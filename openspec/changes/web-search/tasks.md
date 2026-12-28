@@ -25,10 +25,17 @@ One pull request. Start after pull request 12 is merged; task 1.1 can run before
 - [x] 3.5 Scenes: search running, alone and with a job; long answer with sources and four long queries; every error; cancelled; the capsule with the line and with a question. Render them and look at each image.
 - [x] 3.6 Update ARCHITECTURE, DESIGN, PRD §7 (price) and LOG. Verify that the docs match the code.
 
-## 4. Whole path
+## 4. Sites in a job with found text
 
-- [ ] 4.1 With the owner's consent, say 12 phrases by voice: six questions to the internet, and one each for open, show in the browser, order (stop it before the order), own mail, arithmetic, and "найди и запиши в Блокнот". Verify that at least 11 take the right way, that no browser opens for the six by itself, that the last one writes the found value, and that sources and queries open on a press. Record the median time to "Ищу" and to the summary in LOG; above 30 s to the summary report to the owner.
-- [x] 4.2 Run `cargo test`, clippy with and without `ui-check`, and `openspec validate --all --strict`. Verify that all pass.
+- [ ] 4.1 The named sites: the owner's words of the turn reach the job, and the worker gets the list together with the found text. Verify with `cargo test voice_`, `jobs_` and `ask_`: words before and after the call count; the wording of the model, the found text and the sources do not; a job without found text has no list.
+- [ ] 4.2 The question in `Desk::start`. Verify with `cargo test ask_`: a named host opens; an unnamed one, a source and a look-alike (named site as a subdomain or a prefix) ask and show the real host; no answer is a no; a job without found text does not ask.
+- [ ] 4.3 The question in the hands: address bar, links, the browser itself, fields with an address. Verify with `cargo test hands_`: Enter in the address bar asks for an unnamed host and for a search, not for a named one; the same steps ask nothing without found text; writing in Notepad asks nothing.
+- [ ] 4.4 Docs: ARCHITECTURE, PRD, DESIGN, ROADMAP, README and LOG. Verify that they match the code.
+
+## 5. Whole path
+
+- [ ] 5.1 With the owner's consent, say 12 phrases by voice: six questions to the internet, and one each for open, show in the browser, order (stop it before the order), own mail, arithmetic, and "найди и запиши в Блокнот". Verify that at least 11 take the right way, that no browser opens for the six by itself, that the last one writes the found value, and that sources and queries open on a press. Record the median time to "Ищу" and to the summary in LOG; above 30 s to the summary report to the owner.
+- [ ] 5.2 Run `cargo test`, clippy with and without `ui-check`, and `openspec validate --all --strict`. Verify that all pass.
 
 ## Workflow follow-up
 

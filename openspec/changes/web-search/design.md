@@ -162,7 +162,7 @@ The last open points are a reading of the text, not legal advice. The plan accep
    - If the search fails, the job fails with that reason, and the worker never starts. Nothing is written.
    - The limit of 10 minutes and the cancel of the job cover both parts. A search of its own that is running goes on.
    - The worker consent is asked first, as for every job.
-   - Risk: text from the web stands next to the hands. Today the worker reads whole pages in the browser, so this is less text and has passed a model without tools. The questions of the hands apply unchanged.
+   - Risk: text from the web stands next to the hands. Today the worker reads whole pages in the browser, so this is less text and has passed a model without tools. The questions of the hands apply, and decision 10 adds one.
    - Alternative: the worker searches in the browser as today. Slower, a second way to search, and raw pages in front of the hands. The owner decided against it.
    - Alternative: the talker first searches and then delegates. The block forbids it, on purpose.
 
@@ -181,6 +181,17 @@ The last open points are a reading of the text, not legal advice. The plan accep
    - All of it stays in memory, like the transcript.
 
 9. **Errors.** One Russian sentence, spoken and shown in the row: no key; key refused; search not available for this key, needs the paid tier; quota used up; no connection; no answer in 60 s; nothing found or not searched. The probe did not show how Google reports the missing paid tier, so 403 and 429 are told apart by the text of the error, and any other refusal gets a general sentence. The talker does not answer from memory instead and does not start a job.
+
+10. **A job with found text asks before a site the owner did not name.** Decided by the owner on 2026-12-28. Without it a misled worker could carry text away in an address.
+   - **Mark.** `jobs.rs` hands the worker a list of sites together with the found text; a job without found text has none, and nothing changes for it. The worker passes the list to `Desk`, not to its process.
+   - **Named** is a host in the transcript of the owner's own words in the turn of the request. Words of that turn that arrive after the call still count; they are read when the worker starts, after the search. Neither the `task` of the voice model, nor the found text, nor the sources count: the sources are redirects of Google anyway.
+   - **Match**: the whole host, without case, port and a leading "www.". A subdomain is another site: on many hosts anybody can have one.
+   - **`open_app`**: the core asks in `Desk::start`, in one question together with the rule for addresses that act.
+   - **The hands** ask the core about a host (`site <host>`). It answers "yes" or "ask", so the list stays in the core. They do so before Enter in the address bar, before a press or Enter on a link or anything inside one, before other buttons and entries of the browser itself (bookmarks, suggestions, "Home"), and before Enter in a one-line field of any program that holds an address. An unreadable destination counts as not named. A line break instead of Enter is refused there.
+   - Every such opening asks; there is no remembered yes, as in `m2-hands`.
+   - **Not covered:** a button or script of a page that leads elsewhere without being a link, a redirect of a named site, the "Open" button of a file dialog whose name field holds an address, and text typed into a page that is already open. A site named only by its brand ("на Амазоне") or in an earlier turn asks.
+   - **Also not covered:** a job without `search` whose wording the voice model took from an earlier answer. The core cannot see that.
+   - Alternative: allow the sources too. Rejected: a source is exactly what a harmful page can be.
 
 ### Cost
 
@@ -205,10 +216,11 @@ Measured at `medium`: **23 to 24 s for the keyboards, 8 s for the weather**, plu
 - [A second phrase after the confirmation] → Harmless, but chatty. Task 2.4 tries one more sentence in the instruction; `SILENT` can swallow the confirmation.
 - [Slower than the search in the voice model, also for the weather] → Chosen by the owner: one way, better answers. The voice confirms at once.
 - [The answer is wrong or a price is old] → Seen: two prices for one keyboard within minutes. The sources stand below it. The instruction asks to name gaps.
-- [The talker answers from memory instead of searching] → The voice does not tell, but there is no row and no entry. Probe and task 4.1 count it.
+- [The talker answers from memory instead of searching] → The voice does not tell, but there is no row and no entry. Probe and task 5.1 count it.
 - [Text from the web stays in the conversation after the user has spoken] → A later turn could still follow it. The same limit is accepted for worker reports; the questions of the hands remain.
 - [In always-listening mode any speech lifts the block] → Accepted in M2 already. Push-to-talk is the default.
-- [A page misleads the worker in a combined job] → See decision 6. Accepted together with the same risk of pull request 12.
+- [A page misleads the worker in a combined job] → Decision 10 asks before sites the owner did not name. What it does not cover stands there; the rest is accepted together with the same risk of pull request 12.
+- [More questions in combined jobs that open sites] → Wanted. Naming the site in the request avoids them.
 - [Own line instead of Google's block, summary, answer to the worker] → "Google's terms". Settle before Manox is given to others.
 - [`reqwest` makes the exe larger] → Task 2.1 measures it with the next release build.
 

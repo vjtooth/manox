@@ -190,6 +190,8 @@ pub struct Target {
     pub page: Option<String>,
     /// The same for the documents inside that one, from the control outwards.
     pub frames: Vec<String>,
+    /// Where the link leads that the control is or lies in. Empty: it does not tell.
+    pub link: Option<String>,
     /// In Explorer: the types of the file, or of the selected ones, as it names them. Empty: unknown.
     pub file_types: Vec<String>,
 }
@@ -465,6 +467,12 @@ impl Target {
         self.browser && !scheme.is_some_and(|(s, _)| PAGE_SCHEMES.contains(&s))
     }
 
+    /// The same, but not a local page, which has no address of its own either.
+    fn in_bars(&self) -> bool {
+        let local = |p: &str| p.starts_with("file:");
+        self.in_browser_itself() && !self.page.as_deref().is_some_and(local)
+    }
+
     /// The page around the control and the documents inside it.
     fn addresses(&self) -> impl Iterator<Item = &str> {
         self.frames.iter().chain(&self.page).map(String::as_str)
@@ -499,6 +507,7 @@ impl Target {
         key(self) == key(other)
             && self.name == other.name
             && self.file_types == other.file_types
+            && self.link == other.link
             && self.text == other.text
             && self.in_page() == other.in_page()
             && (!self.in_page() || around(self) == around(other))
@@ -741,10 +750,63 @@ fn opens_with_consequences(text: &str) -> bool {
 
 /// The question before an address is opened. The core asks it (`workers/ask.rs`): the address it opens
 /// is then the one the user read. The host stands alone: a long address must not hide it.
-/// `launcher::allowed` has checked its form.
-pub fn question_open(target: &str) -> Option<String> {
+/// `launcher::allowed` has checked its form. `unnamed`: whether the user must be asked about a host.
+pub fn question_open(target: &str, unnamed: impl Fn(&str) -> bool) -> Option<String> {
     let (_, host) = address(target)?; // else an app name
-    address_asks(target).then(|| i18n::ask_open(&host_end(host), &quoted(target, 70)))
+    (unnamed(host) || address_asks(target))
+        .then(|| i18n::ask_open(&host_end(host), &quoted(target, 70)))
+}
+
+/// The web address that a link or an address bar opens. `None`: a search, or it cannot be told.
+fn web_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    let rest = match text.split_once(':') {
+        Some((s, rest)) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => {
+            rest.trim_start_matches(['/', '\\'])
+        }
+        _ => text,
+    };
+    let url = format!("https://{rest}");
+    let host = address(&url)?.1;
+    (host.contains('.') && launcher::allowed(&url)).then_some(url)
+}
+
+/// In any program: a file dialog opens an address too.
+fn holds_address(text: &str) -> bool {
+    let text = text.trim();
+    text.contains("://") || text.starts_with("\\\\") || text.starts_with("//")
+}
+
+/// The site an action opens, empty if it cannot be told, and the question about it. `None`: it opens
+/// none, as far as the hands can see: a button of a page can lead anywhere.
+fn opens(t: &Target, action: &Action) -> Option<(String, String)> {
+    let enter = matches!(action, Action::Key(Key::Enter));
+    if !enter && !matches!(action, Action::Press) {
+        return None;
+    }
+    let (place, name) = (t.place(), quoted(&t.name, 40));
+    let site = |text: &str, unknown: String| match web_address(text) {
+        Some(url) => {
+            let host = address(&url).map_or("", |(_, host)| host);
+            let question = i18n::ask_open(&host_end(host), &quoted(&url, 70));
+            (host.to_string(), question)
+        }
+        None => (String::new(), unknown),
+    };
+    if matches!(t.role, "field" | "combobox") {
+        let address = t.in_bars() || !t.multiline && holds_address(&t.text);
+        let unknown = i18n::ask_key("Enter", &quoted(&t.text, 40), &place);
+        return (enter && address).then(|| site(&t.text, unknown));
+    }
+    if let Some(link) = &t.link {
+        return Some(site(link, i18n::ask_link(&name, &place)));
+    }
+    // A bookmark, a suggestion or "Home" does not tell its address.
+    let stays = ["tab", "checkbox", "radio", "slider", "document", "window"];
+    let leads = !stays.contains(&t.role)
+        && !is_one_of(&t.name, i18n::QUIET)
+        && !is_one_of(&t.name, i18n::NEW_TAB);
+    (t.in_bars() && leads).then(|| (String::new(), i18n::ask_press(&name, &place)))
 }
 
 /// One line of at most `max` characters.
@@ -878,6 +940,8 @@ struct Hands<D, A, O> {
     open: O,
     /// Asks the core for an earlier no in this job: these hands can have been started anew.
     may_act: fn() -> Reply,
+    /// Asks the core whether the user must be asked before this host: `Yes` or `Ask`.
+    site: fn(&str) -> Reply,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
 }
@@ -939,9 +1003,32 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         if types && (target.terminal || mentions(&target.name, i18n::TERMINALS)) {
             return Err("refused: not in a terminal".into());
         }
-        if let Some(question) = question(&target, action) {
-            let reply = (self.ask)(&question);
+        if let Action::Write { text, .. } = action
+            && text.contains(|c: char| c.is_control() && c != '\t')
+            && !target.multiline
+            && (target.in_bars() || holds_address(text) || holds_address(&target.text))
+        {
+            // The line break can act like Enter, and nobody has seen the address yet.
+            match (self.site)("") {
+                Reply::Ask => return Err(NO_LINES.into()),
+                reply => self.allowed(reply)?,
+            }
+        }
+        let mut questions = Vec::from_iter(question(&target, action));
+        if let Some((host, question)) = opens(&target, action) {
+            match (self.site)(&host) {
+                // The other question already names the control, and in the address bar the address.
+                Reply::Ask if host.is_empty() && !questions.is_empty() => {}
+                Reply::Ask if target.in_bars() => questions = vec![question],
+                Reply::Ask => questions.insert(0, question),
+                reply => self.allowed(reply)?,
+            }
+        }
+        for question in &questions {
+            let reply = (self.ask)(question);
             self.allowed(reply)?;
+        }
+        if !questions.is_empty() {
             // The permission is for the control the user read about, not for what it became since.
             if !self.desktop()?.target(number)?.same(&target) {
                 return Err("the control has changed: look at the window again".into());
@@ -1122,6 +1209,8 @@ fn tool_result(id: &Value, answer: Answer) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
+const NO_LINES: &str = "refused: write the address without a line break, then press enter with key";
+
 const DECLINED: &str =
     "the user did not allow this. Do nothing more, finish and say what was not done";
 
@@ -1199,6 +1288,7 @@ pub fn serve() {
         ask: ask::ask,
         open: ask::open,
         may_act: ask::may_act,
+        site: ask::site_reply,
         declined: false,
     };
     let (tx, lines) = channel();
@@ -1289,6 +1379,7 @@ mod tests {
             browser: true,
             page: Some("https://shop.example/cart?id=1".into()),
             frames: Vec::new(),
+            link: None,
             file_types: Vec::new(),
         }
     }
@@ -1781,7 +1872,7 @@ mod tests {
             "https://www.amazon.de/checkout/p/1",
             "https://evil.example/?text=anything",
         ] {
-            assert!(question_open(free).is_none(), "{free}");
+            assert!(question_open(free, |_| false).is_none(), "{free}");
         }
         for asked in [
             "delete?id=1",
@@ -1803,10 +1894,10 @@ mod tests {
             "x?a=%2525252525252Fx",
         ] {
             let address = format!("https://www.amazon.de/{asked}");
-            assert!(question_open(&address).is_some(), "{asked}");
+            assert!(question_open(&address, |_| false).is_some(), "{asked}");
         }
         let long = format!("https://google.com-{}.evil.example/delete", "a".repeat(90));
-        let q = question_open(&long).unwrap();
+        let q = question_open(&long, |_| false).unwrap();
         assert!(q.contains(".evil.example?"), "{q}");
         let mut h = hands(false);
         let open = json!({ "target": "https://shop.example/delete?id=1" });
@@ -1835,7 +1926,7 @@ mod tests {
         let count = |steps: &[Step]| -> Vec<String> {
             let ask = |&(what, role, name, page): &Step| {
                 if what == "open" {
-                    return question_open(page);
+                    return question_open(page, |_| false);
                 }
                 let mut t = target(role, name);
                 t.dialog = what.contains("dialog");
@@ -2003,6 +2094,7 @@ mod tests {
         other_role: bool,
         /// Name of control 3, and whether it is a terminal.
         field: (&'static str, bool),
+        link: Option<String>,
     }
 
     impl Desktop for Fake {
@@ -2038,6 +2130,7 @@ mod tests {
             );
             t.terminal = number == 3 && self.field.1;
             t.password = number == 2;
+            t.link = self.link.clone();
             if renamed {
                 t.name = "Delete all".into();
             }
@@ -2074,10 +2167,11 @@ mod tests {
             open: move |t: &str| match t {
                 "notepad" | "winword" => Reply::Yes,
                 "slow" => Reply::Late,
-                _ if question_open(t).is_some() && !allow => Reply::No,
+                _ if question_open(t, |_| false).is_some() && !allow => Reply::No,
                 _ => Reply::Failed,
             },
             may_act: || Reply::Yes,
+            site: |_| Reply::Yes,
             declined: false,
         }
     }
@@ -2132,11 +2226,141 @@ mod tests {
             ask: |_: &str| Reply::Lost,
             open: |_: &str| Reply::Lost,
             may_act: || Reply::Yes,
+            site: |_| Reply::Yes,
             declined: false,
         };
         assert_eq!(h.call("press", &json!({ "control": 1 })).unwrap_err(), LOST);
         assert_eq!(h.start(&open).err().unwrap(), LOST);
         assert!(!h.declined && h.desktop.as_ref().unwrap().log.is_empty());
+    }
+
+    /// In a job with text from the web, where the user has named shop.example.
+    #[test]
+    fn hands_ask_before_a_site_that_was_not_named() {
+        const ENTER: Action = Action::Key(Key::Enter);
+        // What `act` asks the core about.
+        let host = |t: &Target, a: &Action| opens(t, a).map(|(host, _)| host);
+        let mut bar = native("chrome", "field", "Address and search bar");
+        bar.browser = true;
+        for (text, expected) in [
+            ("shop.example/a", "shop.example"),
+            ("HTTPS://shop.example", "shop.example"),
+            ("https:\\\\evil.example/shop.example", "evil.example"),
+            ("shop.example.evil.example", "shop.example.evil.example"),
+            ("https://shop.example@evil.example", ""),
+            ("shop.example\\@evil.example", ""),
+            ("view-source:https://evil.example", ""),
+            ("secret words", ""),
+            ("shop", ""),
+        ] {
+            bar.text = text.into();
+            let (host, question) = opens(&bar, &ENTER).unwrap();
+            assert_eq!(host, expected, "{text}");
+            assert!(question.contains(expected), "{question}");
+        }
+        assert!(
+            host(&bar, &Action::Press).is_none(),
+            "it only enters the field"
+        );
+        // Links, and what lies in one.
+        for role in ["link", "group", "button"] {
+            let mut t = target(role, "Go on");
+            t.link = Some("https://evil.example/x".into());
+            assert_eq!(host(&t, &Action::Press).as_deref(), Some("evil.example"));
+            assert_eq!(host(&t, &ENTER).as_deref(), Some("evil.example"));
+            for unknown in ["", "javascript:void(0)", "mailto:a@evil.example"] {
+                t.link = Some(unknown.into());
+                assert_eq!(host(&t, &Action::Press).as_deref(), Some(""), "{unknown}");
+            }
+        }
+        // The browser itself: a bookmark tells no address.
+        for (role, name, asked) in [
+            ("button", "My bookmark", true),
+            ("row", "evil.example", true),
+            ("button", "New tab", false),
+            ("button", "Back", false),
+            ("tab", "Page", false),
+        ] {
+            let mut t = native("chrome", role, name);
+            t.browser = true;
+            assert_eq!(host(&t, &Action::Press).is_some(), asked, "{name}");
+        }
+        // An address in a file dialog, but not writing in Notepad or on a page.
+        let mut dialog = native("winword", "field", "File name");
+        dialog.text = "https://evil.example/a.docx".into();
+        assert_eq!(host(&dialog, &ENTER).as_deref(), Some("evil.example"));
+        dialog.text = "a.docx".into();
+        assert!(host(&dialog, &ENTER).is_none());
+        let mut note = native("notepad", "document", "Text editor");
+        (note.text, note.multiline) = ("https://evil.example".into(), true);
+        for t in [&note, &target("button", "Add"), &target("field", "Search")] {
+            assert!(host(t, &ENTER).is_none() && host(t, &Action::Press).is_none());
+        }
+        let write = |text| Action::Write {
+            text,
+            replace: false,
+        };
+        assert!(host(&note, &write("a\nhttps://evil.example\n")).is_none());
+    }
+
+    #[test]
+    fn hands_open_a_link_only_after_the_question_about_its_site() {
+        fn site(host: &str) -> Reply {
+            if host == "shop.example" {
+                Reply::Yes
+            } else {
+                Reply::Ask
+            }
+        }
+        let press = json!({ "control": 1 });
+        let run = |site: fn(&str) -> Reply, link: &str, allow: bool| {
+            let mut asked = Vec::new();
+            let desktop = Fake {
+                link: Some(link.into()),
+                ..Fake::default()
+            };
+            let mut h = Hands {
+                desktop: Ok(desktop),
+                ask: |q: &str| {
+                    asked.push(q.to_string());
+                    if allow { Reply::Yes } else { Reply::No }
+                },
+                open: |_: &str| Reply::Failed,
+                may_act: || Reply::Yes,
+                site,
+                declined: false,
+            };
+            let done = h.call("press", &press).is_ok();
+            assert_eq!(done, h.desktop.as_ref().unwrap().log == ["press 1"]);
+            (asked, done)
+        };
+        // The control of the fake asks by its own name in any case.
+        let (own, done) = run(|_| Reply::Yes, "https://evil.example/", true);
+        assert!(own.len() == 1 && done);
+        assert_eq!(
+            run(site, "https://shop.example/", true),
+            (own.clone(), true)
+        );
+        let (asked, done) = run(site, "https://evil.example/", true);
+        assert!(asked.len() == 2 && asked[0].contains(" evil.example?") && done);
+        let (asked, done) = run(site, "https://evil.example/", false);
+        assert!(asked.len() == 1 && !done);
+        // An unknown one is part of the question that names the control.
+        assert_eq!(run(site, "", true), (own, true));
+        let (asked, done) = run(|_| Reply::Lost, "https://evil.example/", true);
+        assert!(asked.is_empty() && !done);
+    }
+
+    #[test]
+    fn hands_write_no_line_break_into_an_address() {
+        let write = json!({ "control": 3, "text": "https://evil.example\n" });
+        let mut h = hands(true);
+        assert!(h.call("write", &write).is_ok());
+        h.site = |_| Reply::Ask;
+        assert_eq!(h.call("write", &write).unwrap_err(), NO_LINES);
+        assert!(!h.declined && h.desktop.as_ref().unwrap().log.len() == 1);
+        let plain = json!({ "control": 3, "text": "a\n" });
+        assert!(h.call("write", &plain).is_ok());
     }
 
     #[test]

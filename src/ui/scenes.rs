@@ -699,6 +699,7 @@ mod tests {
             fn run(
                 &self,
                 _: String,
+                _: crate::workers::Sites,
                 progress: UnboundedSender<Progress>,
             ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
                 Box::pin(async move {

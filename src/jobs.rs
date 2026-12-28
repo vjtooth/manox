@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use crate::i18n;
 use crate::search::{self, Found, Search};
-use crate::workers::{Progress, Worker};
+use crate::workers::{Progress, Worker, ask};
 
 pub use crate::workers::LIMIT;
 /// A yes counts only this long after its question appeared.
@@ -81,6 +81,8 @@ struct State {
     /// The open question of the running job.
     ask: Option<Ask>,
     last_ask: u32,
+    /// What the user said when they asked for the last job, as far as it is known.
+    words: String,
     /// The last job begins with a search.
     search_first: bool,
     /// The running search. Dropping the sender cancels it.
@@ -125,6 +127,7 @@ impl Jobs {
             running: None,
             ask: None,
             last_ask: 0,
+            words: String::new(),
             search_first: false,
             search: None,
             worker: worker.into(),
@@ -167,6 +170,7 @@ impl Jobs {
         }
         state.jobs.push_back(job);
         state.search_first = query.is_some();
+        state.words.clear();
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
@@ -228,6 +232,20 @@ impl Jobs {
         self.inner.cancel(&mut self.inner.lock())
     }
 
+    /// The user's own words in the request for job `n`; the transcript can come in pieces. They count
+    /// until the worker starts.
+    pub fn hear(&self, n: u32, words: &str) {
+        let mut state = self.inner.lock();
+        if state.last_job() == Some(n) {
+            state.words.push_str(words);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn words(&self) -> String {
+        self.inner.lock().words.clone()
+    }
+
     /// Cancels the active job if its own search has not ended yet, and returns its number.
     pub fn cancel_in_search(&self) -> Option<u32> {
         let mut state = self.inner.lock();
@@ -282,6 +300,12 @@ impl Jobs {
     }
 }
 
+impl State {
+    fn last_job(&self) -> Option<u32> {
+        self.jobs.back().map(|j| j.n)
+    }
+}
+
 impl Inner {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
@@ -332,16 +356,26 @@ impl Inner {
         }
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let work = tokio::time::timeout(self.limit, async {
-            let task = match query {
+            let (task, sites) = match query {
                 Some(query) => {
                     self.update(n, |j| j.step(i18n::search_step(&query)));
                     let found = (self.search)(query).await?;
                     self.update(n, |j| j.found = Some(found.clone()));
-                    search::for_worker(&task, &found)
+                    let sites = {
+                        let state = self.lock();
+                        // Cancelled and replaced: these are the words for another job.
+                        let words = if state.last_job() == Some(n) {
+                            &*state.words
+                        } else {
+                            ""
+                        };
+                        ask::named(words)
+                    };
+                    (search::for_worker(&task, &found), Some(sites))
                 }
-                None => task,
+                None => (task, None),
             };
-            worker.run(task, tx).await
+            worker.run(task, sites, tx).await
         });
         let log = async {
             while let Some(progress) = rx.recv().await {
@@ -448,7 +482,7 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::workers::Outcome;
+    use crate::workers::{Outcome, Sites};
     use std::pin::Pin;
     use std::sync::atomic::{AtomicI32, Ordering};
     use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
@@ -473,6 +507,7 @@ mod tests {
         fn run(
             &self,
             task: String,
+            _: Sites,
             progress: UnboundedSender<Progress>,
         ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
             let alive = self.0.clone();
@@ -655,6 +690,7 @@ mod tests {
             fn run(
                 &self,
                 _: String,
+                _: Sites,
                 _: UnboundedSender<Progress>,
             ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
                 Box::pin(async { Ok("other".into()) })
@@ -826,14 +862,15 @@ mod tests {
     }
 
     /// Keeps the tasks it gets.
-    struct Keeps(Arc<Mutex<Vec<String>>>);
+    struct Keeps(Arc<Mutex<Vec<(String, Sites)>>>);
     impl Worker for Keeps {
         fn run(
             &self,
             task: String,
+            sites: Sites,
             _: UnboundedSender<Progress>,
         ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
-            self.0.lock().unwrap().push(task);
+            self.0.lock().unwrap().push((task, sites));
             Box::pin(async { Ok("written".into()) })
         }
     }
@@ -854,7 +891,7 @@ mod tests {
         let found = done.found.unwrap();
         assert_eq!(
             *tasks.lock().unwrap(),
-            [search::for_worker("write it", &found)]
+            [(search::for_worker("write it", &found), Some(Vec::new()))]
         );
         // Without an answer, or cancelled before it, the worker never starts.
         jobs.delegate_after(Some("fail".into()), "write it".into());
@@ -864,5 +901,43 @@ mod tests {
         jobs.cancel();
         until(&mut rx, 3, JobState::Cancelled).await;
         assert_eq!(tasks.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn jobs_tell_the_worker_which_sites_the_user_named() {
+        let tasks = Arc::new(Mutex::new(Vec::new()));
+        let (tx, mut rx) = unbounded_channel();
+        let sink = Box::new(move |j: &Job| {
+            let _ = tx.send(j.clone());
+        });
+        // The search ends when the test says so.
+        let go = Arc::new(tokio::sync::Notify::new());
+        let gate = go.clone();
+        let search: Search = Box::new(move |query| {
+            let (gate, found) = (gate.clone(), fake_search()(query));
+            Box::pin(async move {
+                gate.notified().await;
+                found.await
+            })
+        });
+        let worker = Box::new(Keeps(tasks.clone()));
+        let jobs = Jobs::new(Handle::current(), worker, search, LIMIT, sink);
+        // Neither the task nor the found text names a site.
+        let task = "open wording.example";
+        let n = jobs.delegate_after(Some("source.example".into()), task.into());
+        jobs.hear(n, "find it and open shop.");
+        jobs.hear(n, "example");
+        jobs.hear(n + 1, " evil.example");
+        go.notify_one();
+        until(&mut rx, n, JobState::Done).await;
+        // The next job starts without these words, and without a search every site is open.
+        let n = jobs.delegate_after(Some("x".into()), task.into());
+        go.notify_one();
+        until(&mut rx, n, JobState::Done).await;
+        jobs.delegate(task.into());
+        until(&mut rx, n + 1, JobState::Done).await;
+        let sites: Vec<Sites> = tasks.lock().unwrap().iter().map(|t| t.1.clone()).collect();
+        let named = vec!["shop.example".to_string()];
+        assert_eq!(sites, [Some(named), Some(Vec::new()), None]);
     }
 }

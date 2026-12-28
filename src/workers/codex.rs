@@ -14,7 +14,9 @@ use tokio::process::Command;
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::ask::{self, Desk};
-use super::{Outcome, Progress, RULES, TooLong, Worker, clip, next_line, tool_step, work_dir};
+use super::{
+    Outcome, Progress, RULES, Sites, TooLong, Worker, clip, next_line, tool_step, work_dir,
+};
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
@@ -64,17 +66,25 @@ impl Worker for Codex {
     fn run(
         &self,
         task: String,
+        sites: Sites,
         progress: UnboundedSender<Progress>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
-        Box::pin(run(self.program.clone(), task, progress))
+        Box::pin(run(self.program.clone(), task, sites, progress))
     }
 }
 
-async fn run(program: String, task: String, progress: UnboundedSender<Progress>) -> Outcome {
+async fn run(
+    program: String,
+    task: String,
+    sites: Sites,
+    progress: UnboundedSender<Progress>,
+) -> Outcome {
     let program = resolve_program(&program).ok_or_else(|| i18n::worker_missing(NAME))?;
     let work = work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
     let hands = std::env::current_exe().map_err(|_| i18n::worker_start(NAME))?;
-    let desk = Desk::open().await.map_err(|_| i18n::worker_start(NAME))?;
+    let desk = Desk::open(sites)
+        .await
+        .map_err(|_| i18n::worker_start(NAME))?;
     let env = desk.env().map_err(|_| i18n::worker_start(NAME))?;
     let mut tree = platform::spawn_tree(command(&program, &work, &hands).env(ask::ENV, env))
         .map_err(|e| match e.kind() {
@@ -402,7 +412,7 @@ mod tests {
     async fn codex_missing_cli_says_so() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
-            run("manox-no-such-codex".into(), "x".into(), tx).await,
+            run("manox-no-such-codex".into(), "x".into(), None, tx).await,
             Err(i18n::worker_missing(NAME))
         );
     }
@@ -449,7 +459,7 @@ mod tests {
         .unwrap();
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         let start = std::time::Instant::now();
-        let outcome = run(shim.to_string_lossy().into(), "x".into(), tx).await;
+        let outcome = run(shim.to_string_lossy().into(), "x".into(), None, tx).await;
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(outcome, Err(i18n::WORKER_CODEX_FOREIGN.into()));
         assert!(start.elapsed().as_secs() < 30);
@@ -472,7 +482,7 @@ mod tests {
         )
         .unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let job = run(shim.to_string_lossy().into(), "x".into(), tx);
+        let job = run(shim.to_string_lossy().into(), "x".into(), None, tx);
         let step = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             tokio::select! {
                 outcome = job => panic!("ended by itself: {outcome:?}"),

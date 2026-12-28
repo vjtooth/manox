@@ -358,6 +358,8 @@ pub const QUIET: &[&str] = &[
     "weiter einkaufen",
     "zurück",
 ];
+/// Buttons of a browser that open an empty page.
+pub const NEW_TAB: &[&str] = &["new tab", "новая вкладка", "neuer tab"];
 /// Whole names that are about cookies on an ordinary web page.
 pub const COOKIES: &[&str] = &[
     "accept cookie policy",
@@ -1051,6 +1053,14 @@ pub fn ask_press(name: &str, place: &str) -> String {
 
 pub fn ask_open(host: &str, address: &str) -> String {
     format!("Открыть страницу на сайте {host}? Адрес: {address}")
+}
+
+pub fn ask_link(name: &str, place: &str) -> String {
+    if name.is_empty() {
+        format!("Открыть ссылку без названия {place}? Куда она ведёт, неизвестно.")
+    } else {
+        format!("Открыть ссылку «{name}» {place}? Куда она ведёт, неизвестно.")
+    }
 }
 
 pub fn ask_replace(text: &str, place: &str) -> String {
