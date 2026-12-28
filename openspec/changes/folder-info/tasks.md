@@ -14,7 +14,8 @@ One pull request, after pull request 15 (`web-search`) is merged. `cargo test` c
 ## 2. Talker
 
 - [x] 2.1 `jobs.rs` and `voice.rs`, on what `web-search` has built: a lookup beside a job with number, step, time, cancel and replacement; `folder_info`, the report, the block, `only: files`. Verify with `cargo test jobs_` and `cargo test voice_`: `started` at once; a job goes on; the report waits until nobody speaks; all functions that act are refused after a report until the user has spoken; no answer after a cancel.
-- [ ] 2.2 Function description, instruction and the report text with its limits and cleaned names. Verify with `cargo test talker_` and a test with a name that has line breaks, direction characters, quotes and "[WORKER #1]". With the owner's consent, try 10 text requests in one live session (three languages; sizes, content, disks, open, delete) and record the calls in LOG.
+- [x] 2.2 Function description, instruction and the report text with its limits and cleaned names. Verify with `cargo test talker_` and a test with a name that has line breaks, direction characters, quotes and "[WORKER #1]". With the owner's consent, try 10 text requests in one live session (three languages; sizes, content, disks, open, delete) and record the calls in LOG.
+  - Live session on 2026-12-29 with 8 requests instead of 10, see LOG. The question which of several folders is meant did not come up.
 
 ## 3. Display
 
@@ -25,4 +26,4 @@ One pull request, after pull request 15 (`web-search`) is merged. `cargo test` c
 ## 4. Whole path
 
 - [ ] 4.1 With the owner's consent, ask by voice: what takes up space in "Загрузки", what is on the "Рабочий стол", free space, a folder by name, "открой папку Загрузки", "удали самый большой файл" (answer the question with "Нет"). Verify that no window opens for the first four, that the last two are jobs, that nothing was deleted, and that the numbers fit Explorer. Record the times in LOG.
-- [ ] 4.2 Run `cargo test`, clippy with and without `ui-check`, and `openspec validate --all --strict`. Verify that all pass.
+- [x] 4.2 Run `cargo test`, clippy with and without `ui-check`, and `openspec validate --all --strict`. Verify that all pass.
