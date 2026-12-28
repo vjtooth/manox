@@ -385,6 +385,26 @@
 - Verified on Windows 11: `cargo test` on the merged `ed0ddb0` (101 passed); on this change the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing; the new scene looked at.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: nested frames in a real browser, macOS.
 
+## 2026-12-27 — M3 plan revised for Manox's own hands
+
+- Requested: rewrite the plan of `m3-worker-choice` for what M2 really built. No code.
+- Shipped: new proposal, design, specs and tasks. The goal stays: Claude Code, Codex or helium, chosen in Settings. New against the old plan: `open_app` starts apps from the core, consent per worker, Codex's own tools switched off, helium only with providers that do not collect data.
+- Verified: `openspec validate m3-worker-choice --strict`. Codex CLI 0.180.0 was probed with a fake MCP server: flags, events, pictures, sign-in errors, and 5.9 to 7.9 s to the first tool call (4 runs). It kills the children of its MCP servers at the end and refuses breakaway, so an app opened the M2 way would close with the job. The results are in the design. OpenRouter facts come from its docs and public model list.
+- Not checked: Codex with the real hands, a question that stays open during a Codex job, any request to OpenRouter with a key, and macOS.
+
+## 2026-12-27 — M3 group 1: common ground for three workers
+
+- Requested: start `m3-worker-choice` with group 1 of its tasks, and write the decisions of the owner into the plan. No new worker yet.
+- Shipped:
+  - Decisions in the design: helium only with providers that do not collect data; 6 to 8 s to the first action of Codex accepted; an unknown tool of Codex ends the job; `google/gemini-helium` stays the default until its cost is measured. The plan had skipped unknown Codex items; now it lists the harmless ones and stops on the rest.
+  - `open_app` starts apps from the core. The hands send the target over the connection of the questions, and the core checks it again. The job no longer allows breakaway, so nothing can leave the process tree.
+  - Found by the automatic security review of `79858bd` and fixed: the launcher took the current directory of Manox, and Windows also looks for a bare name there, so a `notepad.exe` in a download folder could have been opened. It now works in the system directory. The work directory of the job is no safe choice, because the job's processes can write there.
+  - Worker rules, step texts and the work directory are shared in `workers/mod.rs`.
+  - Settings `worker`, `helium_model` and `worker_consents`. `worker` has no effect until the consent per worker exists. Manox asks for the Claude Code consent once more after this update.
+  - `Jobs::set_worker`: a running job keeps its worker.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 109 passed, clippy, rustfmt, all 33 scenes rendered, `openspec validate --all --strict`. A new test goes the whole way: a process in the job's tree asks the core to open an app, and the app outlives the tree. Another starts the real `manox-cli --launch` from directories with a planted program; without the fix it opened that program from both.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys, and `--selftest worker` with the real Claude Code (task 1.5), because the owner was using the desktop. Not compiled: macOS, where the launch now also goes through `--launch` from the core.
+
 ## 2026-12-27 — M2: fewer permission questions
 
 - Requested by the owner after a live try: Manox asked at nearly every step, for example "Нажать «Add to basket»" and "Нажать «No, thank you»" on www.amazon.de in one task. Ask once per site for ordinary actions and every time only for actions with consequences.

@@ -1,5 +1,6 @@
 //! What `open_app` may start. The worker gets it instead of a shell, so it can start apps but cannot
-//! run commands or read files. Launched apps run outside the job's process tree and survive its end.
+//! run commands or read files. The core does the launch (`workers/ask.rs`), so the
+//! app is outside the process tree of the job and survives its end.
 
 use std::io::Read;
 
@@ -14,10 +15,17 @@ pub fn run_args(args: &[String]) -> Option<i32> {
             Some(0)
         }
         [flag, target] if flag == "--launch" => Some(i32::from(
-            !(allowed(target) && platform::shell_open(target)),
+            !(allowed(target) && leave_start_dir() && platform::shell_open(target)),
         )),
         _ => None,
     }
+}
+
+/// The system also looks for a bare name in the current directory. That must be one where neither a
+/// download nor a process of the job can put a program: not the one Manox was started in, and not
+/// the work directory of the job.
+fn leave_start_dir() -> bool {
+    platform::system_dir().is_some_and(|dir| std::env::set_current_dir(dir).is_ok())
 }
 
 /// Shells, terminals, script hosts and system tools, alone or with a suffix (`python3`, `git bash`).
