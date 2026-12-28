@@ -2,7 +2,7 @@
 //! Dropping a worker's future kills its process tree, so cancel, replace and timeout are all "drop".
 //! The drop blocks until the processes are gone, so each job has its own thread: the runtime's
 //! threads also carry the audio and the connection of the talker.
-//! One web search can run beside the job: it does not touch the desktop.
+//! One web search and one look into a folder can run beside the job: they do not touch the desktop.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
+use crate::files::{Answer, Ask as FilesAsk, Lookup, What};
 use crate::i18n;
 use crate::search::{self, Found, Search};
 use crate::workers::{Progress, Worker, ask};
@@ -39,6 +40,16 @@ impl JobState {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// For the worker.
+    Task,
+    /// A web search of its own. `Job::task` is the request.
+    Search,
+    /// A look into a folder or at the disks. `Job::task` is the place.
+    Files,
+}
+
 #[derive(Debug, Clone)]
 pub struct Step {
     pub at: u64,
@@ -55,8 +66,7 @@ pub struct Question {
 #[derive(Debug, Clone)]
 pub struct Job {
     pub n: u32,
-    /// A web search of its own, not a task for the worker. `task` is then the request.
-    pub search: bool,
+    pub kind: Kind,
     pub task: String,
     pub state: JobState,
     /// The question the hands wait on: may they do this?
@@ -66,6 +76,8 @@ pub struct Job {
     pub result: String,
     /// What the search found, its own or the one in front of the task.
     pub found: Option<Arc<Found>>,
+    /// What a look into a folder found.
+    pub files: Option<Arc<Answer>>,
     /// Milliseconds since the Unix epoch.
     pub created_at: u64,
     pub ended_at: Option<u64>,
@@ -87,8 +99,8 @@ struct State {
     sites: ask::Sites,
     /// The last job begins with a search.
     search_first: bool,
-    /// The running search. Dropping the sender cancels it.
-    search: Option<(Job, oneshot::Sender<()>)>,
+    /// What runs beside the job, at most one of each kind. Dropping the sender cancels it.
+    beside: Vec<(Job, oneshot::Sender<()>)>,
 }
 
 struct Ask {
@@ -99,6 +111,7 @@ struct Ask {
 
 struct Inner {
     search: Search,
+    lookup: Lookup,
     worker: Box<dyn Worker>,
     limit: Duration,
     state: Mutex<State>,
@@ -119,6 +132,7 @@ impl Jobs {
         rt: Handle,
         worker: Box<dyn Worker>,
         search: Search,
+        lookup: Lookup,
         limit: Duration,
         sink: Sink,
     ) -> Self {
@@ -131,10 +145,11 @@ impl Jobs {
             words: String::new(),
             sites: None,
             search_first: false,
-            search: None,
+            beside: Vec::new(),
         };
         let inner = Inner {
             search,
+            lookup,
             worker,
             limit,
             state: Mutex::new(state),
@@ -165,7 +180,7 @@ impl Jobs {
         self.inner.cancel(&mut state);
         state.last += 1;
         let n = state.last;
-        let job = Job::new(n, task.clone());
+        let job = Job::new(n, Kind::Task, task.clone());
         (self.inner.sink)(&job);
         if state.jobs.len() == HISTORY {
             state.jobs.pop_front();
@@ -194,30 +209,69 @@ impl Jobs {
 
     /// Starts a web search beside the job and returns its number. A running search is cancelled.
     pub fn search(&self, query: String) -> u32 {
+        let found = (self.inner.search)(query.clone());
+        self.beside(Kind::Search, query, i18n::STEP_SEARCH, async move {
+            let found = found.await?;
+            Ok(move |job: &mut Job| {
+                job.found = Some(found);
+                String::new()
+            })
+        })
+    }
+
+    /// Starts a look into a folder beside the job and the search and returns its number. A running
+    /// one is cancelled.
+    pub fn look(&self, ask: FilesAsk) -> u32 {
+        let title = ask.title();
+        let step = match ask.what {
+            What::Sizes => i18n::STEP_SIZES,
+            What::List => i18n::STEP_LIST,
+            What::Disks => i18n::STEP_DISKS,
+        };
+        let answer = (self.inner.lookup)(ask);
+        self.beside(Kind::Files, title, step, async move {
+            let answer = answer.await?;
+            Ok(move |job: &mut Job| {
+                let summary = answer.summary();
+                job.files = Some(answer);
+                summary
+            })
+        })
+    }
+
+    /// Runs `work` next to the worker. It gives what puts the answer into the job and returns the
+    /// result line, or the reason of a failure.
+    fn beside<F: FnOnce(&mut Job) -> String + Send + 'static>(
+        &self,
+        kind: Kind,
+        task: String,
+        step: &str,
+        work: impl Future<Output = Result<F, String>> + Send + 'static,
+    ) -> u32 {
         let mut state = self.inner.lock();
-        self.inner.cancel_search(&mut state);
+        self.inner.cancel_beside(&mut state, kind);
         state.last += 1;
         let n = state.last;
-        let mut job = Job::new(n, query.clone());
-        job.search = true;
+        let mut job = Job::new(n, kind, task);
         job.state = JobState::Running;
-        job.step(i18n::STEP_SEARCH.into());
+        job.step(step.into());
         (self.inner.sink)(&job);
         let (cancel, cancelled) = oneshot::channel::<()>();
-        state.search = Some((job, cancel));
+        state.beside.push((job, cancel));
         let inner = self.inner.clone();
         self.rt.spawn(async move {
             let outcome = tokio::select! {
                 biased;
                 _ = cancelled => return,
-                outcome = (inner.search)(query) => outcome,
+                outcome = work => outcome,
             };
             let mut state = inner.lock();
-            if let Some((mut job, _)) = state.search.take_if(|(job, _)| job.n == n) {
+            if let Some(at) = state.beside.iter().position(|(job, _)| job.n == n) {
+                let (mut job, _) = state.beside.remove(at);
                 match outcome {
-                    Ok(found) => {
-                        job.found = Some(found);
-                        job.end(JobState::Done, String::new());
+                    Ok(put) => {
+                        let result = put(&mut job);
+                        job.end(JobState::Done, result);
                     }
                     Err(reason) => job.end(JobState::Failed, reason),
                 }
@@ -227,9 +281,9 @@ impl Jobs {
         n
     }
 
-    /// Cancels the running search and returns its number.
-    pub fn cancel_search(&self) -> Option<u32> {
-        self.inner.cancel_search(&mut self.inner.lock())
+    /// Cancels the running search or lookup and returns its number.
+    pub fn cancel_beside(&self, kind: Kind) -> Option<u32> {
+        self.inner.cancel_beside(&mut self.inner.lock(), kind)
     }
 
     /// Cancels the active job and returns its number.
@@ -268,13 +322,14 @@ impl Jobs {
         searching.then(|| self.inner.cancel(&mut state)).flatten()
     }
 
-    /// Cancels job or search `n`, or nothing if it has ended.
+    /// Cancels job, search or lookup `n`, or nothing if it has ended.
     pub fn cancel_job(&self, n: u32) {
         let mut state = self.inner.lock();
         if state.jobs.back().is_some_and(|j| j.n == n) {
             self.inner.cancel(&mut state);
-        } else if state.search.as_ref().is_some_and(|(j, _)| j.n == n) {
-            self.inner.cancel_search(&mut state);
+        } else if let Some(kind) = state.beside.iter().find(|(j, _)| j.n == n) {
+            let kind = kind.0.kind;
+            self.inner.cancel_beside(&mut state, kind);
         }
     }
 
@@ -293,16 +348,19 @@ impl Jobs {
         self.inner.lock().jobs.iter().cloned().collect()
     }
 
-    /// The active or last job and the running search, for the talker.
+    /// The active or last job, the running search and the running lookup, for the talker.
     pub fn status(&self) -> Value {
         let state = self.inner.lock();
         let mut status = state
             .jobs
             .back()
             .map_or_else(|| json!({ "status": "no_job" }), Job::status);
-        if let Some((job, _)) = &state.search {
-            status["search"] =
-                json!({ "search": job.n, "query": job.task, "elapsed_s": job.seconds() });
+        for (job, _) in &state.beside {
+            let (kind, task) = match job.kind {
+                Kind::Files => ("files", "place"),
+                _ => ("search", "query"),
+            };
+            status[kind] = json!({ kind: job.n, task: job.task, "elapsed_s": job.seconds() });
         }
         status
     }
@@ -314,7 +372,8 @@ impl Jobs {
 
     /// Cancels and waits until the worker's processes are gone (app quit).
     pub async fn stop(&self) {
-        self.cancel_search();
+        self.cancel_beside(Kind::Search);
+        self.cancel_beside(Kind::Files);
         self.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(3), self.inner.desktop.lock()).await;
     }
@@ -334,8 +393,9 @@ impl Inner {
         Some(job.n)
     }
 
-    fn cancel_search(&self, state: &mut State) -> Option<u32> {
-        let (mut job, _) = state.search.take()?;
+    fn cancel_beside(&self, state: &mut State, kind: Kind) -> Option<u32> {
+        let at = state.beside.iter().position(|(job, _)| job.kind == kind)?;
+        let (mut job, _) = state.beside.remove(at);
         job.end(JobState::Cancelled, String::new());
         (self.sink)(&job);
         Some(job.n)
@@ -413,16 +473,17 @@ impl Inner {
 }
 
 impl Job {
-    fn new(n: u32, task: String) -> Self {
+    fn new(n: u32, kind: Kind, task: String) -> Self {
         Self {
             n,
-            search: false,
+            kind,
             task,
             state: JobState::Queued,
             confirm: None,
             steps: Vec::new(),
             result: String::new(),
             found: None,
+            files: None,
             created_at: now_ms(),
             ended_at: None,
         }
@@ -480,6 +541,7 @@ fn now_ms() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::files::{Found as InFolder, List};
     use crate::workers::{Outcome, Sites};
     use std::pin::Pin;
     use std::sync::atomic::{AtomicI32, Ordering};
@@ -563,6 +625,25 @@ mod tests {
         })
     }
 
+    /// `hang` never answers, `fail` fails.
+    fn fake_lookup() -> Lookup {
+        Box::new(|ask| {
+            Box::pin(async move {
+                match ask.title().as_str() {
+                    "hang" => std::future::pending().await,
+                    "fail" => Err("nothing".into()),
+                    _ => Ok(Arc::new(Answer {
+                        ask,
+                        path: "/x".into(),
+                        place: "x".into(),
+                        partial: false,
+                        found: InFolder::List(List::default()),
+                    })),
+                }
+            })
+        })
+    }
+
     fn jobs(limit: Duration) -> (Jobs, UnboundedReceiver<Job>, Arc<AtomicI32>) {
         let alive = Arc::new(AtomicI32::new(0));
         let (tx, rx) = unbounded_channel();
@@ -570,7 +651,14 @@ mod tests {
             let _ = tx.send(j.clone());
         });
         let worker = Box::new(Fake(alive.clone()));
-        let jobs = Jobs::new(Handle::current(), worker, fake_search(), limit, sink);
+        let jobs = Jobs::new(
+            Handle::current(),
+            worker,
+            fake_search(),
+            fake_lookup(),
+            limit,
+            sink,
+        );
         (jobs, rx, alive)
     }
 
@@ -768,7 +856,7 @@ mod tests {
     #[tokio::test]
     async fn jobs_search_runs_beside_a_job() {
         let (jobs, mut rx, _) = jobs(LIMIT);
-        assert_eq!(jobs.cancel_search(), None);
+        assert_eq!(jobs.cancel_beside(Kind::Search), None);
         jobs.delegate("confirm".into());
         let id = question(&mut rx).await;
         assert_eq!(jobs.search("hang".into()), 2);
@@ -781,7 +869,7 @@ mod tests {
         assert_eq!(jobs.search("x".into()), 3);
         until(&mut rx, 2, JobState::Cancelled).await;
         let done = until(&mut rx, 3, JobState::Done).await;
-        assert!(done.search && done.steps[0].text == i18n::STEP_SEARCH);
+        assert!(done.kind == Kind::Search && done.steps[0].text == i18n::STEP_SEARCH);
         assert_eq!(done.found.unwrap().text, "found x");
         assert!(jobs.status().get("search").is_none());
         tokio::time::sleep(ARMED_AFTER).await;
@@ -801,13 +889,49 @@ mod tests {
         assert!(jobs.inner.lock().ask.as_ref().is_some_and(|a| a.id == id));
         jobs.cancel_job(1);
         assert_eq!(jobs.list()[0].state, JobState::Cancelled);
-        assert!(jobs.inner.lock().search.is_some(), "the search goes on");
+        assert!(!jobs.inner.lock().beside.is_empty(), "the search goes on");
         jobs.cancel_job(1); // ended: nothing happens
         jobs.cancel_job(2);
-        assert!(jobs.inner.lock().search.is_none());
+        assert!(jobs.inner.lock().beside.is_empty());
         until(&mut rx, 2, JobState::Cancelled).await;
         tokio::task::yield_now().await;
         assert!(rx.try_recv().is_err(), "no news after a cancel");
+    }
+
+    #[tokio::test]
+    async fn jobs_lookup_runs_beside_a_job_and_a_search() {
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        let look = |place: &str| jobs.look(FilesAsk::new("list", place).unwrap());
+        jobs.delegate("hang".into());
+        jobs.search("hang".into());
+        assert_eq!(look("hang"), 3);
+        let status = jobs.status();
+        assert_eq!(status["job"], 1);
+        assert_eq!(status["search"]["search"], 2);
+        assert_eq!(
+            (&status["files"]["files"], &status["files"]["place"]),
+            (&json!(3), &json!("hang"))
+        );
+        // A second lookup replaces the first one only.
+        assert_eq!(look("x"), 4);
+        until(&mut rx, 3, JobState::Cancelled).await;
+        let done = until(&mut rx, 4, JobState::Done).await;
+        assert!(done.kind == Kind::Files && done.files.is_some() && done.found.is_none());
+        assert!(!done.result.is_empty() && done.steps[0].text == i18n::STEP_LIST);
+        let status = jobs.status();
+        assert_eq!(
+            (&status["job"], &status["search"]["search"]),
+            (&json!(1), &json!(2))
+        );
+        assert!(status.get("files").is_none());
+        look("fail");
+        assert_eq!(until(&mut rx, 5, JobState::Failed).await.result, "nothing");
+        look("hang");
+        jobs.cancel_job(6);
+        until(&mut rx, 6, JobState::Cancelled).await;
+        assert_eq!(jobs.cancel_beside(Kind::Files), None);
+        assert_eq!(jobs.cancel_beside(Kind::Search), Some(2));
+        jobs.cancel();
     }
 
     #[tokio::test]
@@ -853,10 +977,17 @@ mod tests {
             let _ = tx.send(j.clone());
         });
         let worker = Box::new(Keeps(tasks.clone()));
-        let jobs = Jobs::new(Handle::current(), worker, fake_search(), LIMIT, sink);
+        let jobs = Jobs::new(
+            Handle::current(),
+            worker,
+            fake_search(),
+            fake_lookup(),
+            LIMIT,
+            sink,
+        );
         jobs.delegate_after(Some("rate".into()), "write it".into(), Vec::new());
         let done = until(&mut rx, 1, JobState::Done).await;
-        assert!(!done.search && done.task == "write it" && done.result == "written");
+        assert!(done.kind == Kind::Task && done.task == "write it" && done.result == "written");
         assert_eq!(done.steps[0].text, i18n::search_step("rate"));
         let found = done.found.unwrap();
         assert_eq!(
@@ -894,7 +1025,14 @@ mod tests {
             })
         });
         let worker = Box::new(Keeps(tasks.clone()));
-        let jobs = Jobs::new(Handle::current(), worker, search, LIMIT, sink);
+        let jobs = Jobs::new(
+            Handle::current(),
+            worker,
+            search,
+            fake_lookup(),
+            LIMIT,
+            sink,
+        );
         // Neither the task nor the found text names a site.
         let task = "open wording.example";
         let n = jobs.delegate_after(Some("source.example".into()), task.into(), Vec::new());

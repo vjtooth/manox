@@ -1,3 +1,11 @@
+use std::ffi::OsStr;
+use std::fs::Metadata;
+use std::os::macos::fs::MetadataExt;
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+
+use super::Space;
+
 /// macOS binaries keep their terminal's stdout, so there is nothing to attach.
 pub fn attach_parent_console() {}
 
@@ -76,6 +84,116 @@ pub fn shell_open(target: &str) -> bool {
         cmd.arg("-a");
     }
     cmd.arg(target).status().is_ok_and(|s| s.success())
+}
+
+/// Finder counts 1 KB as 1000 bytes.
+pub const KILO: u64 = 1000;
+
+/// The folder of the user behind one of the words of `folder_info`. On disk the names are English.
+pub fn known_folder(word: &str) -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    Some(match word {
+        "downloads" => home.join("Downloads"),
+        "documents" => home.join("Documents"),
+        "desktop" => home.join("Desktop"),
+        "pictures" => home.join("Pictures"),
+        "music" => home.join("Music"),
+        "videos" => home.join("Movies"),
+        "home" => home,
+        _ => return None,
+    })
+}
+
+fn statfs(path: &Path) -> Option<libc::statfs> {
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    // SAFETY: `path` is NUL-terminated, and the all-zero struct is valid and only written to.
+    unsafe {
+        let mut info: libc::statfs = std::mem::zeroed();
+        (libc::statfs(path.as_ptr(), &mut info) == 0).then_some(info)
+    }
+}
+
+/// Whether the volume of an absolute path belongs to this computer. `None`: nothing is there.
+pub fn is_local(path: &Path) -> Option<bool> {
+    Some(statfs(path)?.f_flags & libc::MNT_LOCAL as u32 != 0)
+}
+
+/// The startup volume and the other local ones.
+pub fn local_disks() -> Vec<PathBuf> {
+    let volumes = std::fs::read_dir("/Volumes").into_iter().flatten();
+    let volumes = volumes.flatten().map(|v| v.path());
+    // The startup volume is a link there.
+    let volumes = volumes.filter(|v| !v.is_symlink() && is_local(v) == Some(true));
+    std::iter::once("/".into()).chain(volumes).collect()
+}
+
+/// The free and the total bytes of the volume of a folder.
+pub fn disk_space(folder: &Path) -> Option<(u64, u64)> {
+    let info = statfs(folder)?;
+    let block = u64::from(info.f_bsize);
+    Some((info.f_bavail * block, info.f_blocks * block))
+}
+
+/// Windows has two forms of a path.
+pub fn long(path: &Path) -> PathBuf {
+    path.into()
+}
+
+pub fn short(path: &Path) -> PathBuf {
+    path.into()
+}
+
+pub fn is_hidden(name: &OsStr, meta: &Metadata) -> bool {
+    name.as_bytes().starts_with(b".") || meta.st_flags() & libc::UF_HIDDEN != 0
+}
+
+/// The content is only in the cloud (`sys/stat.h`).
+const SF_DATALESS: u32 = 0x4000_0000;
+
+/// To look into it would fetch it.
+pub fn is_cloud_folder(meta: &Metadata) -> bool {
+    meta.is_dir() && meta.st_flags() & SF_DATALESS != 0
+}
+
+/// Whether the walk goes into a folder: not into other volumes, and not a second time into the own.
+pub fn enters(folder: &Path) -> bool {
+    folder != Path::new("/System/Volumes")
+        && folder != Path::new("/Volumes")
+        && is_local(folder) == Some(true)
+}
+
+/// The identity of a file with several names.
+pub fn shared_file(meta: &Metadata) -> Option<(u64, u64)> {
+    (meta.st_nlink() > 1).then(|| (meta.st_dev(), meta.st_ino()))
+}
+
+pub fn space(_file: &Path, meta: &Metadata) -> Space {
+    let disk = meta.st_blocks() * 512;
+    let cloud = if meta.st_flags() & SF_DATALESS != 0 {
+        meta.len().saturating_sub(disk)
+    } else {
+        0
+    };
+    Space { disk, cloud }
+}
+
+unsafe extern "C" {
+    fn setiopolicy_np(kind: i32, scope: i32, policy: i32) -> i32;
+}
+
+/// For a thread that reads the disk beside the work of the user. It may not fetch cloud files either.
+pub fn low_priority() {
+    // From `sys/resource.h`.
+    const DISK: i32 = 0;
+    const MATERIALIZE_DATALESS_FILES: i32 = 3;
+    const THREAD: i32 = 1;
+    const UTILITY: i32 = 4;
+    const OFF: i32 = 1;
+    // SAFETY: plain calls for this thread.
+    unsafe {
+        setiopolicy_np(DISK, THREAD, UTILITY);
+        setiopolicy_np(MATERIALIZE_DATALESS_FILES, THREAD, OFF);
+    }
 }
 
 /// Stands in until M4 brings the hands to macOS (Accessibility API).

@@ -9,7 +9,7 @@ use crate::i18n;
 use crate::jobs::Jobs;
 use crate::jobs::Question;
 use crate::search;
-use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo, SearchLine};
+use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo};
 
 pub const ONE_LINE: (f32, f32) = (320.0, 44.0);
 /// Wider, so the line with the Google query says something.
@@ -26,12 +26,13 @@ const AMBER: u32 = 0xffb340;
 const CAPTION_MAX: usize = 60;
 const BARS: usize = 5;
 
-/// The voice phase, the job, the search and the Google query take one text line each. Without a
+/// The voice phase, the job, the search, the look into a folder and the way to the answer take one text line each. Without a
 /// line the capsule is hidden.
 pub fn lines(info: &PhaseInfo) -> u8 {
     u8::from(info.phase != Phase::Idle)
         + u8::from(info.job.is_some())
         + u8::from(info.search.is_some())
+        + u8::from(info.files.is_some())
         + u8::from(info.google.is_some())
 }
 
@@ -80,6 +81,7 @@ impl Default for Capsule {
                 hotkey: String::new(),
                 job: None,
                 search: None,
+                files: None,
                 google: None,
             },
             caption: String::new(),
@@ -163,6 +165,9 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
         // Without the seconds: a screen reader would read every one of them.
         name = format!("{name}, {}", i18n::search_step(&search.query));
     }
+    if let Some(files) = &c.info.files {
+        name = format!("{name}, {}", i18n::capsule_files(&files.query));
+    }
     let mut root = col()
         .key("capsule")
         .role("status")
@@ -194,7 +199,12 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
         }
     }
     if let Some(search) = &c.info.search {
-        root = root.child(search_line(search));
+        let line = i18n::capsule_search(&search.query);
+        root = root.child(running_line("search", line, search.seconds));
+    }
+    if let Some(files) = &c.info.files {
+        let line = i18n::capsule_files(&files.query);
+        root = root.child(running_line("files", line, files.seconds));
     }
     if let Some(google) = &c.info.google {
         root = root.child(google_line(google));
@@ -292,23 +302,24 @@ fn ring() -> El {
         .build(&Kit::neutral(true))
 }
 
-fn search_line(search: &SearchLine) -> El {
+/// What runs beside the job.
+fn running_line(key: &'static str, line: String, seconds: u64) -> El {
     row()
-        .key("search")
+        .key(key)
         .w_full()
         .center_y()
         .gap(10.0)
-        .child(ring().key("search-ring").a11y_hidden())
+        .child(ring().key("beside-ring").a11y_hidden())
         .child(
-            line_text(i18n::capsule_search(&search.query), 400.0)
-                .key("search-query")
+            line_text(line, 400.0)
+                .key("beside-text")
                 .truncate()
                 .shrink(),
         )
-        .child(line_text(i18n::job_elapsed(search.seconds), 400.0).key("search-time"))
+        .child(line_text(i18n::job_elapsed(seconds), 400.0).key("beside-time"))
 }
 
-/// The one line about Google, with the way to the whole answer.
+/// The way to the whole answer, for a search with the line about Google.
 fn google_line(line: &GoogleLine) -> El {
     let small = |line: &str| {
         text(line.to_owned())
@@ -334,6 +345,9 @@ fn google_line(line: &GoogleLine) -> El {
                     .shrink()
                     .on_press(move |_: &mut Capsule, tx: &mut Tx| open_web(&url, tx)),
             );
+    }
+    if line.first.is_none() {
+        root = root.child(small(i18n::ANSWER_READY).key("answer-ready"));
     }
     if line.more > 0 {
         root = root.child(small(&i18n::search_more(line.more)).key("google-more"));
@@ -390,6 +404,7 @@ fn question_box(question: &Question) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::voice::SearchLine;
 
     #[test]
     fn capsule_caption_keeps_the_end() {

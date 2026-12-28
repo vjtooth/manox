@@ -22,7 +22,7 @@ When the user asks for information from the internet, the talker SHALL call `web
 - **THEN** the talker answers without a search
 
 ### Requirement: Requests that need the computer are delegated
-The talker SHALL call `delegate_task`, and not `web_search`, when the user wants something opened, shown, played, ordered or changed, names a site or app to use, or asks for their own files, mail or accounts.
+The talker SHALL call `delegate_task`, and not `web_search`, when the user wants something opened, shown, played, ordered or changed, names a site or app to use, or asks for their own mail or accounts, or for their own files. Questions about the size or content of a folder and about free space go to `folder_info` (change `folder-info`).
 
 #### Scenario: Open or show
 - **WHEN** the user says "Открой сайт Тагесшау" or "Покажи в браузере отели в Риме"

@@ -702,3 +702,25 @@
   - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
 - Not checked: the new functions with speech and sound, a job of the real worker with found text, the size of the exe, macOS. Open tasks: 2.1 (rest) and 5.1.
 - Merged main with PR 17 (Codex removed): the search and the site rule now have Claude Code as the only worker. The parent host of a found subdomain, other spellings of a host, a host shortened by the cut and hosts without a dot are written down as known gaps.
+
+## 2026-12-29 — Folder information (OpenSpec `folder-info`)
+
+- Requested: build the approved plan on the main with PR 15 and PR 17: up to 20 names per answer may go to Google, 30 s limit. Names of files and folders are foreign text and must not act as instructions.
+- Shipped:
+  - `files.rs` and new calls in `platform/`: places, walk, disks, report. `folder_info` for the talker with `sizes`, `list` and `disks`; `only: files` in `cancel_task`. The workers and the hands are unchanged.
+  - A look runs beside a job and beside a web search. In `jobs.rs` both use the same code now.
+  - Conversation tab: question, path, sizes or content. Jobs tab: a row "Папки: …". Capsule: "Смотрю: …" with the seconds, then "Ответ". Nine new scenes. One more sentence in the voice disclosure.
+  - Own files in the instruction of the talker: questions about size, content and free space go to `folder_info`, everything else stays with `delegate_task`.
+- Names as data: hidden characters and square brackets are removed, the report is quoted JSON marked as untrusted, and every function that acts is refused until the user has spoken. After a finding of an automated security review, a host in a name counts like one from a web answer, so a later task that holds it asks before it opens a site.
+- Not changed, from the same review: a voice consent that was given before the new sentence stays valid. This is decision 8 of the design; the owner approved the 20 names.
+- Measured on the owner's computer, debug build, only totals printed:
+
+  | Folder | Priority | Files | Folders | Time | CPU | Peak memory of the test process |
+  |---|---|---|---|---|---|---|
+  | Windows | CPU and disk low | 74,639 to 80,702 | 38,176 to 46,738 | stopped at 30 s | 2.9 to 5.2 s | 17 to 19 MB |
+  | Windows | ordinary | 189,426 | 72,787 | stopped at 30 s | 18.5 s | 35 MB |
+  | Windows | CPU low (shipped) | 196,240 | 73,752 | complete in 18.4 s | 9.3 s | 20 MB |
+  | User folder | CPU and disk low | 176,599 | 24,876 | stopped at 30 s | 4.5 s | 13 MB |
+  | User folder | CPU low (shipped) | 506,983 | 53,748 | stopped at 30 s | 11.9 s | 13 MB |
+
+  The disk cache was warmer for the later runs, and a build ran beside the shipped ones, so the times are rough. The low disk priority is still clearly slower, so only the CPU priority is lowered.

@@ -3,6 +3,7 @@
 
 mod audio;
 mod diagnostics;
+mod files;
 mod hands;
 mod i18n;
 mod jobs;

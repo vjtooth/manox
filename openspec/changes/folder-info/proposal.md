@@ -35,6 +35,6 @@ None in `openspec/specs/`. The change `web-search` (not archived) sends requests
 
 - Code: a new `src/files.rs` (places, walk, report); `src/platform/` (known folders, disks, size on disk, low priority); `talker/protocol.rs`, `voice.rs`, `jobs.rs` (a lookup beside a job), `i18n.rs`, `ui/panel.rs`, `ui/capsule.rs`, `ui/scenes.rs`.
 - `hands.rs` and `workers/` stay as they are. The workers get no shell and no file access.
-- No new dependency. Two more feature names of `windows-sys`, which is already used.
+- No new dependency. Three more feature names of `windows-sys`, which is already used.
 - Cost: only the tokens of a short report. No request beyond the running voice session.
 - Order: after pull request 15 (`web-search`), whose place beside a job, reports, entry in the Conversation tab and "Ответ" in the capsule it uses. It does not need `job-history`.
