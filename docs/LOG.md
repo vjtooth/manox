@@ -422,3 +422,10 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-28 — plan: folder information
+
+- Requested by the owner after a test of pull request 12: a question about what takes up space in a folder made the worker open Explorer several times and read its window. Manox should ask the system instead.
+- Shipped: only the plan, `openspec/changes/folder-info`. A read-only function of the talker answers what takes up space, what is in a folder and how much is free. No job, no window, no shell for the workers. No code.
+- Measured: reading directories for 15 s on the owner's computer finished neither the Windows folder nor the user folder, so incomplete answers are part of the plan. There were no cloud files to try.
+- Verified: `openspec validate --all --strict`.
