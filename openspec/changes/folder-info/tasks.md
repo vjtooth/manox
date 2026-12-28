@@ -1,6 +1,6 @@
 # Tasks: folder information
 
-One pull request, after pull request 12 is merged. `cargo test` commands run without a display, key or network, and only on folders the tests create.
+One pull request, after pull request 15 (`web-search`) is merged. `cargo test` commands run without a display, key or network, and only on folders the tests create.
 
 ## 1. Reading the file system
 
@@ -11,7 +11,7 @@ One pull request, after pull request 12 is merged. `cargo test` commands run wit
 
 ## 2. Talker
 
-- [ ] 2.1 `jobs.rs` and `voice.rs`: a lookup beside a job with number, step, time, cancel and replacement; `folder_info`, the report, the block, `only: files`. Verify with `cargo test jobs_` and `cargo test voice_`: `started` at once; a job goes on; the report waits until nobody speaks; all functions that act are refused after a report until the user has spoken; no answer after a cancel.
+- [ ] 2.1 `jobs.rs` and `voice.rs`, on what `web-search` has built: a lookup beside a job with number, step, time, cancel and replacement; `folder_info`, the report, the block, `only: files`. Verify with `cargo test jobs_` and `cargo test voice_`: `started` at once; a job goes on; the report waits until nobody speaks; all functions that act are refused after a report until the user has spoken; no answer after a cancel.
 - [ ] 2.2 Function description, instruction and the report text with its limits and cleaned names. Verify with `cargo test talker_` and a test with a name that has line breaks, direction characters, quotes and "[WORKER #1]". With the owner's consent, try 10 text requests in one live session (three languages; sizes, content, disks, open, delete) and record the calls in LOG.
 
 ## 3. Display

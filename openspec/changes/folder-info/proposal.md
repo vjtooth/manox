@@ -19,7 +19,7 @@ Not in this change:
 - Deleting, moving or renaming. That stays a job of its own, with the question of the hands.
 - Finding a file by name. It is not almost free: without an index a whole disk takes minutes (design, decision 9).
 - A tool for the workers, network folders, a cache or an index, charts, a history on disk.
-- The repeated opening of apps itself (`open_app` in `hands.rs`). That is separate work.
+- The repeated opening of apps itself. Pull request 14 has fixed it: `open_app` waits for its window and names it. It still takes no path to a folder.
 
 ## Capabilities
 
@@ -37,4 +37,4 @@ None in `openspec/specs/`. The change `web-search` (not archived) sends requests
 - `hands.rs` and `workers/` stay as they are. The workers get no shell and no file access.
 - No new dependency. Two more feature names of `windows-sys`, which is already used.
 - Cost: only the tokens of a short report. No request beyond the running voice session.
-- Order: after pull request 12, which rewrites `i18n.rs`. It does not need `web-search` or `job-history`.
+- Order: after pull request 15 (`web-search`), whose place beside a job, reports, entry in the Conversation tab and "Ответ" in the capsule it uses. It does not need `job-history`.

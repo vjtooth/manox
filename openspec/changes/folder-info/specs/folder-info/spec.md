@@ -54,14 +54,14 @@ If a name fits several folders, Manox SHALL NOT choose one. The voice SHALL ask 
 
 #### Scenario: Two folders with one name
 - **WHEN** "Проекты" exists on the desktop and on drive D
-- **THEN** the voice asks which one is meant, and nothing is measured before the answer
+- **THEN** the voice asks which one is meant, nothing is measured before the answer, and the Windows user name is not sent
 
 #### Scenario: Unknown name
 - **WHEN** no folder has the name
 - **THEN** the voice says that it was not found and asks where it is
 
 ### Requirement: Time limit and incomplete answers
-A lookup SHALL end after 30 s at the latest and give what it has measured. An incomplete answer SHALL be marked as such by voice and in the window, and its sizes SHALL be given as "не меньше". Every direct subfolder SHALL get its share of the time.
+A lookup SHALL end after 30 s at the latest and give what it has measured. An incomplete answer SHALL be marked as such by voice and in the window, and every size that is not complete SHALL be given as "не меньше". Every direct subfolder SHALL get its share of the time.
 
 #### Scenario: Whole disk
 - **WHEN** drive C cannot be measured within 30 s
