@@ -574,3 +574,10 @@
 - Verified on Windows 11, locally on `bf5cd7a`: `cargo test` 128 passed with and without `ui-check`, and the launch test; clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 15 of 15. New tests: a foreign window before the own one, and without an own one.
 - One release build of `bf5cd7a` for the owner's check of repeated opening and of the speed of Claude Code. It was not started here.
 - Not run or checked: the same as in the entry above, also macOS, because the workflows on GitHub still do not start.
+
+## 2026-12-28 — `open-app-wait` archived
+
+- Requested: archive the change after PR 14 was merged (`ed94220`), and keep the checks without a result open.
+- Shipped: the change moved to `openspec/changes/archive/2026-12-28-open-app-wait`. Its delta specs are in `desktop-hands` and `claude-worker`. No code changed.
+- Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
