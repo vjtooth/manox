@@ -21,10 +21,10 @@ Manox SHALL play talker audio (24 kHz mono PCM16) on the default output device, 
 - **THEN** playback is continuous, with no audible gaps or clicks between chunks
 
 ### Requirement: Microphone closed when not listening
-Manox SHALL keep the input stream closed whenever it is not capturing for the talker: listening is off, or push-to-talk is not held.
+Manox SHALL keep the input stream closed whenever it is not capturing for the talker: listening is off, or no push-to-talk turn is open.
 
 #### Scenario: Push-to-talk released
-- **WHEN** listen mode is push-to-talk and the hotkey is not held
+- **WHEN** listen mode is push-to-talk and the hotkey is neither held nor was tapped for a turn that is still open
 - **THEN** no input stream is open and the OS microphone-in-use indicator is off
 
 ### Requirement: Device changes
