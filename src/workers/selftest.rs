@@ -1,11 +1,10 @@
-//! `manox --selftest worker [--worker claude|codex] [--json]`: one real desktop job, in the background.
+//! `manox --selftest worker [--json]`: one real desktop job, in the background.
 
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
 use super::claude::Claude;
-use super::codex::Codex;
 use super::{Progress, Worker};
 use crate::i18n;
 
@@ -14,15 +13,6 @@ const LIMIT: Duration = Duration::from_secs(120);
 /// Returns the process exit code.
 pub fn run(args: &[String]) -> i32 {
     let as_json = args.iter().any(|a| a == "--json");
-    let name = args.iter().position(|a| a == "--worker");
-    let worker: Box<dyn Worker> = match name.map(|i| args.get(i + 1).map(String::as_str)) {
-        None | Some(Some("claude")) => Box::new(Claude::default()),
-        Some(Some("codex")) => Box::new(Codex::default()),
-        _ => {
-            eprintln!("usage: --selftest worker [--worker claude|codex] [--json]");
-            return 2;
-        }
-    };
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let start = Instant::now();
     let mut first_action_ms = None;
@@ -30,7 +20,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut asked = None;
     let outcome = rt.block_on(async {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let job = worker.run(i18n::SELFTEST_WORKER_TASK.into(), tx);
+        let job = Claude::default().run(i18n::SELFTEST_WORKER_TASK.into(), tx);
         let log = async {
             while let Some(p) = rx.recv().await {
                 match p {

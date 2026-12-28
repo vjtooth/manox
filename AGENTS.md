@@ -1,6 +1,6 @@
 # AGENTS.md — Manox
 
-Manox is a Windows and macOS desktop app. Gemini Live is the voice that talks with the user, and a worker agent (Claude Code, Codex or a helium loop) operates the desktop through Manox's own MCP server (`src/hands.rs`). This file is the operating manual for every coding agent (Claude Code, Codex, others) working in this repository.
+Manox is a Windows and macOS desktop app. Gemini Live is the voice that talks with the user, and a worker agent (Claude Code) operates the desktop through Manox's own MCP server (`src/hands.rs`). This file is the operating manual for every coding agent (Claude Code, Codex, others) working in this repository.
 
 ## Read first
 

@@ -15,9 +15,6 @@ use super::{Outcome, Progress, RULES, Worker, clip, next_line, tool_step, work_d
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
-/// The name in the texts for the user.
-const NAME: &str = "Claude Code";
-
 pub struct Claude {
     program: String,
 }
@@ -41,20 +38,20 @@ impl Worker for Claude {
 }
 
 async fn run(program: String, task: String, progress: UnboundedSender<Progress>) -> Outcome {
-    let program = resolve_program(&program).ok_or_else(|| i18n::worker_missing(NAME))?;
+    let program = resolve_program(&program).ok_or(i18n::WORKER_MISSING)?;
     let work = prepare_work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
-    let desk = Desk::open().await.map_err(|_| i18n::worker_start(NAME))?;
-    let env = desk.env().map_err(|_| i18n::worker_start(NAME))?;
+    let desk = Desk::open().await.map_err(|_| i18n::WORKER_START)?;
+    let env = desk.env().map_err(|_| i18n::WORKER_START)?;
     let mut tree =
         platform::spawn_tree(command(&program, &work).env(ask::ENV, env)).map_err(|e| {
             match e.kind() {
-                std::io::ErrorKind::NotFound => i18n::worker_missing(NAME),
-                _ => i18n::worker_start(NAME),
+                std::io::ErrorKind::NotFound => i18n::WORKER_MISSING,
+                _ => i18n::WORKER_START,
             }
         })?;
     let (Some(mut stdin), Some(stdout)) = (tree.child.stdin.take(), tree.child.stdout.take())
     else {
-        return Err(i18n::worker_start(NAME));
+        return Err(i18n::WORKER_START.into());
     };
     let line = json!({ "type": "user", "message": {
         "role": "user", "content": [{ "type": "text", "text": task }],
@@ -62,12 +59,12 @@ async fn run(program: String, task: String, progress: UnboundedSender<Progress>)
     stdin
         .write_all(format!("{line}\n").as_bytes())
         .await
-        .map_err(|_| i18n::worker_crashed(NAME))?;
+        .map_err(|_| i18n::WORKER_CRASHED)?;
     drop(stdin); // one task per process
 
     tokio::select! {
         outcome = read(stdout, &progress) => outcome,
-        () = desk.serve(&progress) => Err(i18n::worker_crashed(NAME)),
+        () = desk.serve(&progress) => Err(i18n::WORKER_CRASHED.into()),
     }
 }
 
@@ -75,7 +72,7 @@ async fn read(stdout: ChildStdout, progress: &UnboundedSender<Progress>) -> Outc
     let mut stdout = BufReader::new(stdout);
     while let Some(line) = next_line(&mut stdout)
         .await
-        .map_err(|_| i18n::worker_long_line(NAME))?
+        .map_err(|_| i18n::WORKER_LONG_LINE)?
     {
         let Ok(msg) = serde_json::from_slice::<Value>(&line) else {
             continue;
@@ -88,7 +85,7 @@ async fn read(stdout: ChildStdout, progress: &UnboundedSender<Progress>) -> Outc
             return outcome;
         }
     }
-    Err(i18n::worker_crashed(NAME))
+    Err(i18n::WORKER_CRASHED.into())
 }
 
 /// `program` can be npm's `claude.cmd`: `Command` then quotes the arguments for `cmd.exe`, which
@@ -280,7 +277,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
             run("manox-no-such-claude".into(), "x".into(), tx).await,
-            Err(i18n::worker_missing(NAME))
+            Err(i18n::WORKER_MISSING.into())
         );
     }
 }
