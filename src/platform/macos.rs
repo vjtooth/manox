@@ -38,9 +38,23 @@ impl Drop for ProcessTree {
     }
 }
 
-/// `open` hands the launch to launchd, so the app is outside our process group already.
-pub fn launch_detached(args: &[&str]) -> bool {
-    args.last().is_some_and(|target| shell_open(target))
+/// Whether the process at the other end of a loopback connection runs this executable.
+/// shortcut: always no, so the hands neither ask nor open anything here, until M4 brings them to
+/// macOS: then over a Unix socket, whose `LOCAL_PEERPID` and `proc_pidpath` name the program.
+pub fn is_this_program(_peer: std::net::SocketAddr, _own: std::net::SocketAddr) -> bool {
+    false
+}
+
+/// This executable as the launcher of `target`. For the core only.
+pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
+    let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
+    cmd.args(["--launch", target]);
+    Ok(cmd)
+}
+
+/// Only root can write there.
+pub fn system_dir() -> Option<std::path::PathBuf> {
+    Some("/".into())
 }
 
 /// Opens an app by name or a web page. Never passes arguments.
@@ -49,8 +63,6 @@ pub fn shell_open(target: &str) -> bool {
     if !(target.starts_with("https://") || target.starts_with("http://")) {
         cmd.arg("-a");
     }
-    // The right to ask the user is not for other programs.
-    cmd.env_remove(crate::workers::ask::ENV);
     cmd.arg(target).status().is_ok_and(|s| s.success())
 }
 
@@ -85,7 +97,7 @@ impl crate::hands::Desktop for NoDesktop {
 }
 
 pub fn desktop() -> Result<NoDesktop, String> {
-    Err("only open_app works on macOS so far".into())
+    Err("the hands do not work on macOS so far".into())
 }
 
 #[cfg(test)]

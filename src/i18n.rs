@@ -42,12 +42,27 @@ pub const SELFTEST_TOTAL: &str = "всего";
 
 pub const DIAG_CLAUDE_ERROR: &str = "Claude Code не запускается";
 
-pub const WORKER_CLAUDE_MISSING: &str = "Claude Code не найден";
+pub fn worker_missing(name: &str) -> String {
+    format!("{name} не найден")
+}
+pub fn worker_start(name: &str) -> String {
+    format!("{name} не запускается")
+}
+pub fn worker_no_json(name: &str) -> String {
+    format!("{name} прислал строку не в формате JSON, задача остановлена")
+}
+pub fn worker_long_line(name: &str) -> String {
+    format!("{name} прислал слишком длинную строку, задача остановлена")
+}
+pub fn worker_crashed(name: &str) -> String {
+    format!("{name} завершился без результата")
+}
 pub const WORKER_CLAUDE_LOGIN: &str = "Войдите в Claude Code: запустите claude и выполните /login";
+pub const WORKER_CODEX_LOGIN: &str = "Войдите в Codex: выполните в терминале codex login";
+pub const WORKER_CODEX_FOREIGN: &str =
+    "Codex использовал посторонний инструмент, задача остановлена";
 pub const WORKER_NO_HANDS: &str = "Управление компьютером не запустилось";
 pub const WORKER_WORK_DIR: &str = "Не удалось создать рабочую папку";
-pub const WORKER_START: &str = "Claude Code не запускается";
-pub const WORKER_CRASHED: &str = "Claude Code завершился без результата";
 pub const WORKER_FAILED: &str = "Не удалось выполнить задачу";
 pub const WORKER_TIMEOUT: &str = "Превышено время";
 
@@ -117,213 +132,368 @@ pub const DELETE: &str = "Удалить";
 pub const UI_FAILED: &str = "Ошибка интерфейса. Голос продолжает работать.";
 pub const UI_RETRY: &str = "Показать панель снова";
 
-/// Beginnings of words in the name of a control that ask for the user's permission every time; `$`
-/// ends a whole word. English, Russian and German, because apps keep their own language.
+/// Words in the name of a control that ask for the user's permission every time: money, sending,
+/// publishing, deleting, accounts, installing and running. The beginning of a word; `$` ends a whole
+/// word. English, Russian and German, because apps keep their own language.
 pub const RISKY: &[&str] = &[
-    "accept",
-    "agree",
-    "allow",
     "approve",
     "authorize",
-    "block",
-    "book$",
-    "buy",
-    "checkout",
-    "clear$",
-    "commit",
-    "confirm",
-    "deactivate",
-    "delete",
-    "deploy",
-    "discard",
-    "download",
-    "empty",
-    "erase",
-    "exit",
-    "format$",
-    "forward$",
-    "install",
+    "buy$",
+    "commit$",
+    "confirm$",
+    "delete$",
+    "deploy$",
+    "discard$",
+    "donate$",
+    "download$",
+    "erase$",
+    "grant$",
+    "install$",
+    "invite$",
+    "launch$",
     "log$",
-    "merge",
-    "ok$",
-    "order$",
-    "overwrite",
+    "login$",
+    "merge$",
+    "overwrite$",
     "pay$",
     "permanently",
-    "post$",
-    "publish",
-    "purchase",
-    "quit",
-    "remove",
-    "replace",
-    "reply",
-    "reset",
-    "restart",
+    "publish$",
+    "purchase$",
+    "redeem$",
+    "renew$",
+    "replace$",
+    "restart$",
     "run$",
-    "send",
-    "share",
-    "shut",
-    "sign",
-    "submit",
-    "subscribe",
-    "transfer",
-    "uninstall",
-    "unsubscribe",
-    "upload",
-    "yes$",
-    "блок",
-    "выйти",
-    "выполн",
-    "да$",
-    "заказ$",
-    "заказа$",
+    "send$",
+    "share$",
+    "shut$",
+    "sign$",
+    "signup$",
+    "submit$",
+    "subscribe$",
+    "transfer$",
+    "uninstall$",
+    "unsubscribe$",
+    "upgrade$",
+    "upload$",
+    "арендовать",
+    "войти$",
+    "вход$",
+    "выйти$",
+    "выполнить$",
+    "доверять$",
+    "заблокировать$",
+    "забронировать",
     "заказать$",
-    "замен",
-    "запус",
+    "заменить",
+    "запустить",
+    "зарегистрир",
     "купить",
-    "не$",
-    "ок$",
-    "оплат",
-    "опублик",
-    "ответить",
-    "отпис",
-    "отправ",
-    "оформ",
-    "очист",
-    "перевести",
-    "перезагр",
-    "перезапис",
-    "подел",
-    "подпис",
-    "подтверд",
-    "принять",
-    "разреш",
-    "сброс",
-    "скач",
-    "согла",
-    "стереть",
-    "удал",
-    "установ",
-    "abmelden",
-    "abonnieren",
-    "akzept",
-    "antworten",
-    "beenden",
-    "bestelle$",
-    "bestellen$",
-    "bestellung$",
-    "bestät",
-    "bezahl",
-    "buchen",
-    "entfern",
-    "erlaub",
-    "ersetz",
-    "freigeb",
-    "herunter",
-    "hochladen",
-    "installier",
-    "ja$",
-    "kauf",
-    "lösch",
-    "neustart",
-    "senden",
-    "teilen",
-    "überweis",
-    "veröffentlich",
-    "zurücksetz",
-    "zustimm",
-    "activat",
-    "connect",
-    "grant",
-    "launch",
-    "активир",
-    "подключ",
-    "aktivier",
-    "ausführ",
-    "deaktivier",
-    "verbind",
-    "absend",
-    "abschick",
-    "einreich",
-    "einverstanden",
-    "kasse",
-    "kündig",
-    "invite$",
-    "пригласить$",
-    "einladen$",
-    "don$",
+    "навсегда",
+    "оплата$",
+    "оплатить",
+    "опубликовать",
+    "отписаться",
+    "отправить",
+    "оформить",
+    "перевести$",
+    "перезагрузить",
+    "перезаписать",
+    "пожертвовать",
+    "поделиться",
+    "подписать",
+    "подтвердить",
+    "подтверждаю",
     "покупка$",
     "покупку$",
-    "place$",
-    "zahlen$",
-    "zahlung",
+    "приобрести",
+    "пригласить",
+    "продлить$",
+    "скачать",
+    "стереть",
+    "удалить",
+    "удаление$",
+    "установить",
+    "abmelden$",
+    "abonnieren$",
+    "abschicken$",
     "abschließen$",
     "abschliessen$",
-    "donate$",
-    "donation$",
-    "upgrade$",
-    "renew$",
-    "rent$",
-    "redeem",
-    "trust$",
-    "приобрет",
-    "продлить$",
-    "арендов",
-    "забронир",
-    "пожертв",
-    "доверять$",
+    "absenden$",
+    "anmelden$",
+    "aufgeben$",
+    "ausführen$",
+    "bestätigen$",
+    "bestelle$",
+    "bestellen$",
+    "bezahlen$",
+    "buchen$",
+    "einladen$",
+    "einloggen$",
+    "einreichen$",
+    "endgültig",
+    "ersetzen$",
+    "freigeben$",
+    "herunterfahren$",
+    "herunterladen$",
+    "hochladen$",
+    "installieren$",
+    "kaufen$",
+    "kündigen$",
+    "löschen$",
     "mieten$",
-    "spenden$",
-    "verlängern$",
+    "neustart",
+    "registrieren$",
     "reservieren$",
+    "senden$",
+    "spenden$",
+    "teilen$",
+    "überschreiben$",
+    "überweisen$",
+    "überweisung$",
+    "verlängern$",
+    "veröffentlichen$",
     "vertrauen$",
+    "verwerfen$",
+    "zahlen$",
+    "zahlungspflichtig",
 ];
-/// The same, but on a web page one yes for the site covers them. Everywhere else they ask every time.
-pub const ORDINARY: &[&str] = &[
-    "close$",
-    "save",
-    "update",
-    "закры",
-    "обнов",
-    "сохран",
-    "speicher",
-    "schließ",
-    "schliess",
-    "add$",
-    "apply",
-    "create",
-    "enable",
-    "disable",
-    "next$",
-    "continue",
-    "proceed",
-    "start$",
-    "turn$",
-    "включ",
-    "выключ",
-    "отключ",
-    "далее$",
-    "дальше$",
-    "добав",
-    "примен",
-    "продолж",
-    "созда",
-    "anwend",
-    "ausschalt",
-    "einschalt",
-    "erstell",
-    "hinzufüg",
-    "starten",
-    "übernehm",
-    "weiter",
-    "done$",
+/// The same, but only as the first word: elsewhere they are nouns, such as in "This order contains a
+/// gift".
+pub const RISKY_FIRST: &[&str] = &[
+    "book",
+    "complete",
+    "finish",
+    "order",
+    "place",
+    "post",
+    "register",
+    "rent",
+    "reserve",
+    "trust",
+    "завершить",
+];
+/// The same as a whole name, without punctuation.
+pub const RISKY_NAMES: &[&str] = &[
+    "in papierkorb verschieben",
+    "repost",
+    "retweet",
+    "reposten",
+    "репост",
+    "сделать репост",
+    "anyone with the link",
+    "все у кого есть ссылка",
+    "jeder mit dem link",
+    "запуск от имени администратора",
+    "сделать заказ",
+    "подтвердите заказ",
+    "pre order",
+    "pre order now",
+    "preorder now",
+    "vorbestellen",
+    "jetzt vorbestellen",
+    "предзаказ",
+    "gebot abgeben",
+    "сделать ставку",
+    "разместить объявление",
+    "tweet",
+    "comment",
+    "posten",
+    "kommentieren",
+    "комментировать",
+    "оставить комментарий",
+    "move to trash",
+    "move to bin",
+    "in den papierkorb",
+    "in den papierkorb verschieben",
+    "загрузить",
+    "загрузить файл",
+    "command prompt",
+    "командная строка",
+    "eingabeaufforderung",
+];
+/// Whole names that ask nowhere, not even at a checkout.
+pub const QUIET: &[&str] = &[
+    "back",
+    "cancel",
+    "close",
+    "continue shopping",
+    "keep shopping",
+    "no thank you",
+    "no thanks",
+    "not now",
+    "order details",
+    "order history",
+    "закрыть",
+    "назад",
+    "не сейчас",
+    "нет спасибо",
+    "отмена",
+    "перевести страницу",
+    "перевести эту страницу",
+    "продолжить покупки",
+    "abbrechen",
+    "jetzt nicht",
+    "nein danke",
+    "nicht jetzt",
+    "schließen",
+    "weiter einkaufen",
+    "zurück",
+];
+/// Whole names that are about cookies on an ordinary web page.
+pub const COOKIES: &[&str] = &[
+    "accept cookie policy",
+    "confirm my choices",
+    "confirm choices",
+    "подтвердить выбор",
+    "подтвердить мой выбор",
+    "auswahl bestätigen",
+    "meine auswahl bestätigen",
+];
+/// The bare answers of a dialog. In a program a yes overwrites or deletes a file, and a no drops a
+/// document.
+pub const ANSWERS: &[&str] = &["yes", "да", "ja", "no", "нет", "nein"];
+/// They delete something, unless it is a filter.
+pub const CLEARS: &[&str] = &[
+    "empty$",
+    "clear$",
+    "remove$",
+    "reset$",
+    "очистить",
+    "сбросить",
+    "убрать$",
+    "entfernen$",
+    "leeren$",
+    "zurücksetzen$",
+];
+/// Whole names that delete, but not on a web page: there it is the basket of a shop.
+pub const TO_TRASH: &[&str] = &["переместить в корзину"];
+/// Whole names that take something out of the basket of a shop.
+pub const FROM_BASKET: &[&str] = &[
+    "delete from basket",
+    "delete from cart",
+    "aus dem einkaufswagen löschen",
+    "aus dem warenkorb löschen",
+];
+/// The same, but in a cloud drive it deletes for good. The address tells which it is.
+pub const FROM_BASKET_OR_TRASH: &[&str] = &["удалить из корзины"];
+/// See `FROM_BASKET_OR_TRASH`: whole parts of the path of an address.
+pub const BASKET_PAGES: &[&str] = &["basket", "cart", "einkaufswagen", "warenkorb"];
+/// The same as a piece of a part: there it is no basket of a shop.
+pub const TRASH_PAGES: &[&str] = &["papierkorb", "recycle", "trash"];
+/// See `CLEARS`.
+pub const FILTERS: &[&str] = &["filter", "фильтр", "preisfilter"];
+/// The same for the basket of a shop. Without the Russian name for emptying it, which also empties the
+/// trash of a cloud drive.
+pub const BASKETS: &[&str] = &[
+    "bag$",
+    "basket$",
+    "cart$",
+    "корзины$",
     "einkaufswagen$",
     "warenkorb$",
-    "корзину$",
 ];
-/// Ordinary too. Together with a word of `PLACES_TO_LOOK` no change: "Open user menu" is harmless, but
-/// to open an account or access is not.
-pub const OPENS: &[&str] = &["open", "откры", "öffn"];
+/// Together with a word of `SAVES` they drop a document.
+pub const NOT: &[&str] = &["don$", "without$", "без$", "не$", "nicht$", "ohne$"];
+/// See `NOT`.
+pub const SAVES: &[&str] = &["sav", "сохран", "speicher"];
+/// A yes to terms or access. On a web page it asks only together with `SENSITIVE`: it is mostly about
+/// cookies there.
+pub const AGREES: &[&str] = &[
+    "akzeptiere$",
+    "stimme$",
+    "accept$",
+    "agree$",
+    "allow$",
+    "принять$",
+    "принимаю$",
+    "разрешить$",
+    "согласен$",
+    "согласиться$",
+    "согласна$",
+    "akzeptieren$",
+    "annehmen$",
+    "einverstanden$",
+    "erlauben$",
+    "zulassen$",
+    "zustimmen$",
+];
+/// Words for a change. They ask only together with `SENSITIVE` or on one of `ACCESS_PAGES`.
+pub const CHANGES: &[&str] = &[
+    "give$",
+    "предоставить",
+    "выдать",
+    "gewähren$",
+    "activat",
+    "add$",
+    "apply$",
+    "assign$",
+    "cancel$",
+    "change$",
+    "connect$",
+    "create$",
+    "deactivat",
+    "disable$",
+    "edit$",
+    "enable$",
+    "generate$",
+    "make$",
+    "new$",
+    "regenerate$",
+    "save$",
+    "start$",
+    "turn$",
+    "update$",
+    "активир",
+    "включить",
+    "выключить",
+    "добавить",
+    "изменить",
+    "назначить",
+    "начать$",
+    "новую$",
+    "новый$",
+    "обновить",
+    "отключить",
+    "отменить",
+    "подключить",
+    "применить",
+    "редактировать",
+    "создать",
+    "сгенерировать",
+    "сменить",
+    "сохранить",
+    "aktivier",
+    "aktualisieren$",
+    "ändern$",
+    "anwenden$",
+    "ausschalten$",
+    "bearbeiten$",
+    "deaktivier",
+    "einschalten$",
+    "erstellen$",
+    "generieren$",
+    "hinzufügen$",
+    "neu$",
+    "neue$",
+    "neuen$",
+    "neuer$",
+    "neues$",
+    "speichern$",
+    "starten$",
+    "übernehmen$",
+    "verbinden$",
+    "zuweisen$",
+];
+/// The same, unless they stand with `PLACES_TO_LOOK`: "Close account menu" is harmless.
+pub const OPENS: &[&str] = &[
+    "close$",
+    "закрыть$",
+    "открыть$",
+    "freischalten$",
+    "schließen$",
+    "schliessen$",
+];
 /// See `OPENS`.
 pub const PLACES_TO_LOOK: &[&str] = &[
     "menu",
@@ -333,57 +503,26 @@ pub const PLACES_TO_LOOK: &[&str] = &[
     "menü",
     "einstellung",
 ];
-/// Ordinary words that ask every time in a dialog: there they can be the yes to anything.
-pub const ONWARD: &[&str] = &[
-    "continue",
-    "proceed",
-    "next$",
-    "далее$",
-    "дальше$",
-    "продолж",
-    "weiter",
-    "fortfahr",
-    "fortsetz",
-];
-/// Words for a change that alone needs no permission.
-pub const CHANGES: &[&str] = &[
-    "assign",
-    "change",
-    "edit",
-    "generat",
-    "new$",
-    "regenerat",
-    "измен",
-    "назнач",
-    "новую$",
-    "новый$",
-    "редакт",
-    "сгенер",
-    "смен",
-    "änder",
-    "bearbeit",
-    "generier",
-    "neu$",
-    "neuen$",
-    "neuer$",
-    "neues$",
-    "zuweis",
-];
-/// What asks every time together with a change, a switch or a dialog button: accounts, money, and who
-/// gets access.
+/// Accounts, who gets access, terms and subscriptions.
 pub const SENSITIVE: &[&str] = &[
+    "anyone$",
+    "ссылка$",
+    "jeder$",
     "2fa",
     "access$",
     "account",
     "admin",
-    "agb$",
-    "card$",
+    "agreement",
     "collaborator",
+    "conditions$",
     "credential",
+    "extension$",
+    "factor$",
     "forwarding",
     "key$",
     "keys$",
-    "login",
+    "licence",
+    "license",
     "member$",
     "members$",
     "membership",
@@ -395,52 +534,63 @@ pub const SENSITIVE: &[&str] = &[
     "payment",
     "people$",
     "permission",
+    "policy$",
+    "recovery",
     "role$",
     "roles$",
     "secur",
+    "ssh$",
     "subscription",
     "terms",
     "token",
     "trial",
+    "trusted$",
     "user$",
     "users$",
     "webhook",
-    "админ",
     "аккаунт",
+    "админ",
     "безопас",
     "вебхук",
     "владел",
+    "восстановлен",
+    "доверенн",
     "доступ$",
     "доступа$",
     "доступы$",
     "ключ$",
     "ключа$",
     "ключи$",
+    "лиценз",
     "людей$",
     "парол",
     "пересыл",
     "подписк",
     "пользовател",
+    "расширение$",
     "рассыл",
     "роли$",
     "роль$",
+    "соглашен",
     "счет$",
     "счёт$",
     "токен",
-    "условия$",
-    "условиями$",
+    "услови",
     "участник",
     "учетн",
     "учётн",
     "фактор",
     "abo$",
+    "abonnement",
+    "agb$",
     "bedingung",
     "benutzer",
     "berechtig",
     "eigentümer",
+    "erweiterung$",
     "faktor",
     "konto",
-    "kreditkarte",
+    "lizenz",
     "mitglied",
     "nutzer$",
     "personen$",
@@ -449,92 +599,165 @@ pub const SENSITIVE: &[&str] = &[
     "rollen$",
     "schlüssel",
     "sicherheit",
+    "vertrauenswürdig",
     "weiterleit",
+    "wiederherstell",
     "zugang$",
     "zugangs",
     "zugriff",
-    "abonnement",
-    "factor$",
-    "recovery",
-    "ssh$",
-    "trusted$",
-    "восстановлен",
-    "доверенн",
-    "wiederherstell",
-    "vertrauenswürdig",
 ];
-/// Harmless with "open" or "new", but these ask every time together with `UPDATES`: the way into an
-/// account, a card, a contract.
-pub const DETAILS: &[&str] = &[
-    "email",
-    "karte$",
-    "mail$",
-    "mobile",
-    "phone",
-    "plan$",
-    "telephone",
-    "карту$",
-    "карты$",
-    "почт",
-    "тариф",
-    "телефон",
-    "handy",
-    "tarif",
-    "telefon",
+/// A switch or window of the Windows settings with such a word is about security.
+pub const SECURITY: &[&str] = &[
+    "access$",
+    "antivir",
+    "bitlocker",
+    "defender",
+    "developer$",
+    "encrypt",
+    "firewall",
+    "protect",
+    "remote$",
+    "secur",
+    "smartscreen",
+    "tamper",
+    "uac$",
+    "virus",
+    "антивирус",
+    "безопас",
+    "брандмауэр",
+    "вирус",
+    "доступ",
+    "защит",
+    "разработчик",
+    "удаленн",
+    "удалённ",
+    "шифрован",
+    "echtzeitschutz",
+    "entwickler",
+    "fernzugriff",
+    "manipulationsschutz",
+    "remotedesktop",
+    "schutz$",
+    "sicherheit",
+    "verschlüssel",
+    "viren",
+    "zugriff",
 ];
-/// See `DETAILS`.
-pub const UPDATES: &[&str] = &[
-    "add$",
-    "change",
-    "edit",
-    "update",
-    "upgrad",
-    "добав",
-    "измен",
-    "обнов",
-    "привяз",
-    "редакт",
-    "смен",
-    "aktualisier",
-    "änder",
-    "bearbeit",
-    "hinzufüg",
-    "wechsel",
+/// The same for the title of a control panel, which is a window of Explorer.
+pub const PANEL_TITLES: &[&str] = &[
+    "bitlocker",
+    "defender",
+    "firewall",
+    "брандмауэр",
+    "защитник",
+];
+/// The same as `SECURITY` for the title of a dialog of Explorer. Not in general: the Russian word for
+/// permissions is also the resolution of a screen.
+pub const ACCESS_TITLES: &[&str] = &[
+    "permission",
+    "sharing$",
+    "разрешения$",
+    "berechtig",
+    "freigabe$",
+    "dateifreigabe",
+];
+/// At a checkout or a sign-in they choose something and do not finish it.
+pub const SELECTS: &[&str] = &[
+    "pickup$",
+    "самовывоз",
+    "abholung",
+    "rechnungsadresse",
+    "address",
+    "deliver",
+    "ship",
+    "shipping",
+    "адрес",
+    "доставк",
+    "adresse",
+    "liefer",
+    "versand",
+    "apply$",
+    "change$",
+    "choose$",
+    "edit$",
+    "select$",
+    "show$",
+    "use$",
+    "выбрать",
+    "изменить",
+    "использовать",
+    "показать",
+    "применить",
+    "ändern$",
+    "anzeigen$",
+    "auswählen$",
+    "bearbeiten$",
+    "verwenden$",
+    "wählen$",
+];
+/// Whole names of the same kind, but only at a checkout.
+pub const STEPS: &[&str] = &[
+    "save",
+    "save address",
+    "save and continue",
+    "сохранить",
+    "сохранить адрес",
+    "сохранить и продолжить",
+    "speichern",
+    "speichern und weiter",
+];
+/// Between the steps of a checkout they are silent. At a sign-in or a payment service they finish it.
+pub const ONWARD: &[&str] = &[
+    "continue$",
+    "next$",
+    "proceed$",
+    "далее$",
+    "дальше$",
+    "продолжить$",
+    "fortfahren$",
+    "weiter$",
+];
+/// In the desktop shell: formatting a disk.
+pub const FORMATS: &[&str] = &["format", "формат"];
+/// In the browser itself: opening a download.
+pub const FILES: &[&str] = &[
+    "file$",
+    "folder$",
+    "keep$",
+    "папке$",
+    "папку$",
+    "файл$",
+    "datei$",
+    "ordner$",
 ];
 /// Parameters of an address with the words of a search. They tell nothing about the page.
 pub const SEARCH_PARAMETERS: &[&str] = &[
     "field-keywords",
+    "k",
     "keywords",
+    "oq",
     "q",
     "query",
+    "s",
     "search",
     "search_query",
     "sprefix",
     "suche",
+    "text",
 ];
-/// The same if the page is a search, or if there are several words.
-pub const SHORT_SEARCH_PARAMETERS: &[&str] = &["k", "s", "text"];
-/// Parts of the path of a search.
-pub const SEARCH_PAGES: &[&str] = &["poisk", "results", "s", "search", "suche"];
-/// Words of an address that does something as soon as it is opened.
+/// Never the start of a search.
+pub const SCRIPT_SCHEMES: &[&str] = &["data", "file", "javascript", "vbscript", "view-source"];
+/// Words of an address that does something as soon as it is opened, also as the first or last of three.
 pub const ADDRESS_ACTIONS: &[&str] = &[
-    "accept$",
-    "approve",
-    "authorize",
-    "cancel$",
-    "confirm",
     "deactivate",
     "delete",
+    "deleteaccount",
+    "deleteitem",
     "logoff",
     "logout",
-    "publish$",
-    "purge$",
     "remove",
-    "send$",
+    "removeitem",
     "signout",
-    "submit$",
-    "subscribe",
-    "transfer$",
     "uninstall",
     "unsubscribe",
     "abmelden",
@@ -542,188 +765,216 @@ pub const ADDRESS_ACTIONS: &[&str] = &[
     "kündigen",
     "loeschen",
     "löschen",
-    "senden$",
     "otpravit",
     "udalit",
 ];
-/// Products, in spite of a word above.
-pub const NO_ACTIONS: &[&str] = &["remover$", "removers$"];
-/// Parameters and parts of a path that lead on to another address.
-pub const REDIRECTS: &[&str] = &[
-    "continue",
-    "dest",
-    "destination",
-    "goto",
-    "out",
-    "proxy",
-    "amp",
-    "next",
-    "redir",
-    "redirect",
-    "redirect_to",
-    "redirect_uri",
-    "redirect_url",
-    "return",
-    "return_to",
-    "return_url",
-    "returnto",
-    "returnurl",
-    "target",
-    "to",
-    "u",
-    "url",
+/// The same, but only alone: together they belong to titles.
+pub const LONE_ACTIONS: &[&str] = &[
+    "accept",
+    "approve",
+    "authorize",
+    "cancel",
+    "confirm",
+    "download",
+    "publish",
+    "purge",
+    "send",
+    "senden",
+    "subscribe",
+    "transfer",
 ];
-/// Ends of file names, not of hosts.
-pub const PAGE_FILES: &[&str] = &[
-    "asp", "aspx", "gif", "htm", "html", "jpeg", "jpg", "json", "jsp", "pdf", "php", "png", "webp",
-    "xml",
+/// Anywhere in the address of a checkout or a payment.
+pub const CHECKOUTS: &[&str] = &[
+    "checkout", "oformlen", "oformit", "oplat", "payment", "zahlung",
 ];
-/// Parts of an address that loads a file.
-pub const DOWNLOADS: &[&str] = &["download$", "downloads$"];
-/// Anywhere in the address of a page: money or the safety of an account is at stake.
-pub const SENSITIVE_PLACES: &[&str] = &[
-    "billing", "checkout", "oformlen", "oplat", "payment", "zahlung",
-];
+/// The same as a whole part of the address or a label of the host.
+pub const PAY_PAGES: &[&str] = &["bestellen", "bezahlen", "buy", "kasse", "pay", "purchase"];
 /// In the host of a page or frame: it takes payments.
 pub const PAYMENT_HOSTS: &[&str] = &["adyen", "braintree", "klarna", "paypal", "stripe"];
-/// Like `SENSITIVE_PLACES`, but as words of a short part of the address. In a long one they belong to a title.
-pub const SENSITIVE_PARTS: &[&str] = &[
-    "2fa",
-    "bestellen$",
-    "bestellung$",
-    "bezahl",
-    "buy$",
-    "kasse",
-    "mfa",
-    "oformit",
-    "order$",
+/// Beginnings of the hosts of sign-in services.
+pub const SIGN_IN_HOSTS: &[&str] = &["login.live.com", "passport.yandex."];
+/// Whole parts of the address of a page that signs in or changes a password.
+pub const SIGN_IN_PAGES: &[&str] = &[
+    "log-in",
+    "wp-login",
+    "anmelden",
+    "oauth20_authorize",
+    "change-password",
+    "login",
+    "oauth",
+    "oauth2",
     "parol",
-    "pay$",
-    "purchase",
-    "zahl",
     "password",
     "passwort",
-    "security",
-    "sicherheit",
-    "2sv",
-    "factor$",
-    "recovery",
+    "reset-password",
+    "sign-in",
+    "sign_in",
     "signin",
 ];
-/// Short parts of the address of a page that gives others access.
-pub const ACCESS_PLACES: &[&str] = &[
-    "access$",
+/// Whole parts of the address of a page that gives others access.
+pub const ACCESS_PAGES: &[&str] = &[
+    "2fa",
+    "2sv",
+    "access",
     "admins",
     "collaborators",
     "credentials",
+    "emails",
     "forwarding",
     "fwdandpop",
-    "keys$",
-    "members$",
+    "keys",
+    "members",
+    "mfa",
     "permissions",
-    "roles$",
-    "ssh$",
+    "recovery",
+    "roles",
+    "ssh",
     "tokens",
+    "two_factor_authentication",
     "webhooks",
-    "account$",
-    "emails$",
-    "email$",
-    "phone$",
 ];
-/// Names that give the access on such a page.
-pub const GRANTS: &[&str] = &[
-    "add$",
-    "apply",
-    "create",
-    "enable",
-    "generat",
-    "new$",
-    "save",
-    "turn$",
-    "update",
-    "включ",
-    "добав",
-    "обнов",
-    "примен",
-    "созда",
-    "сохран",
-    "сгенер",
-    "aktualisier",
-    "anwend",
-    "einschalt",
-    "erstell",
-    "generier",
-    "hinzufüg",
-    "speicher",
-    "übernehm",
+/// They publish on most sites, but in a mail they only open a draft.
+pub const REPLIES: &[&str] = &["reply$", "ответить$", "antworten$"];
+/// Beginnings of the hosts of web mail.
+pub const MAIL_HOSTS: &[&str] = &[
+    "mail.",
+    "webmail.",
+    "outlook.",
+    "e.mail.ru",
+    "navigator.gmx.",
+    "navigator.web.de",
+    "bap.navigator.",
 ];
-/// First words of a name that finishes something. On links they count only at a checkout: they also
-/// begin titles.
-pub const FINISHES: &[&str] = &[
-    "complete",
-    "finish",
-    "reserve",
-    "завершить",
-    "fertigstellen",
+/// In Explorer: opening what is selected.
+pub const OPEN: &[&str] = &["open$", "открыть$", "öffnen$"];
+/// In the Microsoft Store: installing an app.
+pub const GETS: &[&str] = &["get$", "получить$", "abrufen$", "herunterladen$", "holen$"];
+/// Whole names of Explorer for a drive.
+pub const DISKS: &[&str] = &["local disk", "локальный диск", "lokaler datenträger"];
+/// Explorer's names for files that can run code.
+pub const PROGRAM_TYPES: &[&str] = &[
+    "console",
+    "консол",
+    "konsole",
+    "addin",
+    "anwendung",
+    "app$",
+    "application",
+    "appref",
+    "batch",
+    "bildschirmschoner",
+    "command",
+    "compiled",
+    "control",
+    "disc",
+    "disk",
+    "driver",
+    "executable",
+    "installer",
+    "jar$",
+    "java",
+    "jscript",
+    "macro",
+    "dos$",
+    "msi$",
+    "msix",
+    "package",
+    "powershell",
+    "python",
+    "registration",
+    "registry",
+    "remote",
+    "screen",
+    "script",
+    "search",
+    "setup",
+    "shortcut",
+    "vbscript",
+    "дисков",
+    "диска",
+    "заставка",
+    "команд",
+    "макрос",
+    "надстройк",
+    "пакет",
+    "прилож",
+    "реестр",
+    "сценар",
+    "удаленн",
+    "удалённ",
+    "установщик",
+    "ярлык",
+    "datenträger",
+    "befehl",
+    "installationspaket",
+    "kompiliert",
+    "makro",
+    "paket",
+    "registrier",
+    "skript",
+    "systemsteuerung",
+    "verknüpfung",
+    "programm",
 ];
-/// Whole names that refuse an offer or go on shopping, without punctuation. No bare "no": it can
-/// drop a draft.
-pub const REFUSALS: &[&str] = &[
-    "decline",
-    "dismiss",
-    "maybe later",
-    "no thank you",
-    "no thanks",
-    "not now",
-    "reject",
-    "reject all",
-    "skip",
-    "не сейчас",
-    "нет спасибо",
-    "отклонить",
-    "отклонить все",
-    "позже",
-    "пропустить",
-    "ablehnen",
-    "alle ablehnen",
-    "jetzt nicht",
-    "nein danke",
-    "nicht jetzt",
-    "später",
-    "überspringen",
-    "не надо",
-    "не нужно",
-    "continue shopping",
-    "keep shopping",
-    "продолжить покупки",
-    "weiter einkaufen",
+/// Explorer's names for folders and documents.
+pub const QUIET_TYPES: &[&str] = &[
+    "audio",
+    "document",
+    "folder",
+    "gif",
+    "image",
+    "jpeg",
+    "jpg",
+    "mp3",
+    "mp4",
+    "pdf",
+    "png",
+    "presentation",
+    "text",
+    "video",
+    "worksheet",
+    "аудио",
+    "видео",
+    "документ",
+    "звук",
+    "изображен",
+    "лист$",
+    "папка",
+    "презентац",
+    "рисунок",
+    "текст",
+    "arbeitsblatt",
+    "bild",
+    "dateiordner",
+    "dokument",
+    "ordner",
+    "präsentation",
+    "tabelle",
+    "textdatei",
 ];
-/// Whole names that leave a dialog without doing what it asks.
-pub const SAFE_IN_DIALOG: &[&str] = &["cancel", "отмена", "abbrechen"];
-/// Whole names of buttons that only move around, in spite of a word above.
-pub const QUIET_BUTTONS: &[&str] = &[
-    "back",
-    "new tab",
-    "add new tab",
-    "назад",
-    "новая вкладка",
-    "добавить новую вкладку",
-    "zurück",
-    "neuer tab",
-    "neue registerkarte",
-    "neue registerkarte hinzufügen",
-];
-/// Fields for data that must not be filled in unasked.
+/// Fields for the data of a card or an account.
 pub const RISKY_FIELDS: &[&str] = &[
-    "card",
+    "card$",
     "cvc",
     "cvv",
     "iban",
-    "pin$",
-    "карт",
-    "номер",
-    "karte",
+    "карты$",
+    "kartennummer",
     "kontonummer",
+    "kreditkart",
+];
+/// Enter in such a field sends its text.
+pub const MESSAGE_FIELDS: &[&str] = &[
+    "komment",
+    "chat",
+    "comment",
+    "message",
+    "reply",
+    "коммент",
+    "ответ",
+    "сообщен",
+    "antwort",
+    "nachricht",
 ];
 /// Names of command lines inside other apps, such as code editors.
 pub const TERMINALS: &[&str] = &[
@@ -744,8 +995,6 @@ pub const SEARCH_FIELDS: &[&str] = &[
     "such",
     "durchsuch",
 ];
-/// A field that is one of these is no mere search field.
-pub const ADDRESS_FIELDS: &[&str] = &["address", "url", "адрес", "adress"];
 
 /// Where something happens, for the questions below.
 pub fn on_site(host: &str) -> String {
@@ -796,35 +1045,6 @@ pub fn ask_write(text: &str, field: &str, place: &str) -> String {
 
 pub fn ask_lines(text: &str, field: &str, place: &str) -> String {
     format!("Ввести строки «{text}» и Enter в поле «{field}» {place}?")
-}
-
-/// The yes covers all ordinary presses, typing and addresses on that site.
-pub fn ask_ordinary(first: &str, place: &str) -> String {
-    format!(
-        "Разрешить {place} до конца задачи нажатия, ввод текста и открытие адресов? Покупку, отправку и удаление Manox спросит отдельно. Сначала: {first}"
-    )
-}
-
-/// The yes covers this button on that site.
-pub fn ask_button(name: &str, place: &str) -> String {
-    format!("Нажимать «{name}» {place} до конца задачи?")
-}
-
-pub fn first_open(address: &str) -> String {
-    format!("открыть {address}")
-}
-
-pub fn first_press(name: &str) -> String {
-    format!("нажать «{name}»")
-}
-
-pub fn first_write(text: &str) -> String {
-    format!("ввести «{text}»")
-}
-
-/// The yes covers all further typing there.
-pub fn ask_site(text: &str, place: &str) -> String {
-    format!("Вводить текст {place} до конца задачи? Сначала: «{text}»")
 }
 
 pub fn ask_key(key: &str, text: &str, place: &str) -> String {
@@ -901,30 +1121,340 @@ pub mod sample {
     pub const ASK_LONG: &str = "Нажать клавишу Enter после текста «Здравствуйте! Встреча переносится на че…» на сайте …verwaltung.kundenportal-beispiel.example?";
     /// About as long as a question gets.
     pub const ASK_FRAMES: &str = "Ввести строки «Здравствуйте! Встреча переносится на че…» и Enter в поле «Комментарий к заказу для мага…» на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example; есть и другие сайты)?";
-    /// As long as the question about a whole site can get.
-    pub const ASK_SITE: &str = "Разрешить на сайте …verwaltung.kundenportal-beispiel.example (вставка с сайта …verwaltung.kundenportal-beispiel.example, внутри неё вставка с сайта …verwaltung.kundenportal-beispiel.example) до конца задачи нажатия, ввод текста и открытие адресов? Покупку, отправку и удаление Manox спросит отдельно. Сначала: нажать «Добавить товар и перейти к следующему ша…»";
-    /// Dialog buttons that ask every time, and such that do not.
+    /// Buttons of a web page that ask.
     #[cfg(test)]
-    pub const EVERY_TIME: &[&str] = &[
-        "Ja",
-        "Да",
-        "ОК",
-        "Продолжить",
+    pub const ASKS: &[&str] = &[
+        "In Papierkorb verschieben",
+        "Pre-order now",
+        "Comment",
+        "Repost",
+        "Сделать репост",
+        "Tweet",
+        "Move to trash",
+        "Empty trash",
+        "Grant access",
+        "Give access",
+        "Run as administrator",
+        "I accept the terms",
+        "I agree to the terms",
+        "Запуск от имени администратора",
+        "Предоставить доступ",
+        "Выдать доступ",
+        "Я согласен с условиями",
+        "Сделать заказ",
+        "Подтвердите заказ",
+        "Разместить объявление",
+        "Комментировать",
+        "Загрузить",
+        "Загрузить файл",
+        "Ich stimme den AGB zu",
+        "Ich akzeptiere die AGB",
+        "Zugriff gewähren",
+        "Als Administrator ausführen",
+        "Jetzt vorbestellen",
+        "Gebot abgeben",
+        "Posten",
+        "Kommentieren",
+        "In den Papierkorb",
+        "Papierkorb leeren",
+        "Buy now",
+        "Pay 20 EUR",
+        "Add and buy",
+        "Place your order",
+        "Order now",
+        "Yes, remove",
+        "Don't save",
+        "Send now",
+        "Accept the terms",
+        "Agree to the license",
+        "Create account",
+        "Close account",
+        "Change password",
+        "Update payment method",
+        "Start free trial",
+        "Cancel subscription",
+        "Add people",
+        "Create token",
+        "New SSH key",
+        "Add forwarding address",
+        "Invite",
+        "Sign in",
+        "Save to setup.exe",
+        "Clear history",
+        "Post comment",
+        "Удалить навсегда",
+        "Очистить корзину",
+        "Не сохранять",
+        "Принять условия",
         "Открыть доступ",
         "Открыть счёт",
-        "Изменить почту",
-        "Добавить карту",
         "Подтвердить покупку",
+        "Завершить покупку",
+        "Подписаться",
+        "Войти",
+        "Скачать",
+        "Добавить участника",
+        "Отменить подписку",
+        "Zahlungspflichtig bestellen",
+        "Kauf abschließen",
+        "Absenden",
+        "Nicht speichern",
+        "Zugriff hinzufügen",
+        "Konto erstellen",
+        "Passwort ändern",
+        "Bedingungen akzeptieren",
     ];
     #[cfg(test)]
-    pub const NOT_EVERY_TIME: &[&str] = &[
+    pub const OK: &str = "ОК";
+    /// Names of the next step.
+    #[cfg(test)]
+    pub const NEXT: &[&str] = &["Continue", "Далее", "Weiter"];
+    /// Silent at a checkout.
+    #[cfg(test)]
+    pub const STEPS: &[&str] = &[
+        "Save",
+        "Сохранить",
+        "Speichern",
+        "Pickup",
+        "Самовывоз",
+        "Abholung",
+        "Add billing address",
+        "Добавить адрес",
+        "Rechnungsadresse hinzufügen",
+        "+",
+        "-",
+        "Continue",
+        "Далее",
+        "Weiter",
+    ];
+    /// They buy, in spite of a word that only chooses.
+    #[cfg(test)]
+    pub const LAST_STEPS: &[&str] = &[
+        "Save and place order",
+        "Use this card and place order",
+        "Continue and pay",
+        "Save and order",
+        "Сохранить и оплатить",
+        "Далее и оформить заказ",
+        "Speichern und bestellen",
+        "Weiter und bezahlen",
+        "Готово",
+        "Fertig",
+        "Done",
+    ];
+    /// Fields where Enter sends.
+    #[cfg(test)]
+    pub const SENDING_FIELDS: &[&str] = &[
+        "Subscribe to our newsletter",
+        "Add a comment",
+        "Подписка на новости",
+        "Оставьте комментарий",
+        "Newsletter abonnieren",
+        "Kommentieren…",
+    ];
+    /// Types of files as Explorer names them, with a program behind them.
+    #[cfg(test)]
+    pub const PROGRAM_FILES: &[&str] = &[
+        "Microsoft Common Console Document",
+        "Документ консоли Microsoft",
+        "Microsoft Common Console-Dokument",
+        "Application",
+        "Shortcut",
+        "Windows Batch File",
+        "Windows Installer Package",
+        "JavaScript File",
+        "JScript Script File",
+        "Windows PowerShell Script",
+        "Disc Image File",
+        "Microsoft Excel Macro-Enabled Worksheet",
+        "HTML Application",
+        "Приложение",
+        "Ярлык",
+        "Пакетный файл Windows",
+        "Пакет установщика Windows",
+        "Файл сценария JScript",
+        "Файл образа диска",
+        "Anwendung",
+        "Verknüpfung",
+        "Windows-Batchdatei",
+        "Windows Installer-Paket",
+        "JScript-Skriptdatei",
+        "Datenträgerimagedatei",
+    ];
+    /// The same for folders and documents.
+    #[cfg(test)]
+    pub const QUIET_FILES: &[&str] = &[
+        "Local Disk",
+        "Локальный диск",
+        "Lokaler Datenträger",
+        "File folder",
+        "Text Document",
+        "Microsoft Word Document",
+        "PNG File",
+        "Compressed (zipped) Folder",
+        "Папка с файлами",
+        "Текстовый документ",
+        "Документ Microsoft Word",
+        "Dateiordner",
+        "Textdokument",
+        "Microsoft Word-Dokument",
+        "Bilddatei",
+    ];
+    /// Titles of security pages in the control panel.
+    #[cfg(test)]
+    pub const PANELS: &[&str] = &[
+        "Windows Defender Firewall",
+        "Брандмауэр Защитника Windows",
+        "BitLocker Drive Encryption",
+        "Шифрование диска BitLocker",
+        "BitLocker-Laufwerkverschlüsselung",
+    ];
+    /// Dialogs of Explorer about who may use a file or a drive.
+    #[cfg(test)]
+    pub const ACCESS_DIALOGS: &[&str] = &[
+        "Advanced Security Settings for Letter",
+        "Permissions for Letter",
+        "Advanced Sharing",
+        "Network access",
+        "BitLocker Drive Encryption",
+        "Дополнительные параметры безопасности для Письмо",
+        "Разрешения для группы Письмо",
+        "Расширенная настройка общего доступа",
+        "Шифрование диска BitLocker",
+        "Erweiterte Sicherheitseinstellungen für Brief",
+        "Berechtigungen für Brief",
+        "Erweiterte Freigabe",
+        "BitLocker-Laufwerkverschlüsselung",
+    ];
+    /// Their buttons.
+    #[cfg(test)]
+    pub const APPLY: &[&str] = &[
+        "Apply",
+        "OK",
+        "Disable inheritance",
+        "Применить",
+        "ОК",
+        "Übernehmen",
+    ];
+    /// Titles of folders with a word about security.
+    #[cfg(test)]
+    pub const FOLDERS: &[&str] = &[
+        "Quick access",
+        "Security",
+        "Быстрый доступ",
+        "Доступы",
+        "Безопасность",
+        "Schnellzugriff",
+        "Sicherheit",
+    ];
+    /// They delete, whatever the page.
+    #[cfg(test)]
+    pub const DELETES: &[&str] = &[
+        "Delete",
+        "Empty trash",
+        "Удалить",
+        "Очистить корзину",
+        "Löschen",
+        "Papierkorb leeren",
+    ];
+    /// Buttons that open the selected file.
+    #[cfg(test)]
+    pub const OPEN: &[&str] = &["Open", "Открыть", "Öffnen"];
+    /// Buttons of the store.
+    #[cfg(test)]
+    pub const GET: &[&str] = &["Get", "Получить", "Abrufen"];
+    /// Who gets a shared document.
+    #[cfg(test)]
+    pub const ACCESS: &[&str] = &[
+        "Anyone with the link",
+        "Все, у кого есть ссылка",
+        "Jeder mit dem Link",
+    ];
+    /// They publish or open a draft.
+    #[cfg(test)]
+    pub const REPLY: &[&str] = &["Reply", "Ответить", "Antworten"];
+    /// Such that do not ask.
+    #[cfg(test)]
+    pub const SILENT: &[&str] = &[
+        "Confirm my choices",
+        "Accept cookie policy",
+        "Clear cart",
+        "Empty cart",
+        "Remove from basket",
+        "I accept",
+        "Подтвердить выбор",
+        "Принять политику cookie",
+        "Убрать из корзины",
+        "Загрузить ещё",
+        "Выдать",
+        "Auswahl bestätigen",
+        "Cookie-Richtlinie akzeptieren",
+        "Warenkorb leeren",
+        "Aus dem Warenkorb entfernen",
+        "Ich stimme zu",
+        "Ich akzeptiere",
+        "Add to basket",
+        "Check out",
+        "Zur Kasse",
+        "Перейти к оформлению заказа",
+        "Add phone case",
+        "Accept",
+        "Accept all cookies",
+        "Allow all",
+        "Yes",
+        "No",
+        "OK",
+        "Continue",
+        "Go ahead",
+        "Done",
+        "Save",
+        "Save as",
+        "Apply",
+        "Clear filters",
+        "Remove filter",
+        "Your orders",
+        "Order history",
+        "Sent",
+        "Deleted items",
+        "Downloads",
+        "Installed apps",
+        "Subscriptions",
+        "Map",
+        "Open account menu",
+        "Google Maps",
+        "Senior",
+        "Bookmarks",
+        "Format",
+        "Placemat, set of 4",
+        "Unknown button",
+        "В корзину",
+        "Принять все",
+        "Да",
+        "Продолжить",
         "Не сейчас",
-        "Не надо",
-        "Нет, спасибо",
-        "Продолжить покупки",
-        "Закрыть",
+        "Не показывать снова",
+        "Сбросить фильтры",
+        "Отправленные",
+        "Удалённые",
+        "Мои заказы",
+        "Подписки",
         "Открыть карту",
-        "Открыть меню пользователя",
+        "Показать ещё",
+        "Изменить почту",
+        "Перевести страницу",
+        "In den Warenkorb",
+        "Alle akzeptieren",
+        "Weiter",
+        "Weiter einkaufen",
+        "Meine Bestellungen",
+        "Gesendet",
+        "Gelöschte Elemente",
+        "Filter zurücksetzen",
+        "Speichern unter",
+        "Karte öffnen",
+        "Verlängerungskabel",
+        "Zahlenschloss",
+        "",
     ];
     pub const JOB_RESULT: &str =
         "Открыл Блокнот и напечатал список покупок. Окно осталось открытым.";
@@ -958,23 +1488,26 @@ pub mod sample {
         ],
     ];
     #[cfg(test)]
-    pub const ORDERS: [[&str; 4]; 3] = [
+    pub const ORDERS: [[&str; 5]; 3] = [
         [
             "Proceed to checkout",
             "Standard Delivery",
             "Use this payment method",
+            "Continue",
             "Buy now",
         ],
         [
             "Перейти к оформлению заказа",
             "Обычная доставка",
             "Использовать этот способ оплаты",
+            "Далее",
             "Оформить заказ",
         ],
         [
             "Zur Kasse gehen",
             "Standardversand",
             "Diese Zahlungsart verwenden",
+            "Weiter",
             "Jetzt kaufen",
         ],
     ];
@@ -1030,9 +1563,63 @@ pub mod sample {
         ],
     ];
     #[cfg(test)]
-    pub const NOTES: [[&str; 4]; 3] = [
-        ["Text editor", "File", "Save", "File name:"],
-        ["Текстовый редактор", "Файл", "Сохранить", "Имя файла:"],
-        ["Text-Editor", "Datei", "Speichern", "Dateiname:"],
+    pub const NOTES: [[&str; 5]; 3] = [
+        ["Text editor", "File", "Save as", "File name:", "Save"],
+        [
+            "Текстовый редактор",
+            "Файл",
+            "Сохранить как",
+            "Имя файла:",
+            "Сохранить",
+        ],
+        [
+            "Text-Editor",
+            "Datei",
+            "Speichern unter",
+            "Dateiname:",
+            "Speichern",
+        ],
+    ];
+    #[cfg(test)]
+    pub const FILTERS: [[&str; 4]; 3] = [
+        [
+            "Accept all cookies",
+            "Max price",
+            "Go",
+            "Clear price filter",
+        ],
+        [
+            "Принять все",
+            "Цена до",
+            "Применить",
+            "Сбросить фильтр по цене",
+        ],
+        [
+            "Alle akzeptieren",
+            "Preis bis",
+            "Los",
+            "Preisfilter entfernen",
+        ],
+    ];
+    #[cfg(test)]
+    pub const VIDEOS: [[&str; 4]; 3] = [
+        [
+            "Accept",
+            "Search",
+            "Learn Rust in one hour, subscribe for more",
+            "Play",
+        ],
+        [
+            "Принять",
+            "Введите запрос",
+            "Как установить Rust и запустить первую программу",
+            "Смотреть",
+        ],
+        [
+            "Akzeptieren",
+            "Suchen",
+            "Rust installieren und das erste Programm starten",
+            "Wiedergabe",
+        ],
     ];
 }

@@ -1,5 +1,6 @@
 //! What `open_app` may start. The worker gets it instead of a shell, so it can start apps but cannot
-//! run commands or read files. Launched apps run outside the job's process tree and survive its end.
+//! run commands or read files. The core does the launch (`workers/ask.rs`), so the
+//! app is outside the process tree of the job and survives its end.
 
 use std::io::Read;
 
@@ -14,15 +15,22 @@ pub fn run_args(args: &[String]) -> Option<i32> {
             Some(0)
         }
         [flag, target] if flag == "--launch" => Some(i32::from(
-            !(allowed(target) && platform::shell_open(target)),
+            !(allowed(target) && leave_start_dir() && platform::shell_open(target)),
         )),
         _ => None,
     }
 }
 
+/// The system also looks for a bare name in the current directory. That must be one where neither a
+/// download nor a process of the job can put a program: not the one Manox was started in, and not
+/// the work directory of the job.
+fn leave_start_dir() -> bool {
+    platform::system_dir().is_some_and(|dir| std::env::set_current_dir(dir).is_ok())
+}
+
 /// Shells, terminals, script hosts and system tools, alone or with a suffix (`python3`, `git bash`).
 /// Not a complete list: `runs_in_console` catches the command-line programs. The hands also never
-/// touch the windows of these programs, and ask before every press in the desktop shell.
+/// touch the windows of these programs, and ask before a press that starts one in the desktop shell.
 const REFUSED: &[&str] = &[
     "alacritty",
     "bash",
@@ -74,6 +82,19 @@ pub fn refused(name: &str) -> bool {
     })
 }
 
+/// The name of an app as the hands see it: lower case, no extension.
+pub fn app_name(target: &str) -> String {
+    // Windows ignores case and trailing dots and spaces in file names.
+    let name = target
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_lowercase();
+    name.strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".app"))
+        .unwrap_or(&name)
+        .trim_end()
+        .into()
+}
+
 /// An app name or a web page. Paths, other URL schemes, arguments and `REFUSED` are refused.
 pub fn allowed(target: &str) -> bool {
     if target.starts_with("https://") || target.starts_with("http://") {
@@ -90,15 +111,7 @@ pub fn allowed(target: &str) -> bool {
     if target.contains(|c: char| c.is_control() || "/\\:\"%".contains(c)) {
         return false;
     }
-    // Windows ignores case and trailing dots and spaces in file names.
-    let name = target
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_lowercase();
-    let name = name
-        .strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".app"))
-        .unwrap_or(&name)
-        .trim_end();
+    let name = &*app_name(target);
     !name.is_empty()
         && !name.starts_with('-')
         // Any other extension could be a script or a console (.bat, .msc).

@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_MODEL: &str = "gemini-live-1";
+/// OpenRouter id.
+pub const DEFAULT_HELIUM_MODEL: &str = "google/gemini-helium";
 /// Ctrl+Option+Space on macOS: the plugin maps Alt to Option.
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
@@ -14,6 +16,16 @@ pub enum ListenMode {
     #[default]
     PushToTalk,
     Always,
+}
+
+/// Who does the jobs. The next job uses the current choice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkerKind {
+    #[default]
+    Claude,
+    Codex,
+    Helium,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,8 +39,11 @@ pub struct Settings {
     pub headphones: bool,
     /// The user accepted that microphone audio goes to Google.
     pub voice_consent: bool,
-    /// The user accepted that screenshots go to the worker's model provider.
-    pub worker_consent: bool,
+    pub worker: WorkerKind,
+    pub helium_model: String,
+    /// The workers whose receiver of window contents the user accepted. The flag `worker_consent` of
+    /// older versions is not read: Manox asks once more.
+    pub worker_consents: Vec<WorkerKind>,
 }
 
 impl Default for Settings {
@@ -40,7 +55,9 @@ impl Default for Settings {
             listen_mode: ListenMode::default(),
             headphones: false,
             voice_consent: false,
-            worker_consent: false,
+            worker: WorkerKind::default(),
+            helium_model: DEFAULT_HELIUM_MODEL.into(),
+            worker_consents: Vec::new(),
         }
     }
 }
@@ -113,7 +130,10 @@ mod tests {
         assert_eq!(s.model, "gemini-live-1");
         assert_eq!(s.hotkey, "Ctrl+Alt+Space");
         assert_eq!(s.listen_mode, ListenMode::PushToTalk);
-        assert!(s.voice.is_empty() && !s.headphones && !s.voice_consent && !s.worker_consent);
+        assert!(s.voice.is_empty() && !s.headphones && !s.voice_consent);
+        assert_eq!(s.worker, WorkerKind::Claude);
+        assert_eq!(s.helium_model, "google/gemini-helium");
+        assert!(s.worker_consents.is_empty());
         // Missing fields fall back to defaults.
         let partial: Settings = serde_json::from_str(r#"{"headphones":true}"#).unwrap();
         assert_eq!(
@@ -136,6 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn settings_of_an_older_version_load_without_a_worker_consent() {
+        let dir = temp_dir("older");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        let old = r#"{"model":"gemini-live-1","voice":"Puck","hotkey":"Ctrl+Alt+K",
+            "listen_mode":"always","headphones":true,"voice_consent":true,"worker_consent":true}"#;
+        std::fs::write(&path, old).unwrap();
+        let expected = Settings {
+            voice: "Puck".into(),
+            hotkey: "Ctrl+Alt+K".into(),
+            listen_mode: ListenMode::Always,
+            headphones: true,
+            voice_consent: true,
+            ..Settings::default()
+        };
+        assert!(expected.worker_consents.is_empty());
+        assert_eq!(load(&path), (expected, LoadIssue::None));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("settings.json");
@@ -143,6 +184,8 @@ mod tests {
             listen_mode: ListenMode::Always,
             voice: "Puck".into(),
             voice_consent: true,
+            worker: WorkerKind::Helium,
+            worker_consents: vec![WorkerKind::Claude, WorkerKind::Codex],
             ..Settings::default()
         };
         save(&path, &s).unwrap();
@@ -150,6 +193,7 @@ mod tests {
         assert!(!path.with_extension("json.tmp").exists());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"listen_mode\": \"always\""));
+        assert!(text.contains("\"worker\": \"helium\""));
         let _ = std::fs::remove_dir_all(dir);
     }
 

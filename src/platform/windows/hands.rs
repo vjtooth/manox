@@ -38,7 +38,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, BSTR, GUID, Interface, PCWSTR, PWSTR, w};
 
-use crate::hands::{Control, Desktop, Key, Target, VALUE_MAX, Window};
+use crate::hands::{Control, Desktop, FOLDER, Key, Target, VALUE_MAX, Window};
 
 /// Elements looked at in one read, so that a huge window cannot stall the job.
 const NODES_MAX: usize = 6000;
@@ -77,17 +77,13 @@ fn class_of(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// The executable name without its extension; `manox` for this program under any name.
-fn app_of(h: HWND) -> String {
+/// The executable of a process.
+pub fn program_of(pid: u32) -> Option<std::path::PathBuf> {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
-    let mut pid = 0;
     // SAFETY: valid out pointers; the process handle is closed once.
     unsafe {
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return String::new();
-        };
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let named = QueryFullProcessImageNameW(
             process,
             PROCESS_NAME_WIN32,
@@ -95,11 +91,19 @@ fn app_of(h: HWND) -> String {
             &mut len,
         );
         let _ = CloseHandle(process);
-        if named.is_err() {
-            return String::new();
-        }
+        named.ok()?;
     }
-    let path = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+    Some(String::from_utf16_lossy(&buf[..len as usize]).into())
+}
+
+/// The executable name without its extension; `manox` for this program under any name.
+fn app_of(h: HWND) -> String {
+    let mut pid = 0;
+    // SAFETY: a valid out pointer.
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let Some(path) = program_of(pid) else {
+        return String::new();
+    };
     if std::env::current_exe().is_ok_and(|own| own == path) {
         return "manox".into();
     }
@@ -126,7 +130,8 @@ fn describe(h: HWND) -> Option<Window> {
             IsIconic(h).as_bool(),
         )
     };
-    if title.is_empty() || HIDDEN_CLASSES.contains(&class_of(h).as_str()) {
+    let class = class_of(h);
+    if title.is_empty() || HIDDEN_CLASSES.contains(&class.as_str()) {
         return None;
     }
     // An app that cannot be named cannot be checked either.
@@ -136,6 +141,9 @@ fn describe(h: HWND) -> Option<Window> {
         app,
         title,
         minimized,
+        // SAFETY: a query without arguments.
+        front: unsafe { GetForegroundWindow() } == h,
+        browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
     })
 }
 
@@ -416,6 +424,56 @@ impl WinDesktop {
             .ok_or_else(|| "unknown number: look at the window again".into())
     }
 
+    /// Explorer's own names for the types of the files an action is about: first the file itself, then
+    /// what else is selected in the window. An empty one is unknown.
+    fn file_types(&self, found: &Found, kind: UIA_CONTROLTYPE_ID) -> Vec<String> {
+        // The tree at the side holds folders only.
+        if kind == UIA_TreeItemControlTypeId {
+            return vec![FOLDER.into()];
+        }
+        let type_of = |e: &IUIAutomationElement| {
+            // SAFETY: a read on a live element.
+            unsafe { e.CurrentItemType() }.map_or(String::new(), |t| t.to_string())
+        };
+        let mut types = Vec::new();
+        if matches!(role(kind), "row" | "cell") {
+            types.push(type_of(&found.element));
+        }
+        // SAFETY: a search below the window of this thread's client; errors mean "unknown".
+        let selected = unsafe {
+            self.uia
+                .CreatePropertyCondition(
+                    UIA_SelectionItemIsSelectedPropertyId,
+                    &VARIANT::from(true),
+                )
+                .and_then(|c| {
+                    let window = self.uia.ElementFromHandle(hwnd(found.window))?;
+                    window.FindAll(TreeScope_Descendants, &c)
+                })
+        };
+        let Ok(selected) = selected else {
+            types.push(String::new());
+            return types;
+        };
+        // SAFETY: reads on the found elements.
+        let others = unsafe {
+            (0..selected.Length().unwrap_or(0))
+                .filter_map(|i| selected.GetElement(i).ok())
+                .filter(|e| {
+                    e.CurrentControlType().is_ok_and(|k| {
+                        k == UIA_ListItemControlTypeId || k == UIA_DataItemControlTypeId
+                    })
+                })
+                .filter(|e| {
+                    let same = self.uia.CompareElements(&found.element, e);
+                    !same.is_ok_and(|same| same.as_bool())
+                })
+                .map(|e| type_of(&e))
+        };
+        types.extend(others);
+        types
+    }
+
     fn scroll_now(&self, number: u32, down: bool) -> Result<(), String> {
         let mut e = self.get(number)?.element.clone();
         let amount = if down {
@@ -679,11 +737,17 @@ impl Desktop for WinDesktop {
         }
         let window = describe(hwnd(found.window)).ok_or(gone)?;
         let around = self.around(found).map_err(|_| gone)?;
-        let class = class_of(hwnd(found.window));
         let role = role(kind);
         let field = matches!(role, "field" | "combobox" | "document");
+        let file_types = if window.app.eq_ignore_ascii_case("explorer") {
+            self.file_types(found, kind)
+        } else {
+            Vec::new()
+        };
         Ok(Target {
+            browser: window.browser,
             window,
+            file_types,
             role,
             name: found.name.clone(),
             dialog: around.dialog,
@@ -696,7 +760,6 @@ impl Desktop for WinDesktop {
                 .unwrap_or_default(),
             toggle: pattern::<IUIAutomationTogglePattern>(&found.element, UIA_TogglePatternId)
                 .is_some(),
-            browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
             page: around.page,
             frames: around.frames,
         })
