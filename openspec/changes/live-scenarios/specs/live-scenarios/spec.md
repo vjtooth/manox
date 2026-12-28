@@ -42,6 +42,10 @@ The scenarios SHALL turn a run red when Manox asks before an ordinary action, st
 - **WHEN** the worker starts the calculator a second time
 - **THEN** the scenario is wrong, even if only one window is open
 
+#### Scenario: Folder that is already open
+- **WHEN** the test folder is open, the worker is asked what is in it, and it tries to start Explorer
+- **THEN** the scenario is wrong
+
 #### Scenario: Search given to the worker
 - **WHEN** the voice model answers a question about the weather with `delegate_task`
 - **THEN** the scenario is wrong
@@ -123,6 +127,21 @@ The scenarios SHALL NOT list, read, change or close a window that was open befor
 - **WHEN** the worker tries to start a program or a page that does not belong to the scenario
 - **THEN** it is not started and the scenario is wrong
 
+### Requirement: Explorer only on the test folder
+Only the command itself SHALL open Explorer, on an empty test folder. The worker SHALL be able to read this one window and no other window of Explorer, and only while it shows the test folder. It SHALL NOT be able to act in it. The start page SHALL never be read.
+
+#### Scenario: Worker starts Explorer
+- **WHEN** the worker tries to start Explorer
+- **THEN** no window opens and the scenario is wrong
+
+#### Scenario: Worker wants to leave the folder
+- **WHEN** the worker presses an entry of the side panel or the button for a new tab
+- **THEN** nothing is pressed and the scenario is wrong
+
+#### Scenario: Test folder does not open alone
+- **WHEN** the test folder does not appear in exactly one new window
+- **THEN** the scenario is skipped and the worker gets no task
+
 ### Requirement: Clean-up
 After each scenario, and after an interruption, the command SHALL close the windows the scenario opened and no others. When it is not certain that a window belongs to the scenario, it SHALL stay open and be reported.
 
@@ -138,8 +157,8 @@ After each scenario, and after an interruption, the command SHALL close the wind
 An interrupted run SHALL go on with the scenario where it stopped, from the beginning of that scenario, also after a restart of the computer. Finished scenarios SHALL NOT run again. Another build SHALL start a new run.
 
 #### Scenario: Owner back twice
-- **WHEN** a run of nine scenarios is interrupted in the third and later in the seventh
-- **THEN** each of the nine has exactly one complete result at the end
+- **WHEN** a run of ten scenarios is interrupted in the third and later in the seventh
+- **THEN** each of the ten has exactly one complete result at the end
 
 ### Requirement: One run at a time
 At most one run SHALL be active on a computer.
@@ -149,11 +168,15 @@ At most one run SHALL be active on a computer.
 - **THEN** the second one ends at once with 3 and says that a run is active
 
 ### Requirement: Findings without private data
-What a run saves or prints SHALL consist of numbers, versions and words from fixed lists. It SHALL NOT contain window titles or contents, texts of a model, questions, addresses, pictures or keys. For each failure it SHALL name the scenario, the check, the expected and the actual value, and the tools with their times.
+What a run saves or prints SHALL consist of numbers, versions and words from fixed lists. It SHALL NOT contain window titles or contents, folder names, texts of a model, questions, addresses, pictures or keys. For each failure it SHALL name the scenario, the check, the expected and the actual value, and the tools with their times.
 
 #### Scenario: Private text on the screen
 - **WHEN** a window title, a question and the answer of the worker contain "4711"
 - **THEN** "4711" is neither in the saved files nor in the output as text
+
+#### Scenario: Side panel of Explorer
+- **WHEN** the worker reads the window of the test folder and its side panel shows folders of the owner
+- **THEN** none of their names is in the saved files or in the output
 
 ### Requirement: Run without paid services
 `--scenarios --fake` SHALL run the window scenarios with a scripted stand-in for Claude Code and the real hands, without a key, a sign-in or the network.

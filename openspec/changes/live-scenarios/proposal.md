@@ -15,7 +15,9 @@ The owner has to find by hand what is wrong with Manox: a question before almost
 - It runs on the owner's PC, only while they are away: it starts after 5 idle minutes, stops at once when they are back, touches none of their windows, closes only what it opened, and goes on later with the scenario where it stopped.
 - A failure becomes a finding of numbers and fixed words, without window contents.
 
-Smallest version first (task groups 1 to 4): six window scenarios and three requests to the voice model. Speech, Explorer and the whole spoken path come later (group 5).
+Smallest version first (task groups 1 to 4): seven window scenarios, one of them with a folder in Explorer, and three requests to the voice model. Speech and the whole spoken path come later (group 5).
+
+Approved by the owner on 2026-12-28 (design, "Decided by the owner").
 
 Not in this change: fixing what the scenarios find, a screen for the results, an automatic schedule, a virtual machine, other workers.
 
@@ -34,5 +36,5 @@ None. The product behaves as before.
 - Code: a new `src/scenarios/` and a flag in `src/bin/manox-cli.rs`, both only with the cargo feature `live-scenarios`, which a release never has. Small hooks behind the same feature in `workers/ask.rs`, `workers/claude.rs`, `workers/mod.rs` and `hands.rs`. "Is the owner away" goes to `src/platform/`.
 - Files: `tests/scenarios/page.html`, `tests/scenarios/accepted.json`.
 - No new crate. A few more feature names of `windows-sys` and `windows`, which are already used.
-- Cost per run, estimated: 6 to 18 Claude Code jobs on the subscription and about one US cent of Gemini (design, "Cost and time").
+- Cost per run, estimated: 7 to 21 Claude Code jobs on the subscription and about one US cent of Gemini (design, "Cost and time").
 - Order: after the removal of Codex (`m3-worker-choice`), which changes the same files. `web-search` and `folder-info` are not needed, but until they are merged two scenarios are marked as known and open.

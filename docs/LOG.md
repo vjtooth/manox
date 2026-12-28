@@ -590,3 +590,10 @@
 - Found: Notepad cannot be used unattended, because it restores saved tabs of the owner; Explorer's start page shows names of recent files. The first version uses a test page, `charmap` and the calculator.
 - The logs of the M3 live checks were read for tool names, times and token counts only. They contain window titles and were not copied.
 - Verified: `openspec validate --all --strict` passes. Nothing was built or run. Cost and time per run are estimates from one measured job.
+
+## 2026-12-28 — Plan `live-scenarios` approved, with a folder in Explorer
+
+- Decided by the owner: the plan is approved; runs in any absence, one per change; Explorer is allowed on an empty test folder. They know that Anthropic sees the folder names of the side panel then.
+- Found in the live check of PR 14: `open_app` takes no paths, so a worker that has to open a folder most likely starts plain Explorer and reads the start page with recent files.
+- Shipped, plan only: the scenario `open-folder`. The harness opens the test folder, the task asks about it, and an attempt to open Explorer again is refused and counts as a failure. The worker may only look at this one window, so it cannot reach the start page. No folder name gets into a log or report. Opening a folder on request stays untested until Manox can do it by path. A run now has ten scenarios, 7 to 21 jobs and about 4 minutes (estimates).
+- Verified: `openspec validate --all --strict` passes. No code; it starts after the removal of Codex is merged.

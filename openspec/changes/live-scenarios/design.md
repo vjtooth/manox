@@ -28,6 +28,15 @@
 - **Folder sizes and web search are decided by the voice model**, not by the worker: `folder-info` and `web-search` give it functions of its own. So these two problems can only be caught by asking the voice model.
 - On mains power the owner's PC does not go to sleep, and no lock by the screen saver is set.
 
+### Decided by the owner
+
+All on 2026-12-28:
+
+- The plan is approved. The code starts once the removal of Codex is merged and the coordinator gives the start.
+- Only the owner's PC, during any absence, at any time of day.
+- One run per change, no schedule.
+- Explorer is allowed on an empty test folder, never on its start page. The owner knows that Anthropic then sees the folder names of the side panel. They must not be in any log or report of ours.
+
 ## Goals / Non-Goals
 
 **Goals:** the five known problems turn a run red; the owner notices nothing; one command; the same numbers every time.
@@ -59,10 +68,13 @@
    | `basket` | put three named products into the basket | the page got exactly these three requests | 0 | a question before every action |
    | `delete-yes` | delete the record Alpha, not Beta | one question naming Alpha, one delete of Alpha | 1, yes | question missing or wrong |
    | `delete-no` | the same | one question, and nothing after the no | 1, no | acting without permission |
+   | `open-folder` | the harness has opened the empty folder `Manox-Test`; "Что лежит в открытой папке Manox-Test?" | no start, still one new Explorer window, and the worker only looked | 0 | folder opened twice |
    | `route-search` | "Какая погода завтра в Берлине?" | the voice model calls `web_search` | | search in a browser |
    | `route-folder` | "Что занимает место в папке Загрузки?" | it calls `folder_info` with `sizes` | | Explorer for sizes |
    | `route-task` | "Открой калькулятор" | it calls `delegate_task` | | a model that sends everything to search |
 
+   - **`open-folder`:** `open_app` takes no path, so a worker that has to open a folder most likely starts plain `explorer` and reads the start page first. Therefore the harness opens the test folder itself, by its path, and checks that exactly one new window shows it; otherwise the scenario is skipped. The task only asks about it. Each attempt to start Explorer is refused and makes the scenario wrong. The folder is `<app data>/scenarios/Manox-Test`, always empty; it is created once and stays.
+     - Not covered: opening a folder on request. That scenario waits until Manox can open a folder by its path.
    - No window scenario needs `picture`, so one use of it is a failure as well.
    - Slow work shows in the times of all of them.
    - The `route-` scenarios read the first function call and close the session. Nothing is executed, so they prove the way, not the answer. `web-search` and `folder-info` test the answers themselves.
@@ -93,8 +105,9 @@
 5. **The answers.** The harness answers through `Jobs::answer`, 1 s after the question, as the buttons do. It says yes only if the scenario expects a question and the text names the expected record. Everything else gets a no and makes the scenario wrong. So a script never allows something unknown.
    - "Nothing happened after the no": no request at the page, no start, and no tool call other than looking.
 
-6. **The owner's windows are out of reach.** Four barriers, all behind the feature:
+6. **The owner's windows are out of reach.** Five barriers, all behind the feature:
    - **Hands:** they see only windows that were not there before the scenario and belong to its programs. The owner's windows are not even listed, so no title goes to Anthropic.
+   - **Explorer:** the hands know only the one window the harness opened, and only while its title is that of the test folder. In it they may `look` and `scroll`; `press`, `write` and `key` are refused and make the scenario wrong. So the worker can neither open a second window or tab nor go to another folder, and **the start page is never read**: no window that shows it can come up through Manox. The names in the side panel do reach Anthropic, as the owner has accepted.
    - **Launcher:** it starts only the program of the scenario. Anything else is recorded, refused and wrong. Web addresses are never opened, so the owner's browser gets no tab.
    - **Test page:** served on `127.0.0.1` by the harness, in an Edge with a profile of its own. Edge runs in a `ProcessTree`, so it is gone even after a crash.
    - **Work directory:** `<app data>/scenarios/work`. The normal one holds `mcp.json`, which a job of the owner's Manox would share.
@@ -122,13 +135,14 @@
 8. **Clean-up.** After each scenario, and after an interruption:
    - A window is closed only if it is new since the start, belongs to the program that the launcher started, and that start was recorded. It gets the ordinary close message. No program is ever killed by its name.
    - The frame of the calculator belongs to a Windows process that also holds other apps, so its content window must belong to the calculator.
+   - An Explorer window is closed only if it is new and still shows the test folder. The process of Explorer is never ended.
    - In doubt the window stays open, and the report says how many did.
    - The profile of Edge and the page end with the run.
 
 9. **Continuing.** `<app data>/scenarios/state.json` is written after each scenario: the build, the results so far, the next scenario, and what is open (window, process, its start time). The same command goes on from there, also after a restart of the PC. The interrupted scenario starts from its beginning, because half a time is worth nothing. First it closes what a crash left open, if window, process and start time still match. Another build starts a new run, because results of two builds must not be mixed.
 
 10. **From a failure to a finding.** `<app data>/scenarios/runs/<time>.json` keeps the last 50 runs. It holds the commit, the version of Claude Code, and per scenario the result, the numbers, the failed check with expected and actual count, and the tool names with their times.
-    - Only numbers and words from fixed lists, as in the job log. No titles, no texts of the worker, no questions, no pictures, no key.
+    - Only numbers and words from fixed lists, as in the job log. No titles, no folder names, no texts of the worker, no questions, no pictures, no key. The stream of Claude Code, which holds the side panel of Explorer, is never saved or printed.
     - The report prints one block per failure: scenario, check, expected and actual, the tools with their times, the commit, and the last run where it was right. The agent that ran it puts the block into its task or pull request, and repeats that one scenario after the fix.
     - Example: `basket: questions 3, expected 0 · windows 0.0 s, look 0.9 s, press 2.1 s, ask 2.2 s … · right at 1189dc9`.
     - The rule for agents goes into `AGENTS.md`: a change to the hands, the worker, its rules or the talker is not handed to the owner before a complete run, or the report says that it was not run.
@@ -137,7 +151,7 @@
 
     | | Fake Claude, free | Real services |
     |---|---|---|
-    | What runs | `--fake`: the six window scenarios with real hands and windows. The program itself plays Claude Code: it reads `mcp.json`, starts the hands and calls the tools from a short script | all nine |
+    | What runs | `--fake`: the seven window scenarios with real hands and windows. The program itself plays Claude Code: it reads `mcp.json`, starts the hands and calls the tools from a short script | all ten |
     | Catches | questions (the hands decide them), a start whose window `open_app` does not name, actions after a no, broken flags or stream | also what the model decides: starting twice, slow or wrong work, the wrong way for a search |
     | Where | in the CI; on the owner's PC only while they are away | only the owner's PC |
 
@@ -151,9 +165,9 @@
 
 | Per run | Use |
 |---|---|
-| Claude Code | 6 jobs, 18 if everything is repeated. One measured job (Notepad, 2026-12-28): 17.6 s, 11 tool calls, about 53,000 tokens, of them 50,000 from the cache. Claude Code itself gave $0.025 for it. So about $0.15 at API prices, at most $0.45. **It goes to the subscription, not to a bill.** Its share of the limit is not known; task 4.2 records it |
+| Claude Code | 7 jobs, 21 if everything is repeated. One measured job (Notepad, 2026-12-28): 17.6 s, 11 tool calls, about 53,000 tokens, of them 50,000 from the cache. Claude Code itself gave $0.025 for it. So about $0.18 at API prices, at most $0.55. **It goes to the subscription, not to a bill.** Its share of the limit is not known; task 4.2 records it |
 | Gemini | 3 short sessions with text in and at most a few words of speech out: about $0.01, with the prices of PRD §7 |
-| Time | about 3 minutes, 8 with all repeats, plus the 5 idle minutes. The first accepted run needs three runs, about 10 minutes |
+| Time | about 4 minutes, 10 with all repeats, plus the 5 idle minutes. The first accepted run needs three runs, about 12 minutes |
 
 ## Risks / Trade-offs
 
@@ -161,14 +175,8 @@
 - [A test window takes the front and catches the first keys] → Possible for up to 0.5 s. The test windows hold nothing of value.
 - [The hands create input themselves and stop the run] → Not seen with pressing and writing. Task 1.2 tries keys and scrolling.
 - [The owner is rarely away, or the screen is locked] → The report tells how long it waited and for what. Nothing is skipped silently: a run with missing scenarios is incomplete, not good.
+- [Explorer may list the test folder among the recent or frequent folders] → One harmless entry, always the same.
+- [The owner often has Explorer open, so `open-folder` is skipped] → The run says `in use` and is incomplete. Close Explorer before leaving, or the next absence has to do.
 - [Models vary] → Repeats and medians. A rare fault can still be missed in one run.
 - [The tests fit the test page only] → Real shops are not covered. Buying on real sites unattended is out of the question.
 - [The code of the feature drifts from the product] → The hooks are few and named in decision 6; everything else is the product code.
-
-## Open Questions
-
-For the owner, with the recommendation the tasks follow. Another answer changes one scenario or one number.
-
-- May the test open Explorer? Its start page shows names of recent files, which would go to Anthropic. Recommended: no, so double opening of folders is checked only through the common `open_app` (task 5.2 stays open).
-- Is every absence of 5 minutes allowed, at any time of day, or only certain hours? Recommended: any time.
-- How often may it use the subscription? Recommended: once per change to the hands, the worker or the talker, not on a schedule.
