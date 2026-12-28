@@ -584,3 +584,17 @@
 - Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
 - Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — Web search (OpenSpec `web-search`)
+
+- Requested: build the approved plan, on the main with M3 groups 1 and 2. The live session of task 2.4 is not allowed yet, and the release build comes later. Nothing special for Codex, which will be removed.
+- Shipped:
+  - `search.rs`: one request to `gemini-helium` with Google Search, `medium`, `store: false`, 60 s, no retry and no redirects. New dependency `reqwest` without a TLS provider of its own; it uses `ring` like the voice connection.
+  - `web_search` for the talker, `search` in `delegate_task`, `only` in `cancel_task`. A search runs beside a job; a job with `search` starts with it, and the worker gets the answer as quoted data. After text from the web or from a worker both functions are refused until the user speaks.
+  - Conversation tab: request, whole answer, sources and "Поиск Google: …". Jobs tab: a row for every search. Capsule: "Ищу: …" with the seconds, then the line with the Google query and "Ответ".
+  - Nine new scenes. The tall scenes are 1300 high now.
+- Found by the checks: the links in the capsule were 15 pt high; they are 25 pt now.
+- Known risk, from an automated security review: a page can mislead the worker in a job with `search`, and an ordinary address opens without a question, so it could carry text away. The first part is accepted in the design (decision 6), the second in M2. Both together are for the owner to weigh.
+- Verified on Windows 11, without a request to Google: the local CI: `cargo test` 142 passed with and without `ui-check`, rustfmt, the Cyrillic check, build, all 42 scenes rendered and the nine new ones looked at, `openspec validate --all --strict` 15 of 15. The full run on the merge failed only in clippy, at one line of a test; after that fix clippy and `cargo test` with and without `ui-check`, rustfmt, the Cyrillic check and OpenSpec ran again and passed. Build, `diagnose` and the scenes did not run again, because only the test changed.
+- Not run: `selftest voice`, because this computer has a key and it would open a live session. `diagnose` gave the expected checks, but with exit code 0, because keys and a microphone are there.
+- Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 4.1.
