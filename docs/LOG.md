@@ -469,3 +469,10 @@
 - Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
 - Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — Plan: `open_app` waits for its window (OpenSpec `open-app-wait`)
+
+- Requested: Manox opens folders and apps twice, because `open_app` answers before the window is there and does not name it. A short plan for the fix, approved by the owner; no code yet.
+- Shipped: the change `openspec/changes/open-app-wait` with proposal, design, delta specs for `desktop-hands` and `claude-worker`, and tasks. The code starts after `vjtooth/m3-codex` is merged.
+- Left out: paths to folders in `open_app`. A safe check needs more than a few lines (design decision 7).
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
