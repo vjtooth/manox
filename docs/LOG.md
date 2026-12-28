@@ -605,3 +605,13 @@
   - README, AGENTS, PRD, ARCHITECTURE, DESIGN, ROADMAP and the plans of M4 and M5 name Claude Code only. `hands.rs`, `workers/ask.rs` and `platform/` are unchanged, and so is all of PR 14.
 - Verified on Windows 11, locally on `9de9dde`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 120 passed with and without `ui-check` (10 tests of the removed code less, 2 new) and the launch test, build, all 33 scenes rendered. After that only docs changed. `openspec validate --all --strict` passes on the final state.
 - Not run: `diagnose`, `selftest voice` and the live runs of `selftest worker` (task 2.9 stays open for them), because the owner is using this computer. macOS is not compiled, because the workflows on GitHub do not start. No look at the scene images: the UI did not change.
+
+## 2026-12-28 — Codex removed: findings of the two reviews (PR 17)
+
+- Requested: fix four small findings; neither review found a blocker.
+- Shipped:
+  - `--selftest worker` refuses an argument it does not know, such as `--worker codex`, with its usage and exit code 2. Before, it started a real job.
+  - A test cancels a job through a made-up `claude.cmd` with a child process, as the removed test for Codex did. It runs in a temporary directory, so it does not touch the `mcp.json` of an installed Manox; for that `run` in `claude.rs` is split in two.
+  - A delta for `diagnostics` in `m3-worker-choice`: without Claude Code the check fails, and the self-test runs Claude Code. ARCHITECTURE and the plan of M4 no longer mention a switch of the worker.
+- Verified on Windows 11, locally on `2b17d9d`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 122 passed with and without `ui-check` and the launch test, build, all 33 scenes rendered, `openspec validate --all --strict` 14 of 14. After that only this entry was added.
+- Not run: the same as in the entry above.
