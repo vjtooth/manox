@@ -581,3 +581,17 @@
 - Shipped: only the plan, `openspec/changes/folder-info`. A read-only function of the talker answers what takes up space, what is in a folder and how much is free. No job, no window, no shell for the workers. No code.
 - Measured: reading directories for 15 s on the owner's computer finished neither the Windows folder nor the user folder, so incomplete answers are part of the plan. There were no cloud files to try.
 - Verified: `openspec validate --all --strict`.
+
+## 2026-12-28 — `open-app-wait` archived
+
+- Requested: archive the change after PR 14 was merged (`ed94220`), and keep the checks without a result open.
+- Shipped: the change moved to `openspec/changes/archive/2026-12-28-open-app-wait`. Its delta specs are in `desktop-hands` and `claude-worker`. No code changed.
+- Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — folder information: plan checked against PR 14 and PR 15
+
+- Requested: bring `main` into the branch and check the plan. The code waits until PR 15 (web search) is ready.
+- Checked: the waiting `open_app` of PR 14 does not touch the plan; it still takes no path to a folder.
+- Changed in the plan: it builds on what PR 15 adds instead of building it a second time. If several folders have a name, the voice model gets `desktop/…` instead of the full path, so the Windows user name stays here. It gets the age of a file instead of the date. The limits approved by the owner, 20 names and 30 s, stay.
+- Verified: `openspec validate --all --strict`. No code, nothing was built.
