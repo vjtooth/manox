@@ -611,6 +611,13 @@
 - One release build of `bf5cd7a` for the owner's check of repeated opening and of the speed of Claude Code. It was not started here.
 - Not run or checked: the same as in the entry above, also macOS, because the workflows on GitHub still do not start.
 
+## 2026-12-28 — `open-app-wait` archived
+
+- Requested: archive the change after PR 14 was merged (`ed94220`), and keep the checks without a result open.
+- Shipped: the change moved to `openspec/changes/archive/2026-12-28-open-app-wait`. Its delta specs are in `desktop-hands` and `claude-worker`. No code changed.
+- Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
+
 ## 2026-12-28 — Web search (OpenSpec `web-search`)
 
 - Requested: build the approved plan, on the main with M3 groups 1 and 2. The live session of task 2.4 is not allowed yet, and the release build comes later. Nothing special for Codex, which will be removed.
@@ -620,12 +627,18 @@
   - Conversation tab: request, whole answer, sources and "Поиск Google: …". Jobs tab: a row for every search. Capsule: "Ищу: …" with the seconds, then the line with the Google query and "Ответ".
   - Nine new scenes. The tall scenes are 1300 high now.
 - Found by the checks: the links in the capsule were 15 pt high; they are 25 pt now.
-- Known risk, from an automated security review: a page can mislead the worker in a job with `search`, and an ordinary address opens without a question, so it could carry text away. The first part is accepted in the design (decision 6), the second in M2. Both together are for the owner to weigh.
+- Known risk, from an automated security review: a page can mislead the worker in a job with `search`, and an ordinary address opens without a question, so it could carry text away. The first part is accepted in the design (decision 6), the second in M2. Both together went to the owner, who decided on the rule below.
 - Verified on Windows 11, without a request to Google: the local CI: `cargo test` 142 passed with and without `ui-check`, rustfmt, the Cyrillic check, build, all 42 scenes rendered and the nine new ones looked at, `openspec validate --all --strict` 15 of 15. The full run on the merge failed only in clippy, at one line of a test; after that fix clippy and `cargo test` with and without `ui-check`, rustfmt, the Cyrillic check and OpenSpec ran again and passed. Build, `diagnose` and the scenes did not run again, because only the test changed.
 - Not run: `selftest voice`, because this computer has a key and it would open a live session. `diagnose` gave the expected checks, but with exit code 0, because keys and a microphone are there.
 - Changed after the review of PR 15:
   - "Отмени поиск" also stops a job whose search has not ended yet, or that waits for the consent. An answer that came while the user was cancelling is not told.
   - An answer that Google did not complete is marked as incomplete in the window (new scene `panel-search-partial`), by voice and for the worker.
   - `search.rs` and `hands.rs` share one list of hidden characters.
-  - Verified with `cargo check` and 98 tests of the changed parts. The full local CI and a look at the new scene are still to come.
-- Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 4.1.
+  - Verified with `cargo check` and 98 tests of the changed parts.
+- Requested by the owner after that: in a job with found text, Manox asks before it opens a site that the user did not name. Shipped:
+  - The hosts come from the transcript of the user's own words in the turn of the request, also from words that arrive after the call. The wording of the talker, the found text and the sources do not count. A subdomain is another site.
+  - `open_app`, Enter in the address bar, links, bookmarks and other buttons of the browser itself, and one-line fields with an address ask. The question shows the host, or the name of the control if the address cannot be read. No answer is a no.
+  - Jobs without found text, plain searches and writing into Notepad get no new question.
+  - Not covered: a button or script of a page that is no link, a redirect of a named site, "Open" in a file dialog with an address in its name field, text typed into a page that is already open, and a job without `search` whose wording the talker took from an earlier answer.
+  - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
+- Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 5.1.
