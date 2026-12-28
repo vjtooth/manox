@@ -7,18 +7,20 @@ mod panel;
 pub mod scenes;
 mod tray;
 
+use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
-    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Tray, TrayEvent, TrayItem,
-    TraySpec,
+    App, AppHandle, AppSpec, Color, El, Link, OverlayHandle, OverlayInput, OverlayOptions,
+    OverlaySpec, RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Span, Tray,
+    TrayEvent, TrayItem, TraySpec, Tx, text,
 };
 
 use crate::i18n;
 use crate::jobs::{Job, Jobs};
-use crate::voice::{self, Phase, PhaseInfo, Prompt, Turn, UiSink, Voice};
+use crate::search;
+use crate::voice::{self, PhaseInfo, Prompt, Turn, UiSink, Voice};
 use capsule::Capsule;
 use panel::{Core, Panel};
 use tray::{Animator, Face};
@@ -152,6 +154,41 @@ fn open_panel(app: &AppHandle<Panel>, settings: bool) {
     app.update(move |s, tx| s.shown(settings, tx));
 }
 
+/// Opens the panel at the answer of search `n`.
+fn open_found(app: &AppHandle<Panel>, n: u32) {
+    open_panel(app, false);
+    app.update(move |s, tx| s.show_found(n, tx));
+}
+
+/// Opens a page in the browser. Only a press of the user gets here.
+fn open_web(url: &str, tx: &mut Tx) {
+    if search::is_web(url) {
+        let _ = tx.open_url_redacted(url);
+    }
+}
+
+/// One text of `start` and the links (label, address), each a tab stop. Labels are foreign text.
+fn links(start: &str, links: impl IntoIterator<Item = (String, String)>, color: Color) -> El {
+    let mut line = start.to_owned();
+    let mut found: Vec<(Range<usize>, String)> = Vec::new();
+    for (label, url) in links {
+        if !found.is_empty() {
+            line.push_str(" · ");
+        }
+        found.push((line.len()..line.len() + label.len(), url));
+        line.push_str(&label);
+    }
+    let spans: Vec<Span> = found
+        .iter()
+        .map(|(r, _)| Span::new(r.start, r.end).color(color))
+        .collect();
+    let mut el = text(line).spans(spans);
+    for (range, url) in found {
+        el = el.link(Link::new(range, url));
+    }
+    el.on_link(|_: &mut Panel, url, tx| open_web(url, tx))
+}
+
 fn tray_menu(listening: bool) -> Vec<TrayItem> {
     let listen = if listening {
         i18n::TRAY_LISTEN_STOP
@@ -194,21 +231,19 @@ struct Sink {
 impl UiSink for Sink {
     fn phase(&mut self, info: &PhaseInfo) {
         self.icon.show(Face::of(info));
-        let lines = capsule::lines(info);
-        let size = capsule::size(lines, capsule::rows(info));
+        let size = capsule::size(info);
         *self.size.lock().unwrap() = size;
-        if lines == 0 {
+        if capsule::lines(info) == 0 {
             self.capsule.hide();
         } else {
             self.capsule.resize(size);
             self.capsule.show();
         }
-        self.capsule
-            .set_input(if info.phase == Phase::Error || capsule::rows(info) > 0 {
-                OverlayInput::All
-            } else {
-                OverlayInput::None
-            });
+        self.capsule.set_input(if capsule::takes_clicks(info) {
+            OverlayInput::All
+        } else {
+            OverlayInput::None
+        });
         let (a, b) = (info.clone(), info.clone());
         self.capsule.update(move |c, _| c.set_phase(a));
         self.panel.update(move |s, _| s.phase = Some(b));

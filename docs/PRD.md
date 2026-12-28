@@ -51,7 +51,9 @@ One person, a power user, working at their own Windows or macOS computer. They t
 
 - Risky actions wait for a press on "Разрешить" in Manox. Which action is risky is decided by our own rules (names of controls), which cannot be complete.
 - Background control reaches only what an app offers to accessibility tools: no keyboard shortcuts, no canvas-drawn apps, no terminals.
-- Worker cost comes from the user's Claude Code subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
+- Worker cost comes from the user's Claude Code subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google). A web search costs about $0.01 to $0.03 in tokens of `gemini-helium` (measured 2026-12-28), and $14 per 1,000 Google queries beyond 5,000 a month (one question makes 3 to 9). It needs a key on the paid tier.
+- A web search sends the text of the request to Google, without the conversation. For a task that needs a search, Anthropic gets what was found.
+- A page can mislead the worker through the text that was found. In such a task Manox therefore asks before it opens a site that the user did not name in the request. A site named only by its brand or in an earlier request asks too. One yes counts for that site until the task ends. The same holds for a later task only if it holds a site from an answer of the same session. A button of a page that leads elsewhere without being a link does not ask; the other known gaps stand in ARCHITECTURE, "Questions".
 - The talker sends audio to Google, and the worker sends the text and pictures of windows to Anthropic. Treat both as a privacy disclosure in onboarding.
 
 Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). UI: [DESIGN.md](DESIGN.md). Plan: [ROADMAP.md](ROADMAP.md).

@@ -32,6 +32,11 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - At the real desktop (task 3.2), with one start each in the log: Notepad closed and already open; Explorer with a new window and with a tab; a page in a browser that is already open; an app with a splash screen; a cancel during the wait.
   - Whether folders and apps still open twice, and how fast Claude Code feels after M3.
   - CI on GitHub, with the macOS build (3.1): it did not start because of the billing of the account.
+- Web search (`web-search`, PR 15), open:
+  - A release build and the size of the exe (task 2.1).
+  - Twelve phrases by voice with the owner (5.1). Also check there that a site named by voice opens without a question, how often other sites ask, and whether links in Chrome, Edge and Firefox tell their address.
+  - CI on GitHub, with the macOS build.
+  - Google's terms for the search suggestions. Settle them before Manox is given to others.
 - `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.
   - Reconnecting after a network cut takes about 44 s. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client` before the client starts a fresh session.
   - One push-to-talk turn of 24 got neither a transcript nor an answer. The cause is unknown.

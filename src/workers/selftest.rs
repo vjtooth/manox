@@ -31,7 +31,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut asked = None;
     let outcome = rt.block_on(async {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let job = Claude::default().run(i18n::SELFTEST_WORKER_TASK.into(), tx);
+        let job = Claude::default().run(i18n::SELFTEST_WORKER_TASK.into(), None, tx);
         let log = async {
             while let Some(p) = rx.recv().await {
                 match p {
