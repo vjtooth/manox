@@ -4,14 +4,18 @@
 use rune::{AppHandle, Color, Cx, El, TextStyle, Tx, col, el, row, text};
 use rune_kit::{Button, ButtonVariant, Kit, Loader};
 
-use super::{Panel, open_panel};
+use super::{Panel, open_found, open_panel, open_web};
 use crate::i18n;
 use crate::jobs::Jobs;
 use crate::jobs::Question;
-use crate::voice::{JobLine, Phase, PhaseInfo};
+use crate::search;
+use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo, SearchLine};
 
 pub const ONE_LINE: (f32, f32) = (320.0, 44.0);
-const TWO_LINES: (f32, f32) = (320.0, 68.0);
+/// Wider, so the line with the Google query says something.
+const WIDE: f32 = 420.0;
+/// Added by every line after the first.
+const LINE: f32 = 24.0;
 /// Added below the lines while a question is open.
 const BUTTONS: f32 = 56.0;
 const ROW: f32 = 18.0;
@@ -22,25 +26,28 @@ const AMBER: u32 = 0xffb340;
 const CAPTION_MAX: usize = 60;
 const BARS: usize = 5;
 
-/// The voice phase and the job take one text line each. Without a line the capsule is hidden.
+/// The voice phase, the job, the search and the Google query take one text line each. Without a
+/// line the capsule is hidden.
 pub fn lines(info: &PhaseInfo) -> u8 {
-    u8::from(info.phase != Phase::Idle) + u8::from(info.job.is_some())
+    u8::from(info.phase != Phase::Idle)
+        + u8::from(info.job.is_some())
+        + u8::from(info.search.is_some())
+        + u8::from(info.google.is_some())
 }
 
-/// `rows`: of the job's question, which also has two buttons.
-pub fn size(lines: u8, rows: usize) -> (f32, f32) {
-    let (w, h) = match lines {
-        0 | 1 => ONE_LINE,
-        _ => TWO_LINES,
-    };
-    (
-        w,
-        h + if rows > 0 {
-            BUTTONS + rows as f32 * ROW
-        } else {
-            0.0
-        },
-    )
+pub fn size(info: &PhaseInfo) -> (f32, f32) {
+    let mut h = ONE_LINE.1 + LINE * f32::from(lines(info).saturating_sub(1));
+    let rows = rows(info);
+    if rows > 0 {
+        h += BUTTONS + rows as f32 * ROW;
+    }
+    let wide = info.google.is_some();
+    (if wide { WIDE } else { ONE_LINE.0 }, h)
+}
+
+/// Only while something can be pressed; otherwise clicks reach the window below.
+pub fn takes_clicks(info: &PhaseInfo) -> bool {
+    info.phase == Phase::Error || rows(info) > 0 || info.google.is_some()
 }
 
 /// Text rows the question needs, 0 without one. It must never be cut: it says what is allowed.
@@ -72,6 +79,8 @@ impl Default for Capsule {
                 detail: String::new(),
                 hotkey: String::new(),
                 job: None,
+                search: None,
+                google: None,
             },
             caption: String::new(),
             level: 0.0,
@@ -146,10 +155,14 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
         }
     };
     let job = c.info.job.as_ref();
-    let name = match job {
-        None => label.into(),
-        Some(job) => format!("{label}, {}", i18n::capsule_job(job.n, step(job))),
-    };
+    let mut name = label.to_owned();
+    if let Some(job) = job {
+        name = format!("{name}, {}", i18n::capsule_job(job.n, step(job)));
+    }
+    if let Some(search) = &c.info.search {
+        // Without the seconds: a screen reader would read every one of them.
+        name = format!("{name}, {}", i18n::search_step(&search.query));
+    }
     let mut root = col()
         .key("capsule")
         .role("status")
@@ -180,10 +193,16 @@ pub fn view(c: &Capsule, cx: &mut Cx<Capsule>) -> El {
             root = root.child(question_box(question));
         }
     }
+    if let Some(search) = &c.info.search {
+        root = root.child(search_line(search));
+    }
+    if let Some(google) = &c.info.google {
+        root = root.child(google_line(google));
+    }
     if phase != Phase::Error {
         return root;
     }
-    // Clicks reach the capsule only with an error or a question; the sink turns click-through off then.
+    // Clicks reach the capsule only when `takes_clicks`.
     root.on_press(|c: &mut Capsule, _: &mut Tx| {
         if let Some(panel) = &c.panel {
             open_panel(panel, false);
@@ -247,12 +266,7 @@ fn job_line(job: &JobLine) -> El {
     let ring = if job.confirm.is_some() {
         el().size(14.0, 14.0).radius(7.0).fill(Color::srgb(AMBER))
     } else {
-        // Stands still under reduced motion. 15 fps: the capsule is drawn by the CPU.
-        Loader::new()
-            .size(14.0)
-            .color(Color::srgb(0x6ea8ff))
-            .fps(15.0)
-            .build(&Kit::neutral(true))
+        ring()
     };
     row()
         .key("job")
@@ -267,6 +281,69 @@ fn job_line(job: &JobLine) -> El {
                 .truncate()
                 .shrink(),
         )
+}
+
+/// Stands still under reduced motion. 15 fps: the capsule is drawn by the CPU.
+fn ring() -> El {
+    Loader::new()
+        .size(14.0)
+        .color(Color::srgb(0x6ea8ff))
+        .fps(15.0)
+        .build(&Kit::neutral(true))
+}
+
+fn search_line(search: &SearchLine) -> El {
+    row()
+        .key("search")
+        .w_full()
+        .center_y()
+        .gap(10.0)
+        .child(ring().key("search-ring").a11y_hidden())
+        .child(
+            line_text(i18n::capsule_search(&search.query), 400.0)
+                .key("search-query")
+                .truncate()
+                .shrink(),
+        )
+        .child(line_text(i18n::job_elapsed(search.seconds), 400.0).key("search-time"))
+}
+
+/// The one line about Google, with the way to the whole answer.
+fn google_line(line: &GoogleLine) -> El {
+    let small = |line: &str| {
+        text(line.to_owned())
+            .font(TextStyle::new(12.0, 400.0))
+            .color(Color::srgb(0xf2f2f5).alpha(0.75))
+    };
+    let link = |line: &str| small(line).role("link").color(Color::srgb(0x6ea8ff));
+    let mut root = row().key("google").w_full().center_y().gap(6.0);
+    if let Some(query) = &line.first {
+        let url = search::google_url(query);
+        root = root
+            .child(small(i18n::SEARCH_LINE.trim_end()).key("google-label"))
+            .child(
+                link(query)
+                    .key("google-query")
+                    .truncate()
+                    .shrink()
+                    .on_press(move |_: &mut Capsule, tx: &mut Tx| open_web(&url, tx)),
+            );
+    }
+    if line.more > 0 {
+        root = root.child(small(&i18n::search_more(line.more)).key("google-more"));
+    }
+    let n = line.n;
+    root.child(el().grow(1.0)).child(
+        link(i18n::SEARCH_OPEN)
+            .key("answer")
+            .role("button")
+            .label(i18n::SEARCH_OPEN_LABEL)
+            .on_press(move |c: &mut Capsule, _: &mut Tx| {
+                if let Some(panel) = &c.panel {
+                    open_found(panel, n);
+                }
+            }),
+    )
 }
 
 fn question_box(question: &Question) -> El {
@@ -327,9 +404,23 @@ mod tests {
             step: String::new(),
             confirm: None,
         });
-        assert_eq!(size(lines(&info), rows(&info)), ONE_LINE);
+        assert_eq!(size(&info), ONE_LINE);
         info.phase = Phase::Speaking;
-        assert_eq!(size(lines(&info), rows(&info)), TWO_LINES);
+        assert_eq!(size(&info), (320.0, 68.0));
+        info.search = Some(SearchLine {
+            query: "x".into(),
+            seconds: 1,
+        });
+        assert_eq!(size(&info), (320.0, 92.0));
+        assert!(!takes_clicks(&info), "nothing to press");
+        info.search = None;
+        info.google = Some(GoogleLine {
+            n: 2,
+            first: Some("x".into()),
+            more: 0,
+        });
+        assert_eq!(size(&info), (WIDE, 92.0));
+        assert!(takes_clicks(&info));
     }
 
     #[test]

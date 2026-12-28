@@ -8,6 +8,7 @@ mod i18n;
 mod jobs;
 mod launcher;
 mod platform;
+mod search;
 mod secrets;
 mod settings;
 mod talker;

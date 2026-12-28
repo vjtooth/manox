@@ -48,18 +48,42 @@ pub fn setup(p: &SetupParams) -> Value {
 }
 
 fn tools() -> Value {
+    let text = |description: &str| json!({ "type": "STRING", "description": description });
     json!([
         {
-            "name": "delegate_task",
-            "description": "Start a task on the user's computer. Returns at once; a [WORKER #n] message reports the result later. Replaces a running task.",
+            "name": "web_search",
+            "description": "Find information on the internet. Returns at once; a [SEARCH #n] message brings the answer later. One call with the whole question. Replaces a running search. Not for opening, showing or changing something.",
             "parameters": {
                 "type": "OBJECT",
-                "properties": { "task": { "type": "STRING", "description": "The whole task in Russian, understandable without the conversation" } },
+                "properties": { "query": text("The whole question in Russian, understandable without the conversation, without personal data") },
+                "required": ["query"],
+            },
+        },
+        {
+            "name": "delegate_task",
+            "description": "Start a task on the user's computer: open, show, play, write, order, or work with a named site, app, file or mail. Returns at once; a [WORKER #n] message reports the result later. Replaces a running task.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "task": text("The whole task in Russian, understandable without the conversation"),
+                    "search": text("Only if the task needs information from the internet first: the whole question to search for"),
+                },
                 "required": ["task"],
             },
         },
-        { "name": "cancel_task", "description": "Stop the running task." },
-        { "name": "task_status", "description": "State, current step and result of the running or last task." },
+        {
+            "name": "cancel_task",
+            "description": "Stop the running search and the running task.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": { "only": {
+                    "type": "STRING",
+                    "enum": ["search", "task"],
+                    "description": "Set only if the user wants to stop just one of them",
+                } },
+            },
+        },
+        { "name": "task_status", "description": "State, current step and result of the running or last task, and the running search." },
     ])
 }
 
@@ -313,7 +337,16 @@ mod tests {
             .iter()
             .map(|t| t["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, ["delegate_task", "cancel_task", "task_status"]);
+        assert_eq!(
+            names,
+            ["web_search", "delegate_task", "cancel_task", "task_status"]
+        );
+        // Every search goes through Manox, so the one built into the voice model stays off.
+        assert_eq!(v["setup"]["tools"].as_array().unwrap().len(), 1);
+        for name in &names[..3] {
+            assert!(i18n::TALKER_INSTRUCTION.contains(name), "{name}");
+        }
+        assert!(i18n::TALKER_INSTRUCTION.contains("[SEARCH #n]"));
         let call = |id: &str, name: &str, args: Value| ServerEvent::ToolCall {
             id: id.into(),
             name: name.into(),

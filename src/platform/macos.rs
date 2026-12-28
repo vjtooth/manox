@@ -1,6 +1,18 @@
 /// macOS binaries keep their terminal's stdout, so there is nothing to attach.
 pub fn attach_parent_console() {}
 
+/// Today in the time zone of the computer: year, month, day.
+pub fn local_date() -> (i32, u32, u32) {
+    // SAFETY: both pointers are valid for the calls, and the all-zero `tm` is valid.
+    let t = unsafe {
+        let now = libc::time(std::ptr::null_mut());
+        let mut t: libc::tm = std::mem::zeroed();
+        libc::localtime_r(&now, &mut t);
+        t
+    };
+    (t.tm_year + 1900, t.tm_mon as u32 + 1, t.tm_mday as u32)
+}
+
 /// shortcut: always still, until M4 reads "Reduce motion" on a Mac.
 pub fn animations_enabled() -> bool {
     false

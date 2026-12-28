@@ -1,6 +1,8 @@
 //! Named UI states with fixed sample data, for the headless check (feature `ui-check`). A scene
 //! never touches the keychain, settings, audio devices or the network.
 
+use std::sync::Arc;
+
 use rune::{App, AppSpec};
 
 use super::PANEL_SIZE;
@@ -8,8 +10,11 @@ use super::capsule::{self, Capsule};
 use super::panel::{self, Panel, Tab};
 use crate::i18n;
 use crate::jobs::{Job, JobState, Question, Step};
+use crate::search::{Found, Source};
 use crate::settings::{ListenMode, Settings};
-use crate::voice::{JobLine, Phase, PhaseInfo, Prompt, SettingsView, Turn};
+use crate::voice::{
+    GoogleLine, JobLine, Phase, PhaseInfo, Prompt, SearchLine, SettingsView, Turn,
+};
 
 #[allow(clippy::large_enum_variant)] // a few scenes, made once
 pub enum Scene {
@@ -20,8 +25,8 @@ pub enum Scene {
 /// 2026-01-01 09:00 UTC; the clock shows it in the local time zone.
 const AT: u64 = 1_767_258_000_000;
 
-/// The Settings tab scrolls in the real window; scenes show it whole.
-const SETTINGS_SIZE: (f32, f32) = (PANEL_SIZE.0, 1000.0);
+/// Settings and long lists scroll in the real window; scenes show them whole.
+const TALL: (f32, f32) = (PANEL_SIZE.0, 1000.0);
 
 fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
     PhaseInfo {
@@ -30,6 +35,71 @@ fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
         detail: String::new(),
         hotkey: "Ctrl+Alt+Space".into(),
         job: None,
+        search: None,
+        google: None,
+    }
+}
+
+fn with_search(mut info: PhaseInfo) -> PhaseInfo {
+    info.search = Some(SearchLine {
+        query: i18n::sample::SEARCH.into(),
+        seconds: 14,
+    });
+    info
+}
+
+fn with_google(mut info: PhaseInfo) -> PhaseInfo {
+    info.google = Some(GoogleLine {
+        n: 3,
+        first: Some(i18n::sample::SEARCH_GOOGLE[0].into()),
+        more: 3,
+    });
+    info
+}
+
+fn found(sources: &[&str]) -> Arc<Found> {
+    let source = |(i, title): (usize, &&str)| Source {
+        title: (*title).into(),
+        url: format!("https://{title}/{i}"),
+    };
+    Arc::new(Found {
+        query: i18n::sample::SEARCH.into(),
+        text: i18n::sample::SEARCH_ANSWER.into(),
+        sources: sources.iter().enumerate().map(source).collect(),
+        google: i18n::sample::SEARCH_GOOGLE.map(String::from).into(),
+    })
+}
+
+const SOURCES: [&str; 8] = [
+    "idealo.de",
+    "geizhals.de",
+    "alternate.de",
+    "saturn.de",
+    "idealo.de",
+    "mediamarkt.de",
+    "kaufland.de",
+    "office-partner.de",
+];
+
+fn search_job(n: u32, state: JobState, result: &str) -> Job {
+    Job {
+        search: true,
+        task: i18n::sample::SEARCH.into(),
+        steps: vec![Step {
+            at: AT,
+            text: i18n::STEP_SEARCH.into(),
+        }],
+        found: (state == JobState::Done).then(|| found(&SOURCES)),
+        ..job(n, state, result)
+    }
+}
+
+fn found_turn(n: u32, sources: &[&str]) -> Turn {
+    Turn {
+        who: "search",
+        text: i18n::sample::SEARCH.into(),
+        at: AT,
+        found: Some((n, found(sources))),
     }
 }
 
@@ -57,6 +127,8 @@ fn job(n: u32, state: JobState, result: &str) -> Job {
     };
     Job {
         n,
+        search: false,
+        found: None,
         task: i18n::sample::TASK.into(),
         state,
         confirm: None,
@@ -127,6 +199,7 @@ fn turns(p: &mut Panel) {
             who,
             text: text.into(),
             at: AT,
+            found: None,
         });
     }
 }
@@ -146,6 +219,13 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         ..Default::default()
     };
     speaking_job.set_caption(i18n::sample::ANSWER);
+    let mut speaking_google = Capsule {
+        info: with_google(speaking.info.clone()),
+        level: 0.8,
+        ticks: 3,
+        ..Default::default()
+    };
+    speaking_google.set_caption(i18n::sample::ANSWER);
     let idle = || phase(Phase::Idle, None);
     vec![
         (
@@ -218,7 +298,33 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 false,
             )),
         ),
+        ("capsule-search", capsule_scene(with_search(idle()))),
+        (
+            "capsule-search-job",
+            capsule_scene(with_search(with_job(
+                phase(Phase::Listening, None),
+                i18n::STEP_TYPE,
+                false,
+            ))),
+        ),
+        ("capsule-google", capsule_scene(with_google(idle()))),
+        ("capsule-google-speaking", Scene::Capsule(speaking_google)),
+        (
+            "capsule-google-confirm",
+            capsule_scene(with_google(with_job(idle(), "", true))),
+        ),
         ("panel-empty", panel_scene(|_| {})),
+        (
+            "panel-search",
+            panel_scene(|p| {
+                turns(p);
+                p.add_turn(found_turn(3, &SOURCES));
+            }),
+        ),
+        (
+            "panel-search-no-sources",
+            panel_scene(|p| p.add_turn(found_turn(3, &[]))),
+        ),
         (
             "panel-conversation",
             panel_scene(|p| {
@@ -237,6 +343,38 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
             panel_scene(|p| p.consent = vec![Prompt::WorkerConsent]),
         ),
         ("jobs-empty", jobs_scene([])),
+        (
+            "jobs-search",
+            jobs_scene([
+                job(1, JobState::Running, ""),
+                search_job(2, JobState::Cancelled, ""),
+                search_job(3, JobState::Done, ""),
+                search_job(4, JobState::Running, ""),
+                Job {
+                    search: false,
+                    task: i18n::sample::TASK_SHORT.into(),
+                    ..search_job(5, JobState::Done, i18n::sample::JOB_RESULT)
+                },
+            ]),
+        ),
+        (
+            "jobs-search-errors",
+            jobs_scene(
+                [
+                    i18n::error_text("no_key"),
+                    i18n::SEARCH_KEY_REFUSED,
+                    i18n::SEARCH_PAID,
+                    i18n::SEARCH_QUOTA,
+                    i18n::SEARCH_NO_NETWORK,
+                    i18n::SEARCH_TIMEOUT,
+                    i18n::SEARCH_NOTHING,
+                    i18n::SEARCH_FAILED,
+                ]
+                .into_iter()
+                .zip(1..)
+                .map(|(reason, n)| search_job(n, JobState::Failed, reason)),
+            ),
+        ),
         (
             "jobs-queued",
             jobs_scene([Job {
@@ -324,14 +462,15 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
 }
 
 fn capsule_app(state: Capsule) -> (App<Capsule>, (f32, f32)) {
-    let size = capsule::size(capsule::lines(&state.info), capsule::rows(&state.info));
+    let size = capsule::size(&state.info);
     let spec = AppSpec::new("Manox", size, Capsule::default, capsule::view);
     (App::new(spec).with_state(state), size)
 }
 
 fn panel_app(state: Panel) -> (App<Panel>, (f32, f32)) {
-    let size = if state.tab == Tab::Settings {
-        SETTINGS_SIZE
+    let long = state.jobs.len() > 3 || state.turns.iter().any(|t| t.found.is_some());
+    let size = if state.tab == Tab::Settings || long {
+        TALL
     } else {
         PANEL_SIZE
     };
@@ -461,6 +600,76 @@ mod tests {
         }
     }
 
+    fn press<S>(rt: &mut Runtime<S>, wanted: impl Fn(&rune::ElementInfo) -> bool) {
+        let elements = rt.elements();
+        let [x, y, w, h] = elements.iter().find(|e| wanted(e)).expect("element").rect;
+        let (x, y) = (x + w / 2.0, y + h / 2.0);
+        rt.pointer_move(x, y);
+        rt.pointer_down(x, y);
+        rt.pointer_up(x, y);
+        rt.frame(1.0);
+    }
+
+    /// Nothing opens before a press, and then the address of the pressed link.
+    #[test]
+    fn ui_links_of_a_search_open_on_a_press() {
+        let query = i18n::sample::SEARCH_GOOGLE[0];
+        let google = crate::search::google_url(query);
+        let (app, size) = capsule_app(Capsule {
+            info: with_google(phase(Phase::Idle, None)),
+            ..Default::default()
+        });
+        let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+        rt.frame(1.0);
+        assert!(rt.take_url_requests().is_empty());
+        press(&mut rt, |e| e.key.as_deref() == Some("google-query"));
+        assert_eq!(rt.take_url_requests(), [google.clone()]);
+
+        let mut turn = found_turn(1, &["shop.example", "file.example"]);
+        let mut found = Found::clone(&turn.found.as_ref().unwrap().1);
+        found.sources[1].url = "file:///C:/x".into();
+        turn.found = Some((1, Arc::new(found)));
+        let mut panel = Panel::default();
+        panel.add_turn(turn);
+        let (app, size) = panel_app(panel);
+        let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
+        rt.frame(1.0);
+        assert!(rt.take_url_requests().is_empty());
+        for (label, expected) in [
+            ("file.example", None),
+            ("shop.example", Some("https://shop.example/0")),
+            (query, Some(google.as_str())),
+        ] {
+            press(&mut rt, |e| e.role == "link" && e.text.as_deref() == Some(label));
+            assert_eq!(rt.take_url_requests(), expected.as_slice(), "{label}");
+        }
+    }
+
+    /// From the capsule the panel shows the beginning of the answer, wherever it was.
+    #[test]
+    fn ui_panel_scrolls_to_an_answer() {
+        let mut panel = Panel::default();
+        for _ in 0..5 {
+            turns(&mut panel);
+        }
+        panel.add_turn(found_turn(7, &SOURCES));
+        for _ in 0..5 {
+            turns(&mut panel);
+        }
+        let spec = AppSpec::new("Manox", PANEL_SIZE, Panel::default, panel::view);
+        let app = App::new(spec).with_state(panel);
+        let mut rt = app.headless_runtime(PANEL_SIZE, Env::new(true, 1.0));
+        rt.frame(1.0);
+        rt.update(|s, tx| s.show_found(7, tx));
+        for _ in 0..60 {
+            rt.frame(1.0 / 30.0);
+        }
+        let elements = rt.elements();
+        let head = elements.iter().find(|e| e.key.as_deref() == Some("found-7"));
+        let y = head.expect("the answer").rect[1];
+        assert!((100.0..PANEL_SIZE.1).contains(&y), "{y}");
+    }
+
     /// The buttons of the capsule reach the worker that asked.
     #[test]
     fn ui_capsule_buttons_answer_the_question() {
@@ -490,7 +699,8 @@ mod tests {
         let (tx, rx) = channel();
         let sink = Box::new(move |j: &Job| tx.send(j.clone()).unwrap());
         let limit = Duration::from_secs(10);
-        let jobs = Jobs::new(tokio.handle().clone(), Box::new(Asks), limit, sink);
+        let search = Box::new(|_| Box::pin(std::future::pending()) as _);
+        let jobs = Jobs::new(tokio.handle().clone(), Box::new(Asks), search, limit, sink);
         for (key, result) in [("deny", "Ok(false)"), ("allow", "Ok(true)")] {
             jobs.delegate("x".into());
             let question = loop {
@@ -508,14 +718,7 @@ mod tests {
             });
             let mut rt = app.headless_runtime(size, Env::new(true, 1.0));
             rt.frame(1.0);
-            let elements = rt.elements();
-            let button = elements.iter().find(|e| e.key.as_deref() == Some(key));
-            let [x, y, w, h] = button.expect(key).rect;
-            let (x, y) = (x + w / 2.0, y + h / 2.0);
-            rt.pointer_move(x, y);
-            rt.pointer_down(x, y);
-            rt.pointer_up(x, y);
-            rt.frame(1.0);
+            press(&mut rt, |e| e.key.as_deref() == Some(key));
             let done =
                 std::iter::from_fn(|| rx.recv_timeout(limit).ok()).find(|j| !j.state.active());
             assert_eq!(done.unwrap().result, result, "{key}");

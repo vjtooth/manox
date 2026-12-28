@@ -51,7 +51,8 @@ One person, a power user, working at their own Windows or macOS computer. They t
 
 - Risky actions wait for a press on "Разрешить" in Manox. Which action is risky is decided by our own rules (names of controls), which cannot be complete.
 - Background control reaches only what an app offers to accessibility tools: no keyboard shortcuts, no canvas-drawn apps, no terminals.
-- Worker cost comes from the user's Claude Code or Codex subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
+- Worker cost comes from the user's Claude Code or Codex subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google). A web search costs about $0.01 to $0.03 in tokens of `gemini-helium` (measured 2026-12-28), and $14 per 1,000 Google queries beyond 5,000 a month (one question makes 3 to 9). It needs a key on the paid tier.
+- A web search sends the text of the request to Google, without the conversation. For a task that needs a search, the worker's provider gets what was found.
 - The talker sends audio to Google, and the worker sends the text and pictures of windows to the worker's provider. Treat both as a privacy disclosure in onboarding.
 
 Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). UI: [DESIGN.md](DESIGN.md). Plan: [ROADMAP.md](ROADMAP.md).

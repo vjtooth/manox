@@ -15,8 +15,10 @@ use rune_kit::{
     SelectAppearance, SelectOption, SelectState, TextInput,
 };
 
+use super::links;
 use crate::i18n;
 use crate::jobs::{HISTORY, Job, JobState, Jobs};
+use crate::search::{self, Found};
 use crate::secrets::{SecretStatus, Secrets};
 use crate::settings::{ListenMode, Settings};
 use crate::voice::{Phase, PhaseInfo, Prompt, SettingsView, Turn, Voice};
@@ -188,6 +190,12 @@ impl Panel {
             self.turns.pop_front();
         }
         self.turns.push_back(turn);
+    }
+
+    /// Scrolls to the answer of search `n`.
+    pub fn show_found(&mut self, n: u32, tx: &mut Tx) {
+        self.tab = Tab::Conversation;
+        tx.scroll_into_view(format!("found-{n}"));
     }
 
     /// Adds a job or replaces its older state.
@@ -422,9 +430,9 @@ fn now_ms(tx: &mut Tx) -> u64 {
     now.map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Counts the seconds of the active job while its row can be seen.
+/// Counts the seconds of the active job and search while their rows can be seen.
 pub fn poll(s: &mut Panel, _: f64, tx: &mut Tx) -> bool {
-    if s.tab != Tab::Jobs || !s.jobs.front().is_some_and(|j| j.state.active()) {
+    if s.tab != Tab::Jobs || !s.jobs.iter().any(|j| j.state.active()) {
         return false;
     }
     let now = now_ms(tx);
@@ -605,17 +613,20 @@ fn conversation(s: &Panel, k: &Kit) -> El {
         return col().child(note(k, i18n::TURNS_EMPTY));
     }
     col().gap(12.0).children(s.turns.iter().map(|turn| {
-        let (who, color) = if turn.who == "user" {
-            (i18n::WHO_USER, k.c.text_base)
-        } else {
-            (i18n::WHO_TALKER, k.c.text_accent)
+        let (who, color) = match turn.who {
+            "user" => (i18n::WHO_USER, k.c.text_base),
+            "search" => (i18n::SEARCH_WHO, k.c.text_accent),
+            _ => (i18n::WHO_TALKER, k.c.text_accent),
         };
-        col()
+        let mut head = row();
+        if let Some((n, _)) = &turn.found {
+            head = head.key(format!("found-{n}"));
+        }
+        let item = col()
             .gap(2.0)
             .w_full()
             .child(
-                row()
-                    .gap(6.0)
+                head.gap(6.0)
                     .center_y()
                     .child(text(who).font(k.ty.ui_medium).color(color))
                     .child(text(clock(turn.at)).font(k.ty.small).color(k.c.text_muted)),
@@ -626,8 +637,48 @@ fn conversation(s: &Panel, k: &Kit) -> El {
                     .color(k.c.text_base)
                     .wrap_anywhere()
                     .w_full(),
-            )
+            );
+        match &turn.found {
+            Some((_, found)) => item.children(answer(found, k)),
+            None => item,
+        }
     }))
+}
+
+/// The whole answer of a search, its sources and the Google queries.
+fn answer(found: &Found, k: &Kit) -> Vec<El> {
+    let mut parts = vec![
+        text(found.text.clone())
+            .key("answer")
+            .font(k.ty.ui)
+            .color(k.c.text_base)
+            .wrap_anywhere()
+            .w_full()
+            .py(6.0),
+    ];
+    if found.sources.is_empty() {
+        parts.push(note(k, i18n::SEARCH_NO_SOURCES).key("sources"));
+    } else {
+        let sources = found.sources.iter();
+        let sources = sources.map(|s| (s.title.clone(), s.url.clone()));
+        parts.push(link_line(i18n::SEARCH_SOURCES, sources, k).key("sources"));
+    }
+    parts.extend(google(found, k));
+    parts
+}
+
+fn google(found: &Found, k: &Kit) -> Option<El> {
+    let queries = found.google.iter();
+    let queries = queries.map(|q| (q.clone(), search::google_url(q)));
+    (!found.google.is_empty()).then(|| link_line(i18n::SEARCH_LINE, queries, k).key("google"))
+}
+
+fn link_line(start: &str, list: impl Iterator<Item = (String, String)>, k: &Kit) -> El {
+    links(start, list, k.c.text_accent)
+        .font(k.ty.small)
+        .color(k.c.text_muted)
+        .wrap_anywhere()
+        .w_full()
 }
 
 fn jobs(s: &Panel, k: &Kit) -> El {
@@ -647,7 +698,13 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
         JobState::Running => (i18n::JOB_RUNNING, k.c.text_accent),
         JobState::Done => (i18n::JOB_DONE, k.c.success.fg),
         JobState::Failed => (i18n::JOB_FAILED, k.c.danger.fg),
+        JobState::Cancelled if job.search => (i18n::SEARCH_CANCELLED, k.c.text_muted),
         JobState::Cancelled => (i18n::JOB_CANCELLED, k.c.text_muted),
+    };
+    let task = if job.search {
+        i18n::search_task(&job.task)
+    } else {
+        job.task.clone()
     };
     let ms = job.ended_at.unwrap_or(s.now).saturating_sub(job.created_at);
     let line = |line: String| {
@@ -660,12 +717,12 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
     let mut row = col()
         .key(format!("job-{n}"))
         .role("group")
-        .label(format!("#{n} {}", job.task))
+        .label(format!("#{n} {task}"))
         .w_full()
         .gap(6.0)
         .pl(12.0)
         .border_sides([0.0, 0.0, 0.0, 3.0], color)
-        .child(line(format!("#{n} {}", job.task)).font(k.ty.ui_medium))
+        .child(line(format!("#{n} {task}")).font(k.ty.ui_medium))
         .child(
             note(k, format!("{state} · {}", i18n::job_elapsed(ms / 1000)))
                 .key("state")
@@ -713,13 +770,18 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
                 .build(k),
         );
     }
+    row = row.children(job.found.iter().filter_map(|found| google(found, k)));
     if job.state.active() {
         row = row.child(
             rune::row().child(
                 Button::new(i18n::JOB_CANCEL)
                     .on_press(move |s: &mut Panel| s.cancel_job(n))
                     .build(k)
-                    .label(i18n::job_cancel_of(n))
+                    .label(if job.search {
+                        i18n::search_cancel_of(n)
+                    } else {
+                        i18n::job_cancel_of(n)
+                    })
                     .key("cancel"),
             ),
         );

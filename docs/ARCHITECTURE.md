@@ -12,6 +12,7 @@ Requirements: [PRD.md](PRD.md).
 |---|---|
 | Audio in/out | `cpal` (16 kHz mono PCM16 in, 24 kHz out) on the OS default devices; a small streaming linear resampler in `audio/` converts from and to the device rate (`rubato` 5 was dropped: it needs extra adapter crates, and speech into a 16 kHz model does not need a sinc filter) |
 | Gemini Live | `tokio-tungstenite` (rustls with the `ring` provider, OS root certificates) WebSocket to `wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent`, header `x-goog-api-key` |
+| Web search | `reqwest` (HTTPS, the same rustls with `ring`, root certificates of the OS) to the Gemini Interactions API, with the same key |
 | Tray, hotkey, single instance | Rune (`Tray`, `register_hold_shortcut`, `single_instance`) |
 | Secrets | OS keychain via `keyring` (Windows Credential Manager / macOS Keychain); never in config files |
 | Workers | child processes via `tokio::process`, JSON lines over stdio |
@@ -28,6 +29,7 @@ flowchart LR
   MIC[Mic / hotkey] --> CORE
   subgraph CORE[Rust core]
     T[Talker<br/>Gemini Live session] <--> O[Orchestrator<br/>job state, cancel, progress]
+    O --> S[Search<br/>gemini-helium + Google]
     O --> W1[Claude Code adapter]
     O --> W2[Codex adapter]
     O --> W3[helium loop<br/>OpenRouter + MCP]
@@ -49,7 +51,8 @@ src/
   audio/mod.rs     cpal capture (16 kHz PCM16, 40 ms chunks) and playback (queue, flush), resampler, echo gate, levels
   talker/          Gemini Live client: protocol.rs (setup, messages, parser),
                    session.rs (connect, pump, reconnect with resumption handle, backoff), selftest.rs
-  jobs.rs          orchestrator: one job at a time, states, steps, cancel, timeout
+  jobs.rs          orchestrator: one job at a time, states, steps, cancel, timeout; one web search beside it
+  search.rs        one web search: request, answer, errors, addresses that may be opened
   workers/         mod.rs (trait Worker), claude.rs (process, flags, stream to steps), ask.rs (questions from the hands), selftest.rs
   hands.rs         the worker's MCP server (`--mcp-hands`): tools, rules for questions, trait Desktop
   launcher.rs      what `open_app` may start (`--launch`)
@@ -74,17 +77,17 @@ Surfaces:
 
 | Surface | Created | Behaviour |
 |---|---|---|
-| Capsule | as a Rune overlay, shown with a voice phase or a job and hidden without | Borderless, transparent, always on top, no taskbar entry, never takes focus. 320×44 with one line (a voice phase or a job), 320×68 with both, 92 more with a question, bottom centre of the primary work area. Click-through except in the error phase, where a click opens the panel, and while a question is open. After a display or scaling change it is resized by 2 px and back, because Windows otherwise keeps the old DPI (anomalyco/rune#11882) |
+| Capsule | as a Rune overlay, shown with a voice phase, a job, a search or its Google queries and hidden without | Borderless, transparent, always on top, no taskbar entry, never takes focus. 320×44 with one line, 24 more for each further line (voice phase, job, search, Google queries), 92 or more extra with a question, 420 wide with the Google queries, bottom centre of the primary work area. Click-through except in the error phase, where a click opens the panel, while a question is open, and while the Google queries are shown. After a display or scaling change it is resized by 2 px and back, because Windows otherwise keeps the old DPI (anomalyco/rune#11882) |
 | Panel | on open (tray, tray left click, second launch, prompt) | 420×640. Close or Esc closes the window and frees its GPU memory; the process and capsule keep running. Its state stays in memory, so it is current when it opens again |
 
 Core → UI: the methods of `UiSink`, called on the voice actor's thread.
 
 | Method | Meaning |
 |---|---|
-| `phase(info)` | idle, listening, speaking or error with reason, detail, hotkey and the active job's line; only on change |
-| `job(job)` | a new or changed job, for the Jobs tab |
+| `phase(info)` | idle, listening, speaking or error with reason, detail, hotkey, the lines of the active job and the running search, and the Google queries; only on change |
+| `job(job)` | a new or changed job or search, for the Jobs tab |
 | `caption(text)` | the current answer's transcript so far, for the capsule |
-| `turn(turn)` | a finished turn; the panel keeps the last 500 in memory only |
+| `turn(turn)` | a finished turn, or the answer of a search with its sources; the panel keeps the last 500 in memory only |
 | `latency(ms)` | hotkey release to first talker audio |
 | `level(mic, out)` | RMS levels at 20 Hz, only in the listening and speaking phases |
 | `listening(on)` | switches the panel button and the tray item |
@@ -121,6 +124,13 @@ Planned: `open_app(name)` for the fast path (§6).
 - **Quit**: Rune ends the process without returning from `run`, so `ui/mod.rs` registers `Jobs::stop` as its `fast_exit` callback.
 - **Talker** (`voice.rs`): `delegate_task`, `cancel_task` and `task_status` are answered at once. Milestones (waiting for confirm, done, failed, cancelled) are sent as `[WORKER #n] …` text turns, queued while the user or the talker is speaking. A job cancelled or replaced by voice is not reported again. With listening off, nothing is voiced. Worker text can repeat text from the screen, so it is sent as one short quoted line, and after worker text (a report or a `task_status` answer) the core refuses `delegate_task` until the user speaks again. A hotkey press during that turn counts only once the turn has ended (`turnComplete`; `interrupted` is not enough). A report that cannot be sent stays in the queue. Accepted limit: in always-listening mode any speech the microphone hears counts as the user, for example a video on a page the worker opened.
 - **Consent**: the first task waits for the worker disclosure in the panel (`worker_consent` in settings). It starts only if the user accepts within 2 minutes, and the talker is told either way. A later task replaces the waiting one; "Отмена" or Esc drops it. "Отозвать согласие на содержимое окон" in Settings withdraws the consent and stops the running job.
+- **Web search** (`search.rs`): the talker calls `web_search`, or `delegate_task` with `search` for a job that needs something from the internet first. The search that is built into the voice model stays off.
+  - One request to `gemini-helium` with Google Search as its only tool, thinking `medium`, `store: false`. It carries the request (at most 500 characters) and a fixed instruction with today's date, never the conversation. No retry, no redirects, 60 s.
+  - A search of its own runs beside the job, with a number from the same counter. A new one replaces it. `cancel_task` stops both, or one of them with `only`. The result goes to the talker as `[SEARCH #n] …` through the queue of the milestones, at most 6,000 characters, and to the panel as a whole.
+  - A job with `search` runs it as its first step, inside its own time limit. The worker starts after it and gets the answer as a quoted JSON string marked as data. If the search fails, the worker does not start.
+  - Text from the web is treated like worker text: after it the core refuses `delegate_task` and `web_search` until the user speaks again. `web_search` is also refused after worker text, so that text from the screen cannot leave in a query.
+  - The panel and the capsule open queries and sources only on a press, and only http(s) addresses. The address of a query is built by Manox.
+  - Google's terms ask for its ready-made block of search suggestions; Manox shows a line of its own. See the design of the change `web-search`. Settle this before Manox is given to others.
 - The last 50 jobs are kept in memory only, for the panel in its own state.
 
 ## 5. Workers
