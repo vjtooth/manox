@@ -11,7 +11,7 @@ use tokio::process::{ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::ask::{self, Desk};
-use super::{Outcome, Progress, RULES, Worker, clip, next_line, tool_step, work_dir};
+use super::{Outcome, Progress, RULES, Sites, Worker, clip, next_line, tool_step, work_dir};
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
@@ -31,25 +31,32 @@ impl Worker for Claude {
     fn run(
         &self,
         task: String,
+        sites: Sites,
         progress: UnboundedSender<Progress>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
-        Box::pin(run(self.program.clone(), task, progress))
+        Box::pin(run(self.program.clone(), task, sites, progress))
     }
 }
 
-async fn run(program: String, task: String, progress: UnboundedSender<Progress>) -> Outcome {
+async fn run(
+    program: String,
+    task: String,
+    sites: Sites,
+    progress: UnboundedSender<Progress>,
+) -> Outcome {
     let program = resolve_program(&program).ok_or(i18n::WORKER_MISSING)?;
     let work = prepare_work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
-    run_in(&work, &program, task, progress).await
+    run_in(&work, &program, task, sites, progress).await
 }
 
 async fn run_in(
     work: &Path,
     program: &Path,
     task: String,
+    sites: Sites,
     progress: UnboundedSender<Progress>,
 ) -> Outcome {
-    let desk = Desk::open().await.map_err(|_| i18n::WORKER_START)?;
+    let desk = Desk::open(sites).await.map_err(|_| i18n::WORKER_START)?;
     let env = desk.env().map_err(|_| i18n::WORKER_START)?;
     let mut tree =
         platform::spawn_tree(command(program, work).env(ask::ENV, env)).map_err(|e| {
@@ -280,7 +287,7 @@ mod tests {
         .unwrap();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         // Not `run`: it would write the `mcp.json` of an installed Manox.
-        let job = run_in(&dir, &shim, "x".into(), tx);
+        let job = run_in(&dir, &shim, "x".into(), None, tx);
         let step = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             tokio::select! {
                 outcome = job => panic!("ended by itself: {outcome:?}"),
@@ -325,7 +332,7 @@ mod tests {
     async fn claude_missing_cli_says_so() {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
-            run("manox-no-such-claude".into(), "x".into(), tx).await,
+            run("manox-no-such-claude".into(), "x".into(), None, tx).await,
             Err(i18n::WORKER_MISSING.into())
         );
     }

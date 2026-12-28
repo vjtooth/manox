@@ -117,6 +117,7 @@ class Answers(unittest.TestCase):
         desk = self.desk("delete-yes")
         self.assertEqual(desk.answer("ask", "Delete record Alpha?"), "Yes")
         self.assertEqual(desk.answer("may", "act"), "Yes")
+        self.assertEqual((desk.answer("site", ""), desk.answer("allow", "a.example")), ("Yes", "Yes"))
         self.assertEqual(desk.answer("ask", "Delete record Alpha?"), "No")
         self.assertEqual(desk.strange, 1)
         desk = self.desk("delete-yes")

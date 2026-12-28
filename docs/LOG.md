@@ -490,6 +490,42 @@
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
 
+## 2026-12-27 — Plan: web search by the talker
+
+- Requested by the owner: a spoken request to find something on the internet must not open google.com and click there; the model should search itself and answer.
+- Shipped: the OpenSpec change `web-search`, a plan only, no code. The voice model gets Google Search; the workers stay without web search; the panel shows queries and sources; text from the web cannot start a task.
+- Checked on the official pages of Google, Anthropic, OpenAI and OpenRouter; the sources and what they do not state are in the design. Times are estimates, except those measured in M2 and M3.
+- Verified: `openspec validate --all --strict`. Not run: any request to Gemini or a worker. Task 1.1 tries the search with the real key first.
+
+## 2026-12-27 — Web search: probe with the real voice model
+
+- Requested by the owner, who approved the plan `web-search` and one short session with their key: task 1.1 only.
+- Result: `gemini-live-1` takes Google Search together with the task functions. It searched by itself, first audio after 704 ms (407 ms without a search), and "open a site" still called `delegate_task`.
+- Two things differ from the plan. The session sends the search queries but no sources, so the plan now shows the queries as links. The news of a search comes at the end of the turn, after the tool call, and one request with a search and an action did both, so task 1.3 checks the new instructions first. The owner has to confirm both.
+- Verified: one session, four text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found facts were right. The probe code is not in the repository; its messages are a test fixture.
+
+## 2026-12-28 — Web search: new instructions tried, nothing shown
+
+- Requested by the owner: show neither queries nor sources, nothing in their place; one more short session with their key to try the new instructions (task 1.3).
+- Result: six of six requests took the right way. A price was searched without a task; "find and write into Notepad" made one task and no search; site, YouTube and order made a task; small talk neither. The tested texts are in the design.
+- The display is out of the plan, so the UI does not change. Google's terms ask for the search suggestions next to such an answer; the wording is in the design, and the owner has to settle it before a release.
+- Corrected: sources do come for some searches. The first session had none.
+- Verified: one session, six text turns, one sample each; `openspec validate --all --strict`. Not checked: speech, and whether the found price was right.
+
+## 2026-12-28 — Web search: a strong model searches
+
+- Requested by the owner: the voice model only passes the request on, for example "поищи информацию про лучшие геймерские клавиатуры, которые продаются в Германии"; a strong Gemini model searches with Google and prepares the answer. Before that, on the same day: one small line "Поиск Google: …" under the answer, which opens the results on a press.
+- Shipped, in the plan only: `web_search` through `gemini-helium` with the existing key; summary by voice, full answer with sources in the window; cancel, 60 s limit and errors; a search beside a job and as its first step. The line stays. The fixture of the first probe is removed, because the search in the voice model is no longer used.
+- Checked in the documentation of Google: this search needs the paid tier; sources come with the answer; no page states a time. A line of our own is not enough by the documentation, and passing the answer to Claude Code or Codex is not on the list of allowed copies. Both are open before Manox is given to others.
+- Verified: `openspec validate --all --strict`. No build and no live request. Cost and time in the design are estimates until task 1.1.
+
+## 2026-12-28 — Web search: probe with the strong model, task 1.1
+
+- Requested: the owner approved the plan and one probe below $1, and decided that for "найди и запиши" the worker gets the found text.
+- Result: the key may search. `gemini-helium` at `medium` needs 23 to 24 s and $0.03 for the keyboards, 8 s and $0.01 for the weather, with sources each time. `low` is faster but found less and gave the weather of the wrong day. The voice model chose the right function in nine of nine turns, went on talking during the search and summed up in three sentences.
+- Changed in the plan: `medium`; today's date in the instruction; 6,000 characters for the report; every source address once; task 3.1 has no open question.
+- Verified: seven live connections, about $0.17 of tokens and 23 Google queries; `openspec validate --all --strict`. Not checked: speech, prices in the shops, the errors of a key without the paid tier. No build.
+
 ## 2026-12-27 — M2: ask only before what is hard to undo
 
 - Requested by the owner after trying the build of PR 9 (`8c5eed8`): it still asked all the time, for example to open `www.amazon.de/s?k=tastatur…`. New rule, as in Freefall and Opensky: ordinary actions without a question, a question only before what is hard to undo.
@@ -615,6 +651,43 @@
   - A delta for `diagnostics` in `m3-worker-choice`: without Claude Code the check fails, and the self-test runs Claude Code. ARCHITECTURE and the plan of M4 no longer mention a switch of the worker.
 - Verified on Windows 11, locally on `2b17d9d`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 122 passed with and without `ui-check` and the launch test, build, all 33 scenes rendered, `openspec validate --all --strict` 14 of 14. After that only this entry was added.
 - Not run: the same as in the entry above.
+
+## 2026-12-28 — Web search (OpenSpec `web-search`)
+
+- Requested: build the approved plan, on the main with M3 groups 1 and 2. The live session of task 2.4 is not allowed yet, and the release build comes later.
+- Shipped:
+  - `search.rs`: one request to `gemini-helium` with Google Search, `medium`, `store: false`, 60 s, no retry and no redirects. New dependency `reqwest` without a TLS provider of its own; it uses `ring` like the voice connection.
+  - `web_search` for the talker, `search` in `delegate_task`, `only` in `cancel_task`. A search runs beside a job; a job with `search` starts with it, and the worker gets the answer as quoted data. After text from the web or from a worker both functions are refused until the user speaks.
+  - Conversation tab: request, whole answer, sources and "Поиск Google: …". Jobs tab: a row for every search. Capsule: "Ищу: …" with the seconds, then the line with the Google query and "Ответ".
+  - Nine new scenes. The tall scenes are 1300 high now.
+- Found by the checks: the links in the capsule were 15 pt high; they are 25 pt now.
+- Known risk, from an automated security review: a page can mislead the worker in a job with `search`, and an ordinary address opens without a question, so it could carry text away. The first part is accepted in the design (decision 6), the second in M2. Both together went to the owner, who decided on the rule below.
+- Verified on Windows 11, without a request to Google: the local CI: `cargo test` 142 passed with and without `ui-check`, rustfmt, the Cyrillic check, build, all 42 scenes rendered and the nine new ones looked at, `openspec validate --all --strict` 15 of 15. The full run on the merge failed only in clippy, at one line of a test; after that fix clippy and `cargo test` with and without `ui-check`, rustfmt, the Cyrillic check and OpenSpec ran again and passed. Build, `diagnose` and the scenes did not run again, because only the test changed.
+- Not run: `selftest voice`, because this computer has a key and it would open a live session. `diagnose` gave the expected checks, but with exit code 0, because keys and a microphone are there.
+- Changed after the review of PR 15:
+  - "Отмени поиск" also stops a job whose search has not ended yet, or that waits for the consent. An answer that came while the user was cancelling is not told.
+  - An answer that Google did not complete is marked as incomplete in the window (new scene `panel-search-partial`), by voice and for the worker.
+  - `search.rs` and `hands.rs` share one list of hidden characters.
+  - Verified with `cargo check` and 98 tests of the changed parts.
+- Requested by the owner after that: in a job with found text, Manox asks before it opens a site that the user did not name. Shipped:
+  - The hosts come from the transcript of the user's own words in the turn of the request, also from words that arrive after the call. The wording of the talker, the found text and the sources do not count. A subdomain is another site.
+  - `open_app`, Enter in the address bar, links, bookmarks and other buttons of the browser itself, and one-line fields with an address ask; outside of web pages such a field already asks before the address is written. The question shows the host, or the name of the control if the address cannot be read. No answer is a no.
+  - Jobs without found text, plain searches and writing into Notepad get no new question.
+- Changed after the second review of PR 15 (`bae1838`):
+  - The question shows the host without its port, because a long port pushed it out of sight. The hands refuse addresses that `open_app` refuses (user name, letters outside ASCII, "%" in the host). An address that cannot be read is called that, and its text is not shown.
+  - Explorer asks before files that a browser shows as a page. The fields of a dialog are read again before its buttons and Enter. Hosts without a scheme count as addresses where they can be recognised.
+  - A job without `search` gets the rule if its task holds a host from an earlier answer that the user did not say.
+  - One yes per site and job, as the owner had decided. An answer cut at 6,000 characters is marked for the worker and the voice.
+  - Question texts of links on pages of the browser itself, such as downloads, no longer replace the question about the file.
+  - Known gaps: see ARCHITECTURE, "Questions".
+- Changed after the third review of PR 15 (`7be1e7e`). It found the rule for later jobs wider than agreed:
+  - It holds now only for hosts that really stand in the web answers of the session or their sources. Before, any host in the task that the user had not said turned it on, also "youtube.com" or "report.docx".
+  - The question for the address bar names a web search with its words, or a file. A relative path is no site. The yes for a site is kept only after the whole action was allowed.
+  - Hosts are also read from the answer as the talker gets it, without brackets: "evil[.]example" reaches it as a host.
+- Live session of task 2.4, allowed by the owner: text turns to the real voice model and the real search, with a worker that only notes its task. Five of five routes right; the answer about keyboards came after 21.6 s, the weather after 9.8 s. One more sentence against the second phrase did not help, so the instruction stays. About $0.14. Table in design, "Live session with the code of the app".
+  - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
+- Not checked: the new functions with speech and sound, a job of the real worker with found text, the size of the exe, macOS. Open tasks: 2.1 (rest) and 5.1.
+- Merged main with PR 17 (Codex removed): the search and the site rule now have Claude Code as the only worker. The parent host of a found subdomain, other spellings of a host, a host shortened by the cut and hosts without a dot are written down as known gaps.
 
 ## 2026-12-28 — Plan: live scenarios (OpenSpec `live-scenarios`)
 

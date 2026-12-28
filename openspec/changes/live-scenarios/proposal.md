@@ -36,4 +36,4 @@ None. The product behaves as before.
 - Code: `scripts/scenarios/` in Python without packages: `run.py`, `worker.py`, `judge.py`, `win.py`, `page.html`, `accepted.json`, `test.py`. In the product only `--selftest route <text>` in `talker/selftest.rs`.
 - CI: one step for `test.py`.
 - Cost per run, estimated: 7 to 21 Claude Code jobs on the subscription and about one US cent of Gemini (design, "Cost and time").
-- Order: after the removal of Codex, which is merged. `web-search` and `folder-info` are not needed, but until they are merged two scenarios are marked as known and open.
+- Order: after the removal of Codex, which is merged. `web-search` is merged too. `folder-info` is not needed, but until it is merged `route-folder` is marked as known and open.

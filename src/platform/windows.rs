@@ -10,6 +10,17 @@ pub fn attach_parent_console() {
     }
 }
 
+/// Today in the time zone of the computer: year, month, day.
+pub fn local_date() -> (i32, u32, u32) {
+    // SAFETY: the all-zero SYSTEMTIME is valid, and the call only writes to it.
+    let t = unsafe {
+        let mut t = std::mem::zeroed();
+        windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t);
+        t
+    };
+    (t.wYear.into(), t.wMonth.into(), t.wDay.into())
+}
+
 /// False when the user turned animations off in the Windows settings.
 pub fn animations_enabled() -> bool {
     use windows_sys::Win32::UI::WindowsAndMessaging::{

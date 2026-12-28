@@ -128,7 +128,8 @@ class Desk:
             return self.ask(rest)
         if kind == "open":
             return self.open(rest)
-        return "Yes" if kind == "may" else "Lost"
+        # No scenario has text from the web, so the core would ask before no site either.
+        return "Yes" if kind in ("may", "site", "allow") else "Lost"
 
     def ask(self, question):
         since = time.time()
