@@ -884,13 +884,15 @@ impl Answer {
     }
 }
 
-/// The hosts in the names of a report, also in front of the kind of a file.
+/// The hosts in the names of a report, also in front of one or more endings: `shop.example.tar.gz`.
 pub fn hosts(report: &str) -> Vec<String> {
-    let whole = report.split('"');
-    let stems = whole
-        .clone()
-        .filter_map(|name| Some(name.rsplit_once('.')?.0));
-    whole.chain(stems).flat_map(ask::hosts).collect()
+    // The dots of `ask`, which knows more than one.
+    let report = ask::plain(report);
+    let cuts = report.split('"').flat_map(|name| {
+        let dots = name.match_indices('.').map(|(i, _)| &name[..i]);
+        dots.chain([name])
+    });
+    cuts.flat_map(ask::hosts).collect()
 }
 
 /// In the units of the system.
@@ -1402,6 +1404,14 @@ mod tests {
             "{report}"
         );
         assert_eq!(report.matches("D:").count(), SAID_PLACES);
+    }
+
+    #[test]
+    fn files_hosts_in_names() {
+        let found = hosts(r#"{"name":"see evil.example.tar.gz copy.txt","size":"1"}"#);
+        assert!(found.contains(&"evil.example".to_string()), "{found:?}");
+        let wide = hosts("\"evil.example\u{ff0e}txt\"");
+        assert!(wide.contains(&"evil.example".to_string()), "{wide:?}");
     }
 
     #[test]

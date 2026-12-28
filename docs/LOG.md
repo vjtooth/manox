@@ -711,7 +711,7 @@
   - A look runs beside a job and beside a web search. In `jobs.rs` both use the same code now.
   - Conversation tab: question, path, sizes or content. Jobs tab: a row "Папки: …". Capsule: "Смотрю: …" with the seconds, then "Ответ". Nine new scenes. One more sentence in the voice disclosure.
   - Own files in the instruction of the talker: questions about size, content and free space go to `folder_info`, everything else stays with `delegate_task`.
-- Names as data: hidden characters and square brackets are removed, the report is quoted JSON marked as untrusted, and every function that acts is refused until the user has spoken. After a finding of an automated security review, a host in a name counts like one from a web answer, so a later task that holds it asks before it opens a site.
+- Names as data: hidden characters and square brackets are removed, the report is quoted JSON marked as untrusted, and every function that acts is refused until the user has spoken. After a finding of an automated security review, a host in a name counts like one from a web answer, so a later task that holds it asks before it opens a site. The name of a file looks like a host there, so a task about a file from an answer can also ask before a site that the user did not name.
 - Not changed, from the same review: a voice consent that was given before the new sentence stays valid. This is decision 8 of the design; the owner approved the 20 names.
 - Measured on the owner's computer, debug build, only totals printed:
 
