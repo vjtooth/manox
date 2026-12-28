@@ -621,7 +621,7 @@ mod tests {
         rt.frame(1.0);
         assert!(rt.take_url_requests().is_empty());
         press(&mut rt, |e| e.key.as_deref() == Some("google-query"));
-        assert_eq!(rt.take_url_requests(), [google.clone()]);
+        assert_eq!(rt.take_url_requests(), [google.as_str()]);
 
         let mut turn = found_turn(1, &["shop.example", "file.example"]);
         let mut found = Found::clone(&turn.found.as_ref().unwrap().1);
