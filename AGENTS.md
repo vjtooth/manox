@@ -21,7 +21,7 @@ Manox is a Windows and macOS desktop app. Gemini Live is the voice that talks wi
 - Secrets live in the OS keychain (`keyring`). Never write them to config files, logs, argv or the UI.
 - Light footprint is a requirement (PRD §6). Do not add a heavy dependency, another UI library or a background polling loop without measuring the cost.
 - Run one worker job at a time. Cancelling a job kills the whole process tree.
-- The hands work in the background: no pointer, no focus. `hands.rs`, not the model, decides which actions ask the user; when in doubt, ask. Only a press on a Manox button is a yes.
+- The hands work in the background: no pointer, no focus. `hands.rs`, not the model, decides which actions ask the user: only those that are hard to undo (buy, send, delete, access, install). Ordinary ones do not ask. Only a press on a Manox button is a yes.
 - Do not write application code until the user explicitly says to start.
 - Docs after a change: update the affected doc (PRD, ARCHITECTURE, DESIGN or ROADMAP) when behaviour or structure changes. Add a dated entry to `docs/LOG.md` describing what was requested, what shipped and how it was verified, in the same commit or the next one.
 - Use English for code, comments and docs. User-facing strings are localised, with Russian first.

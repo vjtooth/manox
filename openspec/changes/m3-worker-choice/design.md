@@ -9,7 +9,7 @@ M2 left these parts to build on:
 - `manox --mcp-hands`: the MCP server with `open_app`, `windows`, `look`, `picture`, `press`, `write`, `key`, `scroll`. It decides what needs permission and asks the core through `workers/ask.rs` (`MANOX_ASK`, up to 70 s per call). After a no it only looks.
 - `Jobs` holds one fixed worker; `voice.rs` creates it as `Claude`. `worker_consent` is one flag, and its text names Anthropic.
 
-Checked on 2026-12-27 against `main` at `5ffd05a` (PR 4 and PR 8 merged). PR 9, which changes the rules for questions, is still open; it does not touch the parts above.
+Checked on 2026-12-27 against `main` at `5ffd05a` (PR 4 and PR 8 merged). PR 9 and PR 12, merged since, changed only the rules for questions, not the parts above.
 
 **Decided by the owner on 2026-12-27**, together with the approval of this plan:
 
