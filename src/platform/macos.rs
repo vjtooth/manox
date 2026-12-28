@@ -38,6 +38,13 @@ impl Drop for ProcessTree {
     }
 }
 
+/// Whether the process at the other end of a loopback connection runs this executable.
+/// shortcut: always no, so the hands neither ask nor open anything here, until M4 brings them to
+/// macOS: then over a Unix socket, whose `LOCAL_PEERPID` and `proc_pidpath` name the program.
+pub fn is_this_program(_peer: std::net::SocketAddr, _own: std::net::SocketAddr) -> bool {
+    false
+}
+
 /// This executable as the launcher of `target`. For the core only.
 pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
     let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
@@ -90,7 +97,7 @@ impl crate::hands::Desktop for NoDesktop {
 }
 
 pub fn desktop() -> Result<NoDesktop, String> {
-    Err("only open_app works on macOS so far".into())
+    Err("the hands do not work on macOS so far".into())
 }
 
 #[cfg(test)]

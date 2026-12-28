@@ -50,7 +50,7 @@ src/
   talker/          Gemini Live client: protocol.rs (setup, messages, parser),
                    session.rs (connect, pump, reconnect with resumption handle, backoff), selftest.rs
   jobs.rs          orchestrator: one job at a time, states, steps, cancel, timeout
-  workers/         mod.rs (trait Worker, rules, step texts), claude.rs (process, flags, stream to steps), ask.rs (questions and app starts from the hands), selftest.rs
+  workers/         mod.rs (trait Worker, rules, step texts), claude.rs and codex.rs (process, flags, stream to steps), ask.rs (questions and app starts from the hands), selftest.rs
   hands.rs         the worker's MCP server (`--mcp-hands`): tools, rules for questions, trait Desktop
   launcher.rs      what `open_app` may start (`--launch`)
   voice.rs         controller on its own actor thread: listening on/off, push-to-talk, consent and key checks,
@@ -68,7 +68,7 @@ licenses/          notices of adapted code (Freefall, MIT); an installer must sh
 scripts/           render-scenes.sh
 ```
 
-Planned for M3: `workers/codex.rs` and `workers/helium.rs`.
+Planned for M3: `workers/helium.rs`.
 
 Surfaces:
 
@@ -131,16 +131,17 @@ Planned: `open_app(name)` for the fast path (§6).
 | Worker | Process | Notes |
 |---|---|---|
 | Claude Code | one `claude -p` per job, flags below, run in `<app data>/work` | Start to first tool call: about 1.5 s. No warm process: it would cost about 150 MB all the time and save 0.6 s |
-| Codex | `codex exec --json` (app-server mode once verified), with the hands in its config | M3. Uses the user's subscription |
+| Codex | one `codex exec --json` per job, flags below, run in `<app data>/work` | Start to first tool call: 6 to 8 s. Uses the user's subscription. Until the choice in Settings exists it runs only through `--selftest worker --worker codex` |
 | helium | built-in agent loop in Rust: OpenRouter chat completions, tools = the list of the hands | M3. No external CLI; cheapest and fastest per step |
 
 Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-json --output-format stream-json --tools "" --allowedTools mcp__manox --permission-mode dontAsk --mcp-config mcp.json --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence --append-system-prompt <rules>`.
 
-- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain ASCII host (other alphabets as `xn--`, because their letters can look the same), never a path, arguments, a shell, a system tool or any console program. The hands only check the target and ask; the core checks it again and starts the app (`--launch`), so the app is outside the job's process tree and survives it. The start may take 60 s. `--launch` works in the system directory (`/` on macOS), or not at all: Windows also looks for a bare name in the current directory, and in the one Manox was started from or in `<app data>/work` a download or a process of the job could have put a program of that name.
+- The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain ASCII host (other alphabets as `xn--`, because their letters can look the same), never a path, arguments, a shell, a system tool or any console program. The hands only check the target; the core checks it again, asks where a question is needed and starts the app (`--launch`), so the app is outside the job's process tree and survives it. The start may take 60 s; after that the worker is told that the app may still appear and must not be opened again. `--launch` works in the system directory (`/` on macOS), or not at all: Windows also looks for a bare name in the current directory, and in the one Manox was started from or in `<app data>/work` a download or a process of the job could have put a program of that name.
 - `--setting-sources ""` keeps the user's hooks, plugins and skills out. The worker uses the user's own sign-in and gets no keys from Manox.
-- Stream mapping (`workers/claude.rs`, with the step texts of `workers/mod.rs`): tool calls and assistant text become Russian step lines of at most 80 characters; typed text is not repeated. The `result` message ends the job.
+- Codex flags (0.180.0): see `workers/codex.rs` and design decision 2 of `m3-worker-choice`. Codex has no switch for "no tools": each one is switched off by name (a name it does not know stops the start), the sandbox is read-only, and an event, item or tool that `codex.rs` does not know, or a line that is no JSON, ends the job. A message marked `commentary`, or one before a later call of the hands, is a step and not the result. What cannot be switched off: `exec`, a script without files and network that calls the other tools, `wait`, and `send_message_to_user_async`. A call inside `exec` that Codex itself refuses, such as a file change, leaves no event.
+- Stream mapping (`workers/claude.rs`, with the step texts of `workers/mod.rs`): tool calls and assistant text become Russian step lines of at most 80 characters; typed text is not repeated. The `result` message ends the job. A line of more than 32 MB ends it too.
 
-**Hands** (`hands.rs`, `platform/windows/hands.rs`). `manox --mcp-hands` is an MCP server on stdio that Claude Code starts, so it is in the job's process tree and dies with it. Tools: `open_app`, `windows`, `look` (texts and numbered controls of one window), `picture` (one window as a JPEG), `press`, `write`, `key`, `scroll`.
+**Hands** (`hands.rs`, `platform/windows/hands.rs`). `manox --mcp-hands` is an MCP server on stdio that the worker starts, so it is in the job's process tree and dies with it. Tools: `open_app`, `windows`, `look` (texts and numbered controls of one window), `picture` (one window as a JPEG), `press`, `write`, `key`, `scroll`.
 
 - **Background.** It uses UI Automation patterns and the edit messages of native text fields. The pointer never moves. Chromium brings its window forward on `write`, `key` and `scroll`; the window that was in front gets its place back after about 60 to 120 ms, and keys typed in that moment can go astray.
 - **Not possible:** keyboard shortcuts, clicks by position, and apps that offer nothing to UI Automation.
@@ -158,8 +159,8 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - replacing more than 200 characters, text in card or IBAN fields, Enter where it sends a message, submits a checkout or sign-in or runs a command of the desktop shell, and Delete outside text.
 
   The question names the site, the outermost foreign frame and the frame with the control, or the window and its program. If there are further sites around the control, it says so. Quotes, control and invisible characters are removed from foreign text. After the yes the control must be unchanged: name, role, dialog, text and site. A key goes out only while the control has the focus, because a page can pass the focus on. What this rule lets through stands in the risks of the design of `m2-hands` (`openspec/changes/archive/2026-12-28-m2-hands/design.md`).
-- **The way of a question** (`workers/ask.rs`): the hands connect to a loopback port of the core, the same as for starting an app, and send a random token, which is only in the environment of the worker and the hands, not of the apps they open. The question goes through `Progress::Ask` and `Jobs` to the capsule and the panel. Every question has a number, and an answer to another number is ignored. A yes counts only 500 ms after the question appeared, so a click already on its way does not approve anything. `mcp.json` sets the time limit of a tool call to that of the job: a call that Claude Code had given up could otherwise act on a late yes. No answer within 60 s, a cancelled job or any error is a no. After a no the hands refuse everything but looking until the job ends.
-- **macOS:** only `open_app` until M4.
+- **The way of a question** (`workers/ask.rs`): the hands connect to a loopback port of the core, the same as for starting an app. The worker knows the port, so the port is no secret and there is no token: the core asks Windows which process holds the other end and answers only its own executable. The worker, or a shell it had started, gets no answer. The question before an address is opened comes from the core itself (`hands::question_open`), so the address that opens is the one the user read. The question goes through `Progress::Ask` and `Jobs` to the capsule and the panel. Every question has a number, and an answer to another number is ignored. A yes counts only 500 ms after the question appeared, so a click already on its way does not approve anything. `mcp.json` sets the time limit of a tool call to that of the job: a call that Claude Code had given up could otherwise act on a late yes. No answer within 60 s, a cancelled job or any error is a no. After a no the hands refuse everything but looking until the job ends, and the core remembers it: hands ask it before every action (`may act`), so hands started anew only look too. If the core does not answer, nothing is done, and the worker hears of an error, not of a refusal.
+- **macOS:** no hands until M4. The core cannot tell yet who connects, so it answers nobody and `open_app` does not work either.
 
 `claude` can be npm's `claude.cmd`. Rust then quotes the arguments for `cmd.exe`, the empty ones included; only an argument with a line break would be refused.
 

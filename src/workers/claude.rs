@@ -6,12 +6,12 @@ use std::pin::Pin;
 use std::process::Stdio;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncWriteExt, BufReader};
 use tokio::process::{ChildStdout, Command};
 use tokio::sync::mpsc::UnboundedSender;
 
 use super::ask::{self, Desk};
-use super::{Outcome, Progress, RULES, Worker, clip, tool_step, work_dir};
+use super::{Outcome, Progress, RULES, Worker, clip, next_line, tool_step, work_dir};
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
@@ -72,8 +72,11 @@ async fn run(program: String, task: String, progress: UnboundedSender<Progress>)
 }
 
 async fn read(stdout: ChildStdout, progress: &UnboundedSender<Progress>) -> Outcome {
-    let mut lines = BufReader::new(stdout).split(b'\n');
-    while let Ok(Some(line)) = lines.next_segment().await {
+    let mut stdout = BufReader::new(stdout);
+    while let Some(line) = next_line(&mut stdout)
+        .await
+        .map_err(|_| i18n::worker_long_line(NAME))?
+    {
         let Ok(msg) = serde_json::from_slice::<Value>(&line) else {
             continue;
         };
@@ -117,7 +120,7 @@ fn command(program: &Path, work: &Path) -> Command {
 fn prepare_work_dir() -> std::io::Result<PathBuf> {
     let dir = work_dir()?;
     let config = json!({ "mcpServers": {
-        // Claude Code fills in the variable: the token is never on disk.
+        // Claude Code fills in the variable: the port is another one for every job.
         "manox": {
             "command": std::env::current_exe()?,
             "args": ["--mcp-hands"],
