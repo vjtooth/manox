@@ -422,3 +422,42 @@
 
 - Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
 - Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — M2: ask only before what is hard to undo
+
+- Requested by the owner after trying the build of PR 9 (`8c5eed8`): it still asked all the time, for example to open `www.amazon.de/s?k=tastatur…`. New rule, as in Freefall and Opensky: ordinary actions without a question, a question only before what is hard to undo.
+- Cause, found in the code: a yes for a site lived in the hands process. Every `delegate_task` of the talker starts a new job with a new process and an empty list, so every spoken request asked again.
+- Shipped:
+  - The yes for a site and for a dialog button is gone, with its texts, tests and the scene `capsule-job-confirm-site`. The capsule shows up to 11 rows of a question again.
+  - Silent: sites and pages, presses also with an unknown name, typing, switches, baskets, cookies, dialog buttons, saving, ordinary programs, and going to the checkout.
+  - Every time: buying, ordering, paying; sending and publishing; deleting; terms and subscriptions; signing in, passwords, access, keys, members; downloading, installing and starting files; security in the Windows settings; replacing more than 200 characters; an address that does such a thing by itself.
+  - On a checkout page a button without a name or with an unknown one asks. Delivery, payment method, "Back" and "Next" do not, so a whole order asks once.
+  - The false questions from the review of PR 9 are gone: Google Maps, `/deleteditems`, `vue.js`, `phone-cases`, `mail/u/0`.
+  - Unchanged: terminals, password managers and password fields are refused, the control is checked again after a yes, and after a no the job only looks.
+- `AGENTS.md` said "when in doubt, ask". It now states the new rule.
+- Questions per task in `hands_ask_seldom_in_real_tasks`, the same in English, Russian and German: three products into the basket 0, price filter 0, reading a site 0, video search 0, a Notepad document saved under a new name 0, a mail 1, an order 1. The names of the controls are typical ones, not read from live sites.
+- The risk that grew: a harmful page can mislead the worker to press ordinary buttons and to send text it has read to a site, without a question. Text in an address is not checked, because the hands do not know which sites the user named. All limits are in the risks of the design.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 101 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: the new rule in a real browser and on macOS. The owner has a build to try (task 8.8).
+
+## 2026-12-27 — M2: findings of the reviews of PR 12
+
+- Requested: fix the findings of the correctness and the security review of PR 12, without new questions on ordinary actions.
+- Now asks:
+  - Explorer: "Firefox Setup 120.0" is no document. The type Explorer tells decides, so `report.pdf.exe` with a hidden ending asks, also through "Open" or Enter on the list. A file named "cancel" is judged like any other.
+  - "Запуск от имени администратора"; "Ich stimme den AGB zu"; granting access in Russian and German; arrow keys in a list that chooses who gets access.
+  - Sign-in pages such as `/login.php`, `/log-in`, `/anmelden`, login.live.com and passport.yandex.ru.
+  - More names that order, publish, delete or upload, such as "Сделать заказ", "Comment", "Repost" and "Move to trash"; "Reply" on web pages except web mail; Enter in a field for a newsletter; "Get" in the Microsoft Store; the firewall in the control panel.
+- No longer asks: cookie choices such as "Confirm my choices"; "Save", pickup, a billing address, "+" and "-" at a checkout; emptying a basket or taking something out of it; folders and documents in Explorer, if it tells the type.
+- Where the two goals met, the question stays: "OK" at a checkout (it can be the last step of a payment), the cookie names at a checkout or a sign-in, "Очистить корзину" (it also empties the trash of a cloud drive), and names such as "Save and place order".
+- Not changed, as requested: long links, long addresses, Enter in a browser field of several lines.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 103 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Examples in three languages in `hands_*`.
+- Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M2: last findings of the reviews of PR 12
+
+- Requested: the last corrections before the merge; the reviews found nothing that blocks it.
+- Now asks: a file in Explorer with a type the lists do not know, such as an Excel add-in shown as `report.pdf`; Enter on a file while a program is selected too; "In Papierkorb verschieben"; "Подтвердить выбор" on a page that gives access; the buttons of the dialogs of Explorer for permissions, sharing and BitLocker, except "Cancel" and "Close".
+- No longer asks: buttons in folders such as "Быстрый доступ" or "Безопасность", because only the titles of the firewall and BitLocker count in a folder window; a local disk; "Delete from cart" and "Aus dem Warenkorb löschen" on web pages; "Удалить из корзины" on a page whose path names a basket. In the trash of a cloud drive it still asks, also under an address such as `/trash/cart`.
+- Corrected in the risks: if Explorer tells no type, `report.pdf.exe` shown as `report.pdf` opens without a question.
+- Verified on Windows 11: the full local CI on the final code: `cargo test` 104 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).

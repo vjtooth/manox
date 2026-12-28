@@ -75,7 +75,8 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 8.4 Check by hand: a voice task with a question, "Разрешить" and "Нет" in the real capsule, typing in another window meanwhile. Done by the owner 2026-12-27 on the build of main `5ffd05a`, with a spoken task over Ctrl+Alt+Space, and also without an answer for 60 s: all passed.
 - [x] 8.5 Run `manox --selftest worker` 10 times with the new hands: at least 9 pass. Done 2026-12-27 on the code of `0d93f7f`: 10 of 10.
 - [x] 8.6 Close the findings of the security and correctness reviews of PR 4. Verify with `cargo test hands_`, `jobs_`, `ui_`, and live on a test page in Edge, a harmless download, the terminal of VS Code, and a late answer with the real Claude Code.
-- [x] 8.7 Fewer questions: one yes per site for ordinary actions. Verify with `cargo test hands_`, which counts the questions of real tasks in three languages, and with the scene `capsule-job-confirm-site`. Open: a live run by the owner.
+- [x] 8.7 Fewer questions: Manox asks only before what is hard to undo. Verify with `cargo test hands_`, which counts the questions of real tasks in three languages. The first version, one yes per site (PR 9), did not help the owner, because every spoken task is a new job.
+- [ ] 8.8 A live run of the new rule by the owner: basket, mail, order up to the last button, Notepad. In Explorer: folders and documents open without a question, a program and a shortcut ask, also with "Open" and with hidden endings.
 
 ## Workflow follow-up
 
