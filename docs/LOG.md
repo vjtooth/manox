@@ -649,5 +649,7 @@
 - Changed after the third review of PR 15 (`7be1e7e`). It found the rule for later jobs wider than agreed:
   - It holds now only for hosts that really stand in the web answers of the session or their sources. Before, any host in the task that the user had not said turned it on, also "youtube.com" or "report.docx".
   - The question for the address bar names a web search with its words, or a file. A relative path is no site. The yes for a site is kept only after the whole action was allowed.
+  - Hosts are also read from the answer as the talker gets it, without brackets: "evil[.]example" reaches it as a host.
+- Live session of task 2.4, allowed by the owner: text turns to the real voice model and the real search, with a worker that only notes its task. Five of five routes right; the answer about keyboards came after 21.6 s, the weather after 9.8 s. One more sentence against the second phrase did not help, so the instruction stays. About $0.14. Table in design, "Live session with the code of the app".
   - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
-- Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 5.1.
+- Not checked: the new functions with speech and sound, a job of the real worker with found text, the size of the exe, macOS. Open tasks: 2.1 (rest) and 5.1.

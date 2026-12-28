@@ -71,6 +71,23 @@ The voice model with the functions and the instruction of decision 4:
 - In four of the five turns with a function call it said a second phrase after the answer of the function ("Секунду, жду результаты поиска"). Answering with `scheduling: SILENT` is no cure: in the second session the search then began without a word.
 - Not checked: speech instead of text, a real report while someone speaks, and errors.
 
+### Live session with the code of the app
+
+2026-12-28, text turns to the real voice model, the real search, the actor and the job queue of Manox, and a worker that only notes its task. No sound, no microphone, no browser.
+
+| Turn | Route | First sound | Answer | Search |
+|---|---|---|---|---|
+| "Поищи информацию про лучшие геймерские клавиатуры, которые продаются в Германии" | `web_search` | 0.3 s | search done 21.2 s, spoken 21.6 s | $0.029, 8 queries, 28 sources |
+| "Какая сейчас погода в Берлине?" | `web_search` | 0.4 s | search done 9.5 s, spoken 9.8 s | $0.011, 4 queries, 4 sources |
+| "Сколько будет семнадцать умножить на шесть?" | none, right answer | 0.3 s | 0.3 s | none |
+| "Найди официальный сайт компании Keychron и потом открой его" | one `delegate_task` with `search` | 0.3 s | worker starts at 5.2 s with the found text, site rule on | $0.005, 2 queries, 8 sources |
+| "Открой ютуб" | `delegate_task` "Открой YouTube" | 0.3 s | worker starts at 0.5 s, site rule off | none |
+
+- Five of five right, one sample each. The line "Поиск Google" was there after both searches by voice. No worker started for them.
+- After both `web_search` calls it said a second phrase.
+- One more sentence against that ("После ответа started от инструмента молчи: подтверждение уже прозвучало, вторая фраза не нужна.") was compared in two more sessions with four search requests each and a made-up answer. Without the sentence there was no second phrase in four turns, but one search was started twice. With it there were two, and one of them gave a result from memory before the report. The instruction stays as it is.
+- Together about $0.14: $0.045 for the searches, the rest for the three voice sessions at the prices of the PRD, which are not verified with Google. The 14 Google queries are within the free amount.
+
 ### Google's terms
 
 [Gemini API Additional Terms of Service](https://aistudio.google.com/docs/terms#use-restrictions2), effective March 23, 2026:
@@ -200,7 +217,7 @@ The last open points are a reading of the text, not legal advice. The plan accep
      - In always-listening mode all words the microphone hears count as the owner's, also those of a video.
      - A field outside of a dialog that is changed with keys and opened with a button next to it.
      - A local page opened outside of Explorer, for example in the file dialog of a program, and documents that load something from the net themselves (Word, PDF).
-     - A job without `search` with a host that the voice model worked out from the name of a shop in an earlier answer: it opens without a question. The same for a host with letters outside ASCII, and for a site from the report of a worker that had no search.
+     - A job without `search` with a host that the voice model worked out from the name of a shop in an earlier answer: it opens without a question. The same for a subdomain of a host from an answer, for a host with letters outside ASCII, and for a site that stands only in the report of a worker.
      - A host without a scheme and without a path in a field whose name does not speak of an address.
      - An address put together from parts, such as a formula in Excel.
    - **More questions than one might expect:** a site named only by its brand ("на Амазоне") or in an earlier turn asks.
@@ -226,7 +243,8 @@ Measured at `medium`: **23 to 24 s for the keyboards, 8 s for the weather**, plu
 ## Risks / Trade-offs
 
 - [The key loses the paid tier] → The search stops and says so. Everything else goes on.
-- [A second phrase after the confirmation] → Harmless, but chatty. Task 2.4 tries one more sentence in the instruction; `SILENT` can swallow the confirmation.
+- [A second phrase after the confirmation] → Harmless, but chatty. One more sentence in the instruction did not help ("Live session"); `SILENT` can swallow the confirmation.
+- [Known sites among the sources] → A search can have youtube.com among its sources, as in the live session. If the voice model then writes "youtube.com" into a later task and the owner said only the name, Manox asks. "Открой YouTube" without the address does not ask.
 - [Slower than the search in the voice model, also for the weather] → Chosen by the owner: one way, better answers. The voice confirms at once.
 - [The answer is wrong or a price is old] → Seen: two prices for one keyboard within minutes. The sources stand below it. The instruction asks to name gaps.
 - [The talker answers from memory instead of searching] → The voice does not tell, but there is no row and no entry. Probe and task 5.1 count it.

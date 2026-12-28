@@ -179,7 +179,7 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - in always-listening mode all words the microphone hears count as the user's, also those of a video;
   - a field outside of a dialog that is changed with keys and opened with a button next to it;
   - a local page opened outside of Explorer, for example in the file dialog of a program, and documents that load something from the net themselves (Word, PDF);
-  - a job without `search` with a host that the talker worked out from the name of a shop in an earlier answer, with a host outside ASCII, or with a site from the report of a worker that had no search;
+  - a job without `search` with a host that the talker worked out from the name of a shop in an earlier answer, with a subdomain of a host from an answer, with a host outside ASCII, or with a site that stands only in the report of a worker;
   - a host without a scheme and without a path in a field whose name does not speak of an address;
   - an address put together from parts, such as a formula in Excel.
 

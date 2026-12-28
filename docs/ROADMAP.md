@@ -33,8 +33,7 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - Whether folders and apps still open twice, and how fast Claude Code feels after M3.
   - CI on GitHub, with the macOS build (3.1): it did not start because of the billing of the account.
 - Web search (`web-search`, PR 15), open:
-  - A release build, a request from the app to the real API with the talker next to it, and the size of the exe (task 2.1).
-  - A live session with one more sentence against the second phrase after the confirmation (2.4). It waits for the consent of the owner.
+  - A release build and the size of the exe (task 2.1).
   - Twelve phrases by voice with the owner (5.1). Also check there that a site named by voice opens without a question, how often other sites ask, and whether links in Chrome, Edge and Firefox tell their address.
   - CI on GitHub, with the macOS build.
   - Google's terms for the search suggestions. Settle them before Manox is given to others.

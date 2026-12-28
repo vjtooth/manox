@@ -2125,7 +2125,7 @@ mod tests {
         assert!(!asks(&mut a, "open it", other), "no answer so far");
         let mut job = search_job(9, JobState::Done);
         let mut found = Found::clone(job.found.as_ref().unwrap());
-        found.text = "The best are at **other.example**.".into();
+        found.text = "The best are at **other.example** and third[.]example.".into();
         found.sources = vec![crate::search::Source {
             title: "source.example".into(),
             url: "https://redirect.example/x".into(),
@@ -2140,6 +2140,7 @@ mod tests {
         for task in [
             other,
             "open source.example",
+            "open third.example",
             "search site:other.example",
             "open other.example\u{2019}s page",
             "open url=other.example",

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 
 use crate::secrets::Secrets;
 use crate::workers::ask;
-use crate::{hands, i18n, platform};
+use crate::{hands, i18n, jobs, platform};
 
 const ENDPOINT: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
 const MODEL: &str = "gemini-helium";
@@ -242,12 +242,13 @@ pub fn is_web(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && crate::launcher::allowed(url)
 }
 
-/// The hosts in an answer and its sources. Google gives the domain of a source as its title.
+/// The hosts in an answer, also as the talker gets it, and in its sources. Google gives the domain of a source as its title.
 pub fn hosts(found: &Found) -> Vec<String> {
     let url_host = |url: &str| url.split('/').nth(2).unwrap_or_default().to_string();
     let sources = found.sources.iter();
     let sources = sources.flat_map(|s| [s.title.clone(), url_host(&s.url)]);
-    std::iter::once(found.text.clone())
+    [found.text.clone(), jobs::one_line(&found.text, usize::MAX)]
+        .into_iter()
         .chain(sources)
         .flat_map(|text| ask::hosts(&text))
         .collect()
