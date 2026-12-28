@@ -42,7 +42,7 @@ Settings SHALL show the app version (semantic version), and `manox --version` SH
 - **THEN** the version, for example "Manox 1.0.0", is visible
 
 ### Requirement: External dependencies not bundled
-Installers SHALL NOT include DeskDive, Claude Code or Codex. When DeskDive is missing, the panel SHALL show a notice with a link to DeskDive's install instructions.
+Installers SHALL NOT include DeskDive or Claude Code. When DeskDive is missing, the panel SHALL show a notice with a link to DeskDive's install instructions.
 
 #### Scenario: Fresh machine
 - **WHEN** Manox runs on a machine without DeskDive

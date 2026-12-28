@@ -49,7 +49,6 @@ An error wins, then an open question, then the voice, then the job. With animati
 - **Settings**:
   - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;
   - talker model (default `gemini-live-1`) and voice;
-  - worker: Claude Code | Codex | helium;
   - hotkey, push-to-talk or always-listening, headphones mode;
   - theme and capsule position.
 

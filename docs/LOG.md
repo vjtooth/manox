@@ -582,6 +582,40 @@
 - Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
 
+## 2026-12-28 — Plan: Codex goes, helium waits for a decision
+
+- Requested by the owner after a try of a build with Codex: "сначала делал долго, потом делал не то" (first it was slow, then it did the wrong thing). Remove Codex at once. Plan only, no code.
+- Found in the traces of the try and in earlier runs: two tasks, both on Codex, in about 100 s. Median time to the first action 7.5 s against 1.3 s with Claude Code, and 2.9 s against 1.0 s between two actions. No record shows what Codex did wrong, because neither Codex nor Manox kept one.
+- Shipped, in `m3-worker-choice`: the removal of Codex with an old `settings.json` that still loads; what stays for Claude Code and what one worker makes unnecessary; a small job log without content; helium as an open decision with the recommendation to postpone it.
+- Until the removal is merged, the other docs still describe Codex; they change together with the code.
+- Verified: `openspec validate --all --strict`. No build and no live run.
+
+## 2026-12-28 — Plan: helium postponed, job log confirmed
+
+- Decided by the owner: helium as a worker is postponed, and the job log without content is added.
+- Shipped, plan only: groups 3 and 4 with their specs left `m3-worker-choice`; the settings `worker` and `helium_model` and the setter for the worker go together with Codex; the job log stays group 6, a pull request of its own. ROADMAP names helium as postponed, with the reason.
+- Verified: `openspec validate --all --strict`. No code.
+
+## 2026-12-28 — Codex removed, Claude Code is the only worker (`m3-worker-choice` 2.6 to 2.8, 5.1)
+
+- Requested: remove Codex completely, as planned above, after PR 14 was merged. The job log is not part of it.
+- Shipped:
+  - The adapter, its recorded stream, its texts and tests, and the option `--worker` of the self-test are gone, and so is the setter for the worker in `Jobs`.
+  - The settings `worker` and `helium_model` are gone. An old `settings.json` that names Codex loads without a warning and keeps the rest. A consent for Claude Code still counts; one for Codex does not.
+  - README, AGENTS, PRD, ARCHITECTURE, DESIGN, ROADMAP and the plans of M4 and M5 name Claude Code only. `hands.rs`, `workers/ask.rs` and `platform/` are unchanged, and so is all of PR 14.
+- Verified on Windows 11, locally on `9de9dde`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 120 passed with and without `ui-check` (10 tests of the removed code less, 2 new) and the launch test, build, all 33 scenes rendered. After that only docs changed. `openspec validate --all --strict` passes on the final state.
+- Not run: `diagnose`, `selftest voice` and the live runs of `selftest worker` (task 2.9 stays open for them), because the owner is using this computer. macOS is not compiled, because the workflows on GitHub do not start. No look at the scene images: the UI did not change.
+
+## 2026-12-28 — Codex removed: findings of the two reviews (PR 17)
+
+- Requested: fix four small findings; neither review found a blocker.
+- Shipped:
+  - `--selftest worker` refuses an argument it does not know, such as `--worker codex`, with its usage and exit code 2. Before, it started a real job.
+  - A test cancels a job through a made-up `claude.cmd` with a child process, as the removed test for Codex did. It runs in a temporary directory, so it does not touch the `mcp.json` of an installed Manox; for that `run` in `claude.rs` is split in two.
+  - A delta for `diagnostics` in `m3-worker-choice`: without Claude Code the check fails, and the self-test runs Claude Code. ARCHITECTURE and the plan of M4 no longer mention a switch of the worker.
+- Verified on Windows 11, locally on `2b17d9d`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 122 passed with and without `ui-check` and the launch test, build, all 33 scenes rendered, `openspec validate --all --strict` 14 of 14. After that only this entry was added.
+- Not run: the same as in the entry above.
+
 ## 2026-12-28 — Plan: live scenarios (OpenSpec `live-scenarios`)
 
 - Requested by the owner: "you must learn to run tests so that you learn to improve the application yourself". A plan for runs on real windows with the real Claude Code, checked by code; no code yet.

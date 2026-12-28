@@ -42,25 +42,11 @@ pub const SELFTEST_TOTAL: &str = "всего";
 
 pub const DIAG_CLAUDE_ERROR: &str = "Claude Code не запускается";
 
-pub fn worker_missing(name: &str) -> String {
-    format!("{name} не найден")
-}
-pub fn worker_start(name: &str) -> String {
-    format!("{name} не запускается")
-}
-pub fn worker_no_json(name: &str) -> String {
-    format!("{name} прислал строку не в формате JSON, задача остановлена")
-}
-pub fn worker_long_line(name: &str) -> String {
-    format!("{name} прислал слишком длинную строку, задача остановлена")
-}
-pub fn worker_crashed(name: &str) -> String {
-    format!("{name} завершился без результата")
-}
+pub const WORKER_MISSING: &str = "Claude Code не найден";
+pub const WORKER_START: &str = "Claude Code не запускается";
+pub const WORKER_LONG_LINE: &str = "Claude Code прислал слишком длинную строку, задача остановлена";
+pub const WORKER_CRASHED: &str = "Claude Code завершился без результата";
 pub const WORKER_CLAUDE_LOGIN: &str = "Войдите в Claude Code: запустите claude и выполните /login";
-pub const WORKER_CODEX_LOGIN: &str = "Войдите в Codex: выполните в терминале codex login";
-pub const WORKER_CODEX_FOREIGN: &str =
-    "Codex использовал посторонний инструмент, задача остановлена";
 pub const WORKER_NO_HANDS: &str = "Управление компьютером не запустилось";
 pub const WORKER_WORK_DIR: &str = "Не удалось создать рабочую папку";
 pub const WORKER_FAILED: &str = "Не удалось выполнить задачу";
