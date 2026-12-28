@@ -548,3 +548,11 @@
 - Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
 - Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — Plan: Codex goes, helium waits for a decision
+
+- Requested by the owner after a try of a build with Codex: "сначала делал долго, потом делал не то" (first it was slow, then it did the wrong thing). Remove Codex at once. Plan only, no code.
+- Found in the traces of the try and in earlier runs: two tasks, both on Codex, in about 100 s. Median time to the first action 7.5 s against 1.3 s with Claude Code, and 2.9 s against 1.0 s between two actions. No record shows what Codex did wrong, because neither Codex nor Manox kept one.
+- Shipped, in `m3-worker-choice`: the removal of Codex with an old `settings.json` that still loads; what stays for Claude Code and what one worker makes unnecessary; a small job log without content; helium as an open decision with the recommendation to postpone it.
+- Until the removal is merged, the other docs still describe Codex; they change together with the code.
+- Verified: `openspec validate --all --strict`. No build and no live run.
