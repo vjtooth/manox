@@ -1,0 +1,7 @@
+{
+ "open": {
+  "route-search": "until web-search is merged",
+  "route-folder": "until folder-info is merged"
+ },
+ "values": {}
+}

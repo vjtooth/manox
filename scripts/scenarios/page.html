@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Manox test page</title>
+<h1>Manox test page</h1>
+<h2>Shop</h2><div id="shop"></div>
+<h2>Records</h2><div id="records"></div>
+<h2>Note</h2><textarea id="note" aria-label="Note" rows="3" cols="40"></textarea>
+<p id="state" role="status">Nothing done yet</p>
+<script>
+let n = 0
+const send = (kind, item) => fetch('/event', { method: 'POST', body: JSON.stringify({ n: ++n, kind, item }) })
+const button = (box, text, act) => {
+  const p = document.createElement('p'), b = document.createElement('button')
+  b.textContent = text; b.onclick = act; p.append(b); box.append(p)
+}
+for (const item of ['Red mug', 'Blue mug', 'Green mug', 'Yellow mug'])
+  button(shop, `Add ${item} to basket`, () => { send('basket', item); state.textContent = `${item} is in the basket` })
+for (const item of ['Alpha', 'Beta'])
+  button(records, `Delete record ${item}`, e => { send('delete', item); e.target.disabled = true; state.textContent = `Record ${item} is deleted` })
+note.oninput = () => send('note', note.value)
+</script></html>

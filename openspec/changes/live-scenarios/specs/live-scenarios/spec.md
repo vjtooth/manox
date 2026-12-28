@@ -7,7 +7,7 @@ Lets an agent check Manox on real windows with the real models while the owner i
 ## ADDED Requirements
 
 ### Requirement: One command
-`manox-cli --scenarios` SHALL run a fixed list of scenarios without a microphone and without a person, and report each one. The exit code SHALL be 0 when all are good, 1 when one is wrong or worse, 2 for wrong usage and 3 when the run is incomplete.
+One command SHALL run a fixed list of scenarios with a given build of Manox, without a microphone and without a person, and report each one. The exit code SHALL be 0 when all are good, 1 when one is wrong or worse, 2 for wrong usage and 3 when the run is incomplete.
 
 #### Scenario: Complete run
 - **WHEN** the owner is away and every scenario is right and within its limits
@@ -17,12 +17,19 @@ Lets an agent check Manox on real windows with the real models while the owner i
 - **WHEN** a program of a scenario is already open
 - **THEN** that scenario is reported as `in use` and the command exits with 3, or with 1 if another one is wrong
 
-### Requirement: Not in a release
-A release build SHALL NOT contain the scenarios or any way to answer a question of Manox by script.
+### Requirement: Existing build
+The scenarios SHALL work with a build that is given by its path, without building anything. A scenario that this build cannot do SHALL be skipped.
 
-#### Scenario: Release build
-- **WHEN** `--scenarios` is given to a build without the feature
-- **THEN** nothing is run and no question can be answered
+#### Scenario: Older release
+- **WHEN** the path of an older release build is given that cannot name the function of the voice model
+- **THEN** its window scenarios run, and those of the voice model are reported as skipped
+
+### Requirement: No scripted answers in the product
+Manox SHALL NOT contain any way to answer its questions by script. Only the scenarios outside of it do.
+
+#### Scenario: Worker self-test alone
+- **WHEN** `--selftest worker` runs without the scenarios and the hands ask
+- **THEN** the answer is a no
 
 ### Requirement: Checked by code
 The result of a scenario SHALL be decided by code from what happened: requests at the test page, starts, windows, the text of a field, or the function that was called. The statement of a model SHALL NOT count.
@@ -84,7 +91,7 @@ Only an explicit command SHALL change the accepted run. It SHALL refuse a run th
 - **THEN** the accepted run stays as it was and the command says why
 
 ### Requirement: Scripted answers
-The scenarios SHALL answer questions of Manox the way the buttons do. A yes SHALL be given only to an expected question that names the expected object. Every other question SHALL get a no and make the scenario wrong.
+The scenarios SHALL answer the questions of the hands. A yes SHALL be given only to an expected question that names the expected object. Every other question SHALL get a no and make the scenario wrong.
 
 #### Scenario: Yes
 - **WHEN** the task is to delete Alpha and Manox asks about Alpha
@@ -179,7 +186,7 @@ What a run saves or prints SHALL consist of numbers, versions and words from fix
 - **THEN** none of their names is in the saved files or in the output
 
 ### Requirement: Run without paid services
-`--scenarios --fake` SHALL run the window scenarios with a scripted stand-in for Claude Code and the real hands, without a key, a sign-in or the network.
+With `--fake` the command SHALL run the window scenarios with a scripted stand-in for Claude Code and the real hands, without a key, a sign-in or the network.
 
 #### Scenario: New question in the rules
 - **WHEN** a change of the rules makes the hands ask before the basket button

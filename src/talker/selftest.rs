@@ -1,4 +1,5 @@
 //! `manox --selftest voice [--json]`: one headless text turn against Gemini Live. Plays nothing.
+//! `manox --selftest route <text> [--json]`: which function the talker calls for `text`. Calls none.
 
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,7 @@ use serde_json::json;
 use tokio_tungstenite::tungstenite::Message;
 
 use super::protocol::{self, ServerEvent};
-use super::session::{self, Config};
+use super::session::{self, Config, Ws};
 use crate::i18n;
 use crate::secrets::Secrets;
 use crate::settings;
@@ -59,7 +60,72 @@ pub fn run(as_json: bool) -> i32 {
     }
 }
 
-async fn turn() -> Result<Pass, String> {
+/// Returns the process exit code. `args`: what follows `--selftest route`.
+pub fn route(args: &[String]) -> i32 {
+    let (as_json, text) = match args {
+        [text] if !text.starts_with("--") => (false, text),
+        [text, json] if !text.starts_with("--") && json == "--json" => (true, text),
+        _ => {
+            eprintln!("usage: --selftest route <text> [--json]");
+            return 2;
+        }
+    };
+    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let result = rt.block_on(async {
+        tokio::time::timeout(LIMIT, called(text))
+            .await
+            .unwrap_or_else(|_| Err(i18n::SELFTEST_TIMEOUT.into()))
+    });
+    rt.shutdown_background();
+    let ok = result.is_ok();
+    match (result, as_json) {
+        (Ok((call, ms)), true) => {
+            let (name, args) = call.unzip();
+            println!(
+                "{}",
+                json!({"ok": true, "function": name, "args": args, "ms": ms})
+            );
+        }
+        (Ok((call, ms)), false) => {
+            println!("ok    {}: {ms} ms", call.map_or("-".into(), |c| c.0));
+        }
+        (Err(reason), true) => println!("{}", json!({"ok": false, "error": reason})),
+        (Err(reason), false) => println!("fail  {reason}"),
+    }
+    i32::from(!ok)
+}
+
+/// The first function the talker calls for `text`, `None` if it only speaks, and the time to it.
+async fn called(text: &str) -> Result<(Option<(String, serde_json::Value)>, u64), String> {
+    let (mut ws, _) = connect().await?;
+    let sent = Instant::now();
+    ws.send(Message::text(protocol::text_turn(text).to_string()))
+        .await
+        .map_err(|e| e.to_string())?;
+    while let Some(msg) = ws.next().await {
+        let msg = msg.map_err(|e| e.to_string())?;
+        if let Message::Close(f) = &msg {
+            return Err(f.as_ref().map_or("closed".into(), |f| f.reason.to_string()));
+        }
+        let Some(text) = session::text_of(&msg) else {
+            continue;
+        };
+        for ev in protocol::parse(&text) {
+            let call = match ev {
+                ServerEvent::ToolCall { name, args, .. } => Some((name, args)),
+                ServerEvent::TurnComplete => None,
+                _ => continue,
+            };
+            let ms = sent.elapsed().as_millis() as u64;
+            let _ = ws.close(None).await;
+            return Ok((call, ms));
+        }
+    }
+    Err("closed".into())
+}
+
+/// A session with the stored key and the saved model, and how long the connection took.
+async fn connect() -> Result<(Ws, u128), String> {
     let key = tokio::task::spawn_blocking(|| Secrets::os().and_then(|s| s.get("gemini")))
         .await
         .map_err(|_| i18n::DIAG_INTERNAL.to_string())?
@@ -70,10 +136,14 @@ async fn turn() -> Result<Pass, String> {
         .unwrap_or_default();
     let cfg = Config::new(protocol::ENDPOINT, key, &s.model, &s.voice, false);
     let start = Instant::now();
-    let mut ws = session::connect(&cfg, None)
+    let ws = session::connect(&cfg, None)
         .await
         .map_err(|e| format!("{}: {e}", i18n::SELFTEST_REJECTED))?;
-    let connect_ms = start.elapsed().as_millis();
+    Ok((ws, start.elapsed().as_millis()))
+}
+
+async fn turn() -> Result<Pass, String> {
+    let (mut ws, connect_ms) = connect().await?;
     let sent = Instant::now();
     ws.send(Message::text(
         protocol::text_turn(i18n::SELFTEST_PROMPT).to_string(),
@@ -114,4 +184,15 @@ async fn turn() -> Result<Pass, String> {
         }
     }
     Err("closed".into())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn talker_route_needs_a_text() {
+        for args in [&[][..], &["--json"], &["a", "b"], &["a", "--json", "c"]] {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            assert_eq!(super::route(&args), 2);
+        }
+    }
 }

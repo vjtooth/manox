@@ -26,6 +26,11 @@ Manox is a Windows and macOS desktop app. Gemini Live is the voice that talks wi
 - Docs after a change: update the affected doc (PRD, ARCHITECTURE, DESIGN or ROADMAP) when behaviour or structure changes. Add a dated entry to `docs/LOG.md` describing what was requested, what shipped and how it was verified, in the same commit or the next one.
 - Use English for code, comments and docs. User-facing strings are localised, with Russian first.
 
+## Checking Manox on real windows
+
+Run `python scripts/scenarios/run.py --build <path to a manox-cli.exe>` in the background, `--fake` first (free): it waits until the owner is away and goes on by itself after an interruption.
+Once per change to the hands, the worker or the talker, before the owner is asked to try it; if it was not run, say so. Details: ARCHITECTURE §8.
+
 ## Checking the UI without a screen
 
 The cargo feature `ui-check` adds headless scenes: every capsule phase and every panel tab, prompt and error with fixed sample data (`src/ui/scenes.rs`). They need no display, microphone, key or network, and they never read the keychain or settings.

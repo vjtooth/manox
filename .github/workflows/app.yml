@@ -32,6 +32,8 @@ jobs:
         run: cargo clippy --all-targets --features ui-check -- -D warnings
       - name: tests
         run: cargo test --features ui-check
+      - name: rules of the live scenarios
+        run: python scripts/scenarios/test.py
       - name: build
         run: cargo build --features ui-check
       - name: diagnose prints JSON and exits 1

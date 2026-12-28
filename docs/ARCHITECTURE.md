@@ -61,9 +61,9 @@ src/
   i18n.rs          every Russian string: UI, tray, CLI
   platform/        mod.rs + windows.rs / macos.rs behind #[cfg]: console attach, process trees, app launch;
                    windows/hands.rs implements Desktop with UI Automation
-  bin/manox-cli.rs console-subsystem `manox-cli --diagnose|--selftest voice|worker [--json]`: terminals wait for it and keep its exit code
+  bin/manox-cli.rs console-subsystem `manox-cli --diagnose|--selftest voice|worker|route <text> [--json]`: terminals wait for it and keep its exit code
 licenses/          notices of adapted code (Freefall, MIT); an installer must ship them
-scripts/           render-scenes.sh
+scripts/           render-scenes.sh; scenarios/: live scenarios (§8)
 ```
 
 Surfaces:
@@ -102,7 +102,7 @@ As built in M1; the task tools of M2 are in §4:
 - **Echo control** (`audio/`): in speaker mode microphone chunks are dropped while talker audio plays and for 300 ms after; headphones mode never gates, and `serverContent.interrupted` flushes the playback queue.
 - **Devices**: always the OS default devices. A stream error (WASAPI reports a default-device change or a lost device this way) makes the next 50 ms tick rebuild the streams. A missing microphone or speaker is retried every second and shows "Нет микрофона" / "Нет динамиков"; without a speaker talker audio is dropped, not queued.
 - **Threading**: `voice.rs` runs one actor thread that owns every piece of voice state. The tray, the hotkey and the panel send it messages, and the UI thread never waits for it. The actor may wait for the UI thread (hotkey registration needs the event loop), so the two cannot deadlock, and keychain reads and audio device opens never block the UI. Sessions run on a tokio runtime that `ui::run` creates.
-- **Self-test**: `manox --selftest voice [--json]` (or `manox-cli`) connects with the stored key and the saved model, sends the text turn "Скажи: тест пройден", and passes when audio and a non-empty output transcript arrive within 10 s. It prints `first_audio_ms` and `connect_ms`, plays nothing, and on failure prints the server's close reason (never the key).
+- **Self-test**: `manox --selftest voice [--json]` (or `manox-cli`) connects with the stored key and the saved model, sends the text turn "Скажи: тест пройден", and passes when audio and a non-empty output transcript arrive within 10 s. It prints `first_audio_ms` and `connect_ms`, plays nothing, and on failure prints the server's close reason (never the key). `--selftest route <text> [--json]` sends `text` in the same way and prints the first function the talker calls, with its arguments and the time. It calls nothing.
 
 Planned: `open_app(name)` for the fast path (§6).
 
@@ -172,3 +172,16 @@ Trivial intents ("open Notepad", "open Chrome") skip the worker: the talker call
 ## 7. Known external issues
 
 - The google-genai Python SDK 3.12 used a Live API version that returned HTTP 404. Manox talks to the WebSocket directly and pins `v1beta`.
+
+## 8. Live scenarios
+
+`scripts/scenarios/` (Python, no packages, Windows only until M4) runs fixed tasks with a finished build, old or new, on real windows, and judges them by code. Nothing of it is in the product. Plan and reasons: `openspec/changes/live-scenarios/design.md`.
+
+- **The way of a task:** `run.py` starts `manox-cli --selftest worker` of the build with a `claude` of its own in front of `PATH`. That is `worker.py`: it puts in the task and starts the real Claude Code with the flags and rules of the build. Claude Code gets the hands of the build through a filter, also in `worker.py`. The hands send questions and starts to `run.py` instead of the core.
+- **Not on this way:** `jobs.rs`, the capsule, the buttons, and the check in the core of who asks.
+- **Judged by** requests at a test page (`page.html`, in an Edge with its own profile), starts, new windows, questions and tool names (`judge.py`). `accepted.json` holds the times to compare with. More than 1.5 times slower is worse; `judge.py` has the margins.
+- **`route-` scenarios** send one text to the voice model with `--selftest route` and read which function it calls.
+- **Only while the owner is away:** 5 minutes without input, sound, a full-screen program or a task in their Manox, and an unlocked screen. Any input ends the job at once and closes the windows of the test; the same command goes on with that scenario later.
+- **The owner's windows** are not shown to the worker, and only the program of the scenario can be started. The worker may only read the Explorer window of the empty test folder, so it never reaches the start page.
+- **Files** in `<app data>/scenarios`: the last 50 runs, with numbers and fixed words only.
+- `--fake` replaces Claude Code by a script and costs nothing. `--bad` plays the mistakes; every scenario has to be wrong then. `test.py` tests the rules without windows.
