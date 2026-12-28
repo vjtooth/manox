@@ -63,16 +63,16 @@ class Watch:
         self.mark, self.looked, self.stopped = win.last_input(), 0, threading.Event()
 
     def wait(self):
-        told = None
+        told, said = None, 0
         while self.on:
             signs = {"locked": win.locked(), "full screen": win.full_screen(), "sound": win.sound(),
                      "a task in Manox": win.manox_works()}
             why = self.away.look(time.time(), win.idle_seconds(), signs)
             if not why:
                 break
-            if why != told:
+            if why != told and time.time() - said > 60:
                 say("waiting:", why)
-                told = why
+                told, said = why, time.time()
             if self.deadline and time.time() > self.deadline:
                 return False
             time.sleep(5)
@@ -256,7 +256,11 @@ class Runner:
             ours = {h for h in win.windows() if win.title(h).startswith("Manox test page")} | mine
             in_front = win.user.GetForegroundWindow() in ours
             job.close()
-            shutil.rmtree(BASE / "edge", ignore_errors=True)
+            for _ in range(10):  # its processes need a moment to let go of the files
+                shutil.rmtree(BASE / "edge", ignore_errors=True)
+                if not (BASE / "edge").exists():
+                    break
+                time.sleep(.1)
             if desk:
                 desk.server.close()
             if page:
@@ -297,10 +301,11 @@ class Runner:
             "timeout": 600000}}})
         # The build looks for `claude` on PATH and finds this.
         (work / "bin").mkdir()
-        (work / "bin" / "claude.cmd").write_text(
-            f'@"{sys.executable}" "{HERE / "worker.py"}" claude "{work / "spec.json"}" %*\r\n', encoding="utf-8")
+        # cmd reads the file in an old code page, so the paths come from the environment.
+        (work / "bin" / "claude.cmd").write_text('@"%MX_PYTHON%" "%MX_WORKER%" claude "%MX_SPEC%" %*\n')
         # Its own app data, so it shares no file with the Manox of the owner.
-        env = dict(os.environ, APPDATA=str(work), PATH=f"{work / 'bin'};{os.environ['PATH']}", PYTHONUTF8="1")
+        env = dict(os.environ, APPDATA=str(work), PATH=f"{work / 'bin'};{os.environ['PATH']}", PYTHONUTF8="1",
+                   MX_PYTHON=sys.executable, MX_WORKER=str(HERE / "worker.py"), MX_SPEC=str(work / "spec.json"))
         (work / "record.jsonl").touch()
         # A file, not a pipe: nobody has to read while the job runs. It is deleted below.
         with open(work / "out.json", "wb") as out:
