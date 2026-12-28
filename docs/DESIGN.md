@@ -8,7 +8,7 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 
 | Surface | Purpose | Behaviour |
 |---|---|---|
-| **Capsule** | Live status | Bottom centre, always on top. Hidden while idle, click-through except in the error phase and while it asks a question. Expands to show the current worker step |
+| **Capsule** | Live status | Bottom centre, always on top. Hidden while idle, click-through except in the error phase, while it asks a question and while it shows Google queries. Expands to show the current worker step |
 | **Panel** | Transcript, jobs, settings | Opens from the tray or by clicking the capsule. Closes with Esc |
 | **Tray** | Control | Start/stop listening, open panel, settings, quit |
 
@@ -21,11 +21,13 @@ Requirements: [PRD.md](PRD.md). Visual reference: the Diktor capsule (`00_dev/di
 | Talker speaking | Waveform driven by output level, different tint | Live caption from the output transcript |
 | Worker running | Progress ring and job number | Current step ("Открываю Chrome…") |
 | Waiting for confirm | Amber accent | "Нужно ваше разрешение", the question ("Нажать «Удалить» в окне «Корзина» (explorer)?", on a page "… на сайте example.com?") and the buttons "Разрешить" and "Нет" |
+| Searching | Progress ring | "Ищу: …" with the request and the seconds |
+| Answer of a search | One small line, for as long as the voice sums it up and 10 s longer | "Поиск Google: …" with the first query (a press opens it in the browser), "и ещё N", and "Ответ", which opens the panel at the answer |
 | Error | Red accent | Short reason; click opens the panel |
 
 The phases can overlap: the talker can speak while the worker runs. The worker line stays visible under the caption.
 
-As built: the capsule is hidden while idle without a job (the tray icon shows that Manox runs), 320×44 with one line (a voice phase or a job) and 320×68 with both; a question adds 92 or more, by its length, so that it is never cut. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is pressed. A tap keeps listening until the user stops speaking; holding the hotkey listens until it is released.
+As built: the capsule is hidden while idle without a job (the tray icon shows that Manox runs), 320×44 with one line and 24 more for each further one (voice phase, job, search, Google queries). With the Google queries it is 420 wide. A question adds 92 or more, by its length, so that it is never cut. A job adds ", задача #n: step" to the accessible name. The waveform is five bars (blue while listening, green while speaking); under reduced motion it becomes a static level bar. Accessible names: "Manox: слушаю", "Manox: говорю", and in the error phase the reason itself ("Нет связи", "Нет микрофона", "Нет динамиков", "Нет ключа Gemini"). In push-to-talk mode the capsule stays idle until the hotkey is pressed. A tap keeps listening until the user stops speaking; holding the hotkey listens until it is released.
 
 ### The mark
 
@@ -44,21 +46,21 @@ An error wins, then an open question, then the voice, then the job. With animati
 
 ## 3. Panel
 
-- **Conversation**: user and talker turns from the transcripts, with timestamps. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена"). Settings shows whether consent is given and has "Отозвать согласие", which also stops listening. It shows the same for window contents sent to Anthropic, with "Отозвать согласие на содержимое окон", which also stops the running job. When both disclosures are open, the newer one is shown first.
-- **Jobs**: one row per job, newest first, with its status, elapsed time, result and expandable step log. A bar on the left repeats the state as a colour. The active job has "Отменить", and the question with its two buttons while one is open. Before the first job the panel shows a second disclosure: the text and pictures of windows go to Anthropic.
+- **Conversation**: user and talker turns from the transcripts, with timestamps. A search adds the request, the whole answer, "Источники" and "Поиск Google" with every query; sources and queries are links that open only on a press. Above the tabs: the "Начать/Остановить прослушивание" button, a status line, and the one-time disclosure that audio goes to Google ("Согласен" / "Отмена"). Settings shows whether consent is given and has "Отозвать согласие", which also stops listening. It shows the same for window contents sent to Anthropic, with "Отозвать согласие на содержимое окон", which also stops the running job. When both disclosures are open, the newer one is shown first.
+- **Jobs**: one row per job or web search ("Поиск: …"), newest first, with its status, elapsed time, result and expandable step log. A bar on the left repeats the state as a colour. The active job has "Отменить", and the question with its two buttons while one is open. Before the first job the panel shows a second disclosure: the text and pictures of windows go to Anthropic.
 - **Settings**:
   - keys (Gemini, OpenRouter), stored in the keychain and never shown after saving;
   - talker model (default `gemini-live-1`) and voice;
-  - worker: Claude Code | Codex | helium;
   - hotkey, push-to-talk or always-listening, headphones mode;
   - theme and capsule position.
 
 ## 4. Voice UX
 
 - The talker confirms a delegation in one short phrase and keeps talking. It never says "done" before the worker result arrives.
+- A question to the internet: the talker says at once that it searches, goes on talking, and sums up the answer in two to four sentences. It reads out no addresses.
 - Progress is voiced only at milestones (started, waiting for confirm, finished, failed), not every step. The capsule shows every step.
-- The user keeps the mouse and keyboard during a job. The answer to a question is a press, never a spoken word: speech can come from a video or from the text of a page. No answer within 60 s is a no, and after a no the job only looks and reports.
-- "Стоп", "отмена" and "хватит" cancel the job. A new instruction replaces the current job.
+- The user keeps the mouse and keyboard during a job. The answer to a question is a press, never a spoken word: speech can come from a video or from the text of a page. In a task that began with a search, opening a site that the user did not name is a question too: "Открыть страницу на сайте …?" with its host, "Открыть ссылку «…»" when its address is unknown, "Искать в интернете «…»" or "Открыть файл" for the address bar, "Какой это сайт, проверить не удалось" for an address that cannot be read, or "Открыть веб-страницу с компьютера" for a local page. One yes counts for the site until the task ends. No answer within 60 s is a no, and after a no the job only looks and reports.
+- "Стоп", "отмена" and "хватит" cancel the job and the search; "отмени поиск" only the search. A new instruction replaces the current job, a new search the current search.
 - Russian first. Other locales come later.
 
 ## 5. Accessibility

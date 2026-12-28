@@ -2,27 +2,13 @@
 
 ## ADDED Requirements
 
-### Requirement: Worker choice
-Settings SHALL let the user choose the worker: Claude Code (default), Codex or helium. A change SHALL apply to the next job, and SHALL NOT affect a running job.
+### Requirement: Settings of a removed worker
+A `settings.json` that names a worker Manox does not have, such as `codex`, SHALL load without a warning and with all other settings kept. The next job SHALL run on Claude Code. A consent for such a worker SHALL NOT count for Claude Code.
 
-#### Scenario: Switch to helium mid-job
-- **WHEN** a Claude Code job runs and the user selects helium
-- **THEN** the running job continues on Claude Code, and the next job runs on helium
+#### Scenario: Codex in the file
+- **WHEN** `settings.json` holds `"worker": "codex"` and a consent for Claude Code, and Manox starts
+- **THEN** hotkey, voice and consent are kept, no `settings.json.bak` appears, no message is shown, and the next job runs on Claude Code
 
-### Requirement: Worker readiness shown
-For each worker, Settings SHALL show whether it is ready, with the reason when not: CLI not found, not signed in, or no OpenRouter key. A worker that is not ready SHALL stay selectable. Manox SHALL check this when Settings opens or a worker is selected, not periodically.
-
-#### Scenario: Codex missing
-- **WHEN** `codex` is not installed and the user opens Settings
-- **THEN** the Codex option shows "не найден"
-
-#### Scenario: Codex not signed in
-- **WHEN** `codex` is installed but not signed in and the user opens Settings
-- **THEN** the Codex option shows that a sign-in is needed
-
-### Requirement: helium model id
-Settings SHALL let the user set the OpenRouter model id the helium worker uses. The default is `google/gemini-helium`, and an empty field SHALL mean the default.
-
-#### Scenario: Custom model
-- **WHEN** the user sets the helium model to another OpenRouter model id
-- **THEN** the next helium job requests that model
+#### Scenario: Consent for Codex only
+- **WHEN** the only stored worker consent is for `codex` and a task is delegated
+- **THEN** the panel shows the disclosure for Claude Code before the job starts

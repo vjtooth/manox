@@ -113,10 +113,10 @@ fn key(name: &str, when_missing: Status) -> Outcome {
     }
 }
 
-/// Claude Code is the only worker until M3, so a missing CLI is a failure.
+/// Claude Code is the only worker, so a missing CLI is a failure.
 async fn claude() -> Outcome {
     let Some(program) = resolve_program("claude") else {
-        return (Status::Fail, i18n::worker_missing("Claude Code"));
+        return (Status::Fail, i18n::WORKER_MISSING.into());
     };
     let run = Command::new(program)
         .arg("--version")
@@ -130,7 +130,7 @@ async fn claude() -> Outcome {
             String::from_utf8_lossy(&o.stdout).trim().to_string(),
         ),
         Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
-            (Status::Fail, i18n::worker_missing("Claude Code"))
+            (Status::Fail, i18n::WORKER_MISSING.into())
         }
         Ok(_) => (Status::Fail, i18n::DIAG_CLAUDE_ERROR.into()),
     }

@@ -13,8 +13,9 @@ use crate::{i18n, settings};
 
 pub mod ask;
 pub mod claude;
-pub mod codex;
 pub mod selftest;
+
+pub use ask::Sites;
 
 /// The longest a job may take.
 pub const LIMIT: Duration = Duration::from_secs(600);
@@ -55,6 +56,7 @@ pub trait Worker: Send + Sync {
     fn run(
         &self,
         task: String,
+        sites: Sites,
         progress: UnboundedSender<Progress>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send>>;
 }

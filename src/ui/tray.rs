@@ -154,6 +154,8 @@ mod tests {
                         text: String::new(),
                     }),
                 }),
+                search: None,
+                google: None,
             })
         };
         assert_eq!(face(Phase::Idle, None), Face::Idle);

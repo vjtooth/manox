@@ -7,7 +7,7 @@
 | M0 | Skeleton | The app starts with a tray and a capsule, stores keys in the keychain, and `manox --diagnose` reports mic, keys and the hands |
 | M1 | Voice | A Gemini Live talk loop in Rust works with mic, speaker and push-to-talk, and the transcript appears in the panel |
 | M2 | Hands | The orchestrator and the Claude Code worker run `delegate_task` / `cancel_task` / `task_status`, with progress in the capsule |
-| M3 | Choice | The Codex adapter, the helium loop and the worker picker work |
+| M3 | One safe worker | The core starts apps and asks about addresses itself, Claude Code is the only worker, and a job log without content shows where a job failed |
 | M4 | macOS | The macOS build runs with mic and accessibility permissions, and with the hands on macOS |
 | M5 | Polish | Fast path `open_app`, themes, and installers for both platforms are done |
 
@@ -15,7 +15,7 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 
 ## Open questions
 
-- Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
+- Postponed 2026-12-28 by the owner: helium as a worker. Its speed and accuracy are not measured, each task costs money, and Claude Code does the job. The plan is in git (`5b8c34e`, `m3-worker-choice`).
 - Settled 2026-12-27: Manox has its own hands and does not use DeskDive. The plan of M3 is revised (2026-12-27). The plans of M4 and M5 were written for DeskDive; revise each before it starts.
 - Hands, open: keyboard shortcuts and clicks by position (both need the pointer or the focus), apps that offer nothing to UI Automation, and real apps beyond Notepad and Edge.
 - Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.
@@ -32,6 +32,11 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - At the real desktop (task 3.2), with one start each in the log: Notepad closed and already open; Explorer with a new window and with a tab; a page in a browser that is already open; an app with a splash screen; a cancel during the wait.
   - Whether folders and apps still open twice, and how fast Claude Code feels after M3.
   - CI on GitHub, with the macOS build (3.1): it did not start because of the billing of the account.
+- Web search (`web-search`, PR 15), open:
+  - A release build and the size of the exe (task 2.1).
+  - Twelve phrases by voice with the owner (5.1). Also check there that a site named by voice opens without a question, how often other sites ask, and whether links in Chrome, Edge and Firefox tell their address.
+  - CI on GitHub, with the macOS build.
+  - Google's terms for the search suggestions. Settle them before Manox is given to others.
 - `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.
   - Reconnecting after a network cut takes about 44 s. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client` before the client starts a fresh session.
   - One push-to-talk turn of 24 got neither a transcript nor an answer. The cause is unknown.
