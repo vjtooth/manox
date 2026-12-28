@@ -130,7 +130,8 @@ fn describe(h: HWND) -> Option<Window> {
             IsIconic(h).as_bool(),
         )
     };
-    if title.is_empty() || HIDDEN_CLASSES.contains(&class_of(h).as_str()) {
+    let class = class_of(h);
+    if title.is_empty() || HIDDEN_CLASSES.contains(&class.as_str()) {
         return None;
     }
     // An app that cannot be named cannot be checked either.
@@ -140,6 +141,9 @@ fn describe(h: HWND) -> Option<Window> {
         app,
         title,
         minimized,
+        // SAFETY: a query without arguments.
+        front: unsafe { GetForegroundWindow() } == h,
+        browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
     })
 }
 
@@ -733,7 +737,6 @@ impl Desktop for WinDesktop {
         }
         let window = describe(hwnd(found.window)).ok_or(gone)?;
         let around = self.around(found).map_err(|_| gone)?;
-        let class = class_of(hwnd(found.window));
         let role = role(kind);
         let field = matches!(role, "field" | "combobox" | "document");
         let file_types = if window.app.eq_ignore_ascii_case("explorer") {
@@ -742,6 +745,7 @@ impl Desktop for WinDesktop {
             Vec::new()
         };
         Ok(Target {
+            browser: window.browser,
             window,
             file_types,
             role,
@@ -756,7 +760,6 @@ impl Desktop for WinDesktop {
                 .unwrap_or_default(),
             toggle: pattern::<IUIAutomationTogglePattern>(&found.element, UIA_TogglePatternId)
                 .is_some(),
-            browser: class.starts_with("Chrome_WidgetWin") || class == "MozillaWindowClass",
             page: around.page,
             frames: around.frames,
         })
