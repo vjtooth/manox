@@ -23,7 +23,7 @@ None.
 ### Modified Capabilities
 
 - `desktop-hands`: new requirements for the answer of a start and for calls during the wait.
-- `claude-worker`: the worker instructions gain one rule.
+- `claude-worker`: the worker instructions gain one rule. Codex gets the same instructions.
 
 ## Impact
 

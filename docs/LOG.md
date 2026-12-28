@@ -575,6 +575,13 @@
 - One release build of `bf5cd7a` for the owner's check of repeated opening and of the speed of Claude Code. It was not started here.
 - Not run or checked: the same as in the entry above, also macOS, because the workflows on GitHub still do not start.
 
+## 2026-12-28 — `open-app-wait` archived
+
+- Requested: archive the change after PR 14 was merged (`ed94220`), and keep the checks without a result open.
+- Shipped: the change moved to `openspec/changes/archive/2026-12-28-open-app-wait`. Its delta specs are in `desktop-hands` and `claude-worker`. No code changed.
+- Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.
+
 ## 2026-12-28 — Plan: Codex goes, helium waits for a decision
 
 - Requested by the owner after a try of a build with Codex: "сначала делал долго, потом делал не то" (first it was slow, then it did the wrong thing). Remove Codex at once. Plan only, no code.
@@ -588,3 +595,13 @@
 - Decided by the owner: helium as a worker is postponed, and the job log without content is added.
 - Shipped, plan only: groups 3 and 4 with their specs left `m3-worker-choice`; the settings `worker` and `helium_model` and the setter for the worker go together with Codex; the job log stays group 6, a pull request of its own. ROADMAP names helium as postponed, with the reason.
 - Verified: `openspec validate --all --strict`. No code.
+
+## 2026-12-28 — Codex removed, Claude Code is the only worker (`m3-worker-choice` 2.6 to 2.8, 5.1)
+
+- Requested: remove Codex completely, as planned above, after PR 14 was merged. The job log is not part of it.
+- Shipped:
+  - The adapter, its recorded stream, its texts and tests, and the option `--worker` of the self-test are gone, and so is the setter for the worker in `Jobs`.
+  - The settings `worker` and `helium_model` are gone. An old `settings.json` that names Codex loads without a warning and keeps the rest. A consent for Claude Code still counts; one for Codex does not.
+  - README, AGENTS, PRD, ARCHITECTURE, DESIGN, ROADMAP and the plans of M4 and M5 name Claude Code only. `hands.rs`, `workers/ask.rs` and `platform/` are unchanged, and so is all of PR 14.
+- Verified on Windows 11, locally on `9de9dde`: the Cyrillic check, rustfmt, clippy with and without `ui-check`, `cargo test` 120 passed with and without `ui-check` (10 tests of the removed code less, 2 new) and the launch test, build, all 33 scenes rendered. After that only docs changed. `openspec validate --all --strict` passes on the final state.
+- Not run: `diagnose`, `selftest voice` and the live runs of `selftest worker` (task 2.9 stays open for them), because the owner is using this computer. macOS is not compiled, because the workflows on GitHub do not start. No look at the scene images: the UI did not change.

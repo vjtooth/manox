@@ -28,6 +28,10 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - The tray icon in every state, and the CPU use while it moves (5.9).
   - `--diagnose` and `--selftest voice` were not run on the final code. The hands were not tried in Chrome, Firefox or the Microsoft Store.
   - A test of the Claude Code worker with a fake `claude` script that emits a recorded stream (2.2).
+- `open-app-wait` follow-ups, open after archiving. The owner had PR 14 merged but gave no result for the build of `bf5cd7a`.
+  - At the real desktop (task 3.2), with one start each in the log: Notepad closed and already open; Explorer with a new window and with a tab; a page in a browser that is already open; an app with a splash screen; a cancel during the wait.
+  - Whether folders and apps still open twice, and how fast Claude Code feels after M3.
+  - CI on GitHub, with the macOS build (3.1): it did not start because of the billing of the account.
 - `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.
   - Reconnecting after a network cut takes about 44 s. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client` before the client starts a fresh session.
   - One push-to-talk turn of 24 got neither a transcript nor an answer. The cause is unknown.
