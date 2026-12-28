@@ -28,6 +28,7 @@ One pull request, together with 5.1. Start on a letter of the coordinator, after
 - [x] 2.7 Remove `WorkerKind`, `worker` and `helium_model` from the settings, and make `worker_consents` a list of strings (design decision 3). Test: a file with `"worker": "codex"` and `"worker_consents": ["claude", "codex"]` loads without the damage warning, keeps hotkey, voice and the consent for Claude Code, and has no `worker` after a save; with `["codex"]` alone the first task asks. Verify with `cargo test settings_` and `cargo test voice_`.
 - [x] 2.8 Remove what one worker makes unnecessary (design decision 4): `Jobs::set_worker` with its test, and the name parameter of the failure texts. Leave everything that the table marks as staying. Verify that `git diff --stat` shows no change in `src/hands.rs`, `src/workers/ask.rs` and `src/platform/`, and that `cargo test jobs_` passes.
 - [ ] 2.9 Run the full local CI once on the finished commit. With the agreement of the owner, run `manox-cli --selftest worker --json` three times and record the times in LOG. They are the first live runs of Claude Code on the merged M3.
+- [x] 2.10 From the reviews of PR 17: the self-test refuses unknown arguments with its usage and exit code 2, a cancel through `claude.cmd` kills its child process, and the delta for `diagnostics` matches the code. Verify with `cargo test selftest_` and `cargo test claude_`.
 
 Groups 3 and 4 (helium, and the choice between workers) are postponed by the owner on 2026-12-28 and left this plan; see design decision 5.
 

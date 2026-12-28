@@ -27,6 +27,7 @@ None.
 ### Modified Capabilities
 - `settings`: settings that name a removed worker still load.
 - `job-orchestrator`: adds the job log.
+- `diagnostics`: Claude Code is the only worker, so without it the check fails. The self-test refuses arguments it does not know.
 
 ## Impact
 

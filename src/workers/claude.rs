@@ -40,10 +40,19 @@ impl Worker for Claude {
 async fn run(program: String, task: String, progress: UnboundedSender<Progress>) -> Outcome {
     let program = resolve_program(&program).ok_or(i18n::WORKER_MISSING)?;
     let work = prepare_work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
+    run_in(&work, &program, task, progress).await
+}
+
+async fn run_in(
+    work: &Path,
+    program: &Path,
+    task: String,
+    progress: UnboundedSender<Progress>,
+) -> Outcome {
     let desk = Desk::open().await.map_err(|_| i18n::WORKER_START)?;
     let env = desk.env().map_err(|_| i18n::WORKER_START)?;
     let mut tree =
-        platform::spawn_tree(command(&program, &work).env(ask::ENV, env)).map_err(|e| {
+        platform::spawn_tree(command(program, work).env(ask::ENV, env)).map_err(|e| {
             match e.kind() {
                 std::io::ErrorKind::NotFound => i18n::WORKER_MISSING,
                 _ => i18n::WORKER_START,
@@ -250,6 +259,46 @@ mod tests {
         assert!(line.contains(r#"--tools "" --allowedTools"#), "{line}");
         assert!(line.contains(r#"--setting-sources "" --disable"#), "{line}");
         assert!(line.contains(RULES), "{line}");
+    }
+
+    /// A cancel drops the future in the middle of the task; nothing of the job may remain.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn claude_cancel_kills_the_job() {
+        let dir = std::env::temp_dir().join(format!("manox-claude-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let event = json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t", "name": "mcp__manox__look", "input": {}}]}});
+        std::fs::write(dir.join("event"), event.to_string()).unwrap();
+        let shim = dir.join("claude.cmd");
+        // `node` in the real one: a child of the batch file that goes on working.
+        let script = "Set-Content '%~dp0pid' $PID; Get-Content '%~dp0event'; Start-Sleep 60";
+        std::fs::write(
+            &shim,
+            format!("@echo off\r\npowershell -NoProfile -Command \"{script}\"\r\n"),
+        )
+        .unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        // Not `run`: it would write the `mcp.json` of an installed Manox.
+        let job = run_in(&dir, &shim, "x".into(), tx);
+        let step = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::select! {
+                outcome = job => panic!("ended by itself: {outcome:?}"),
+                step = rx.recv() => step,
+            }
+        })
+        .await
+        .unwrap();
+        assert!(matches!(step, Some(Progress::Step { action: true, .. })));
+        // `select!` has dropped the job. `taskkill` fails if the process is gone.
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let kill = Command::new("taskkill")
+            .args(["/F", "/PID", pid.trim()])
+            .output()
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!kill.status.success(), "the worker outlived the cancel");
     }
 
     #[test]

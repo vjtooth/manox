@@ -10,9 +10,20 @@ use crate::i18n;
 
 const LIMIT: Duration = Duration::from_secs(120);
 
+/// Whether to print JSON. `None`: an argument it does not know, so no job may start.
+fn parse(args: &[String]) -> Option<bool> {
+    let known = ["--selftest", "worker", "--json"];
+    args.iter()
+        .all(|a| known.contains(&a.as_str()))
+        .then(|| args.iter().any(|a| a == "--json"))
+}
+
 /// Returns the process exit code.
 pub fn run(args: &[String]) -> i32 {
-    let as_json = args.iter().any(|a| a == "--json");
+    let Some(as_json) = parse(args) else {
+        eprintln!("usage: --selftest worker [--json]");
+        return 2;
+    };
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let start = Instant::now();
     let mut first_action_ms = None;
@@ -58,4 +69,24 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     i32::from(!ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selftest_worker_refuses_unknown_arguments() {
+        let args = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(parse(&args("--selftest worker")), Some(false));
+        assert_eq!(parse(&args("--selftest worker --json")), Some(true));
+        for line in [
+            "--selftest worker --worker codex",
+            "--selftest worker --jsno",
+        ] {
+            // First, so that a mistake in `parse` does not start a real job here.
+            assert_eq!(parse(&args(line)), None);
+            assert_eq!(run(&args(line)), 2);
+        }
+    }
 }

@@ -25,7 +25,7 @@ Requires `m3-worker-choice` to be archived. Groups 1 and 3.1 run on Windows (cod
 
 ## 4. Parity check and docs
 
-- [ ] 4.1 **[Mac]** Run the M0–M3 integration walkthroughs on macOS (shell, keys in Keychain, voice push-to-talk and always-listening, the jobs and cancel with no orphans, worker switch) with `agent-desktop` on macOS. Measure idle RAM and CPU. Record the results in LOG.
+- [ ] 4.1 **[Mac]** Run the M0–M3 integration walkthroughs on macOS (shell, keys in Keychain, voice push-to-talk and always-listening, the jobs and cancel with no orphans) with `agent-desktop` on macOS. Measure idle RAM and CPU. Record the results in LOG.
 - [ ] 4.2 Update ARCHITECTURE (macOS notes: TCC attribution, the permission source, the signing choice for dev builds) and add a LOG entry. Verify that the docs match the code.
 
 ## Workflow follow-up
