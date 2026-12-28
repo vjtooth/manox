@@ -8,7 +8,7 @@ use super::capsule::{self, Capsule};
 use super::panel::{self, Panel, Tab};
 use crate::i18n;
 use crate::jobs::{Job, JobState, Question, Step};
-use crate::settings::{ListenMode, Settings};
+use crate::settings::{ListenMode, Settings, WorkerKind};
 use crate::voice::{JobLine, Phase, PhaseInfo, Prompt, SettingsView, Turn};
 
 #[allow(clippy::large_enum_variant)] // a few scenes, made once
@@ -101,7 +101,7 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
     let mut view = SettingsView {
         settings: Settings {
             voice_consent: true,
-            worker_consent: true,
+            worker_consents: vec![WorkerKind::Claude],
             ..Default::default()
         },
         damaged: false,
@@ -289,7 +289,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                     v.settings.headphones = true;
                     v.settings.voice = "Puck".into();
                     v.settings.voice_consent = false;
-                    v.settings.worker_consent = false;
+                    v.settings.worker_consents.clear();
                 },
                 |_| {},
             ),

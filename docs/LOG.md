@@ -385,6 +385,73 @@
 - Verified on Windows 11: `cargo test` on the merged `ed0ddb0` (101 passed); on this change the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing; the new scene looked at.
 - Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: nested frames in a real browser, macOS.
 
+## 2026-12-27 — M3 plan revised for Manox's own hands
+
+- Requested: rewrite the plan of `m3-worker-choice` for what M2 really built. No code.
+- Shipped: new proposal, design, specs and tasks. The goal stays: Claude Code, Codex or helium, chosen in Settings. New against the old plan: `open_app` starts apps from the core, consent per worker, Codex's own tools switched off, helium only with providers that do not collect data.
+- Verified: `openspec validate m3-worker-choice --strict`. Codex CLI 0.180.0 was probed with a fake MCP server: flags, events, pictures, sign-in errors, and 5.9 to 7.9 s to the first tool call (4 runs). It kills the children of its MCP servers at the end and refuses breakaway, so an app opened the M2 way would close with the job. The results are in the design. OpenRouter facts come from its docs and public model list.
+- Not checked: Codex with the real hands, a question that stays open during a Codex job, any request to OpenRouter with a key, and macOS.
+
+## 2026-12-27 — M3 group 1: common ground for three workers
+
+- Requested: start `m3-worker-choice` with group 1 of its tasks, and write the decisions of the owner into the plan. No new worker yet.
+- Shipped:
+  - Decisions in the design: helium only with providers that do not collect data; 6 to 8 s to the first action of Codex accepted; an unknown tool of Codex ends the job; `google/gemini-helium` stays the default until its cost is measured. The plan had skipped unknown Codex items; now it lists the harmless ones and stops on the rest.
+  - `open_app` starts apps from the core. The hands send the target over the connection of the questions, and the core checks it again. The job no longer allows breakaway, so nothing can leave the process tree.
+  - Found by the automatic security review of `79858bd` and fixed: the launcher took the current directory of Manox, and Windows also looks for a bare name there, so a `notepad.exe` in a download folder could have been opened. It now works in the system directory. The work directory of the job is no safe choice, because the job's processes can write there.
+  - Worker rules, step texts and the work directory are shared in `workers/mod.rs`.
+  - Settings `worker`, `helium_model` and `worker_consents`. `worker` has no effect until the consent per worker exists. Manox asks for the Claude Code consent once more after this update.
+  - `Jobs::set_worker`: a running job keeps its worker.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 109 passed, clippy, rustfmt, all 33 scenes rendered, `openspec validate --all --strict`. A new test goes the whole way: a process in the job's tree asks the core to open an app, and the app outlives the tree. Another starts the real `manox-cli --launch` from directories with a planted program; without the fix it opened that program from both.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys, and `--selftest worker` with the real Claude Code (task 1.5), because the owner was using the desktop. Not compiled: macOS, where the launch now also goes through `--launch` from the core.
+
+## 2026-12-27 — M3 group 2: Codex as a worker
+
+- Requested: group 2 of `m3-worker-choice`. Condition of the security check before Codex may exist: the core opened an address for whoever had the token, without knowing of a yes, and the token was in the environment of the worker. Also: a text of its own for a start that takes too long, and the current directory of started programs in the design.
+- Shipped:
+  - `workers/codex.rs`: one `codex exec --json` per job with the hands as its only MCP server. Codex's own tools are switched off by name, and every event, item or tool Manox does not know ends the job. Codex cannot be chosen yet: the consent that names OpenAI comes with group 4. `--selftest worker --worker codex` runs it.
+  - No token any more, for no worker. The core asks Windows which process is at the other end and answers only Manox's own executable. It asks about an address itself, right before it opens it, and remembers a no.
+  - A start without a result in 60 s tells the worker that the app may still appear and must not be opened again.
+- Changed against the plan: `tool_timeout_sec` is 600 instead of 90, because a question and a start take up to 120 s; `sleep_tool` is switched off too; a top-level `error` of Codex does not end the job, because Codex goes on after it.
+- Found: Codex calls its tools from a script (`exec`). A call in it that Codex refuses leaves no event, so the stream does not show every attempt. The switched-off tools and the read-only sandbox are the real barrier (design decision 3).
+- macOS: the core cannot tell yet who connects, so it answers nobody, and `open_app` stops working there until M4.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions does not run: `cargo test` 119 passed, clippy, rustfmt, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. A test starts a PowerShell as the worker, with everything the worker has in its environment: it opens no address and no app and asks nothing.
+- Verified with the real Codex 0.180.0 and a stand-in for the hands: the command as the code builds it, with an apostrophe in the path; steps and result; a picture; a call of 65 s; hands that do not start; no sign-in; no shell, no file written on request. The stream is the fixture of the tests.
+- Also tried: a merge with PR 9 (`98c8462`) in a throwaway worktree. Its tests and those of this change pass together, and a yes for a site covers its addresses in the core as well.
+- Not run: tasks 2.3 and 2.4 and the real hands in 2.1, which need the desktop of the owner; the steps `diagnose` and `selftest voice`, which expect a machine without keys; macOS.
+
+## 2026-12-28 — M3 group 2: fixes from the reviews of PR 11
+
+- Requested: six points from two reviews without blockers. The owner also accepted that `open_app` does not work on macOS until M4.
+- Shipped:
+  - Codex: a message on the way ("I will open Notepad") is a step, not the result. A turn without a final message fails.
+  - A broken connection to the core, or hands it does not recognise, is an error of Manox for the worker and no longer a refusal by the user. Nothing is done in either case.
+  - The core remembers a no, and the hands ask it before every action, so hands started anew only look.
+  - A line that is no JSON and a line of more than 32 MB have reasons of their own; the limit holds for Claude Code too.
+  - The core keeps no yes for a site: the next change of the rules drops that yes.
+  - New test: a cancel in the middle of a Codex job leaves no process of it.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy, rustfmt, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
+- Not run: the live checks on the desktop of the owner (tasks 1.5, 2.1, 2.3, 2.4), `diagnose`, `selftest voice`, macOS.
+
+## 2026-12-28 — M3 groups 1 and 2: live checks on the desktop
+
+- Requested: tasks 1.5, 2.1, 2.3 and 2.4 on the desktop of the owner, who allowed it, and a check that the `exec` of Codex starts no program and writes no file.
+- How: debug builds, `--selftest worker`. For 2.1, 2.3 and `exec` a build that is not in git took the task, the answer to the question and the moment of the cancel from the environment. So the yes and the no came from the test, not from the buttons, and the cancel dropped the job as `Jobs` does, not by voice or button. The page with "Delete" was a local one in a window of its own.
+
+| Check | Result | First action | Total |
+|---|---|---|---|
+| 1.5 Claude Code, Notepad (`7170212`) | passed, Notepad stays open | 4577 ms | 17644 ms |
+| 2.4 Codex, Notepad | passed, Notepad stays open | 11628 ms | 21636 ms |
+| 2.3 yes after 50 s | the page got one delete | 6454 ms | 72623 ms |
+| 2.3 no | no delete, Codex says so | 7496 ms | 17223 ms |
+| 2.3 no answer for 60 s | no delete, Codex says so | 9792 ms | 84125 ms |
+| 2.3 cancel 9 s after the first action | no process of the job left, the opened app stays | 9047 ms | 18055 ms |
+| 2.1 `look` and `picture` of the page | colour and button named correctly | 7269 ms | 14353 ms |
+
+- `exec` of Codex: with the rules of Manox it refused to try, twice. With neutral instructions and otherwise the same command, both calls of `apply_patch` ended with "writing is blocked by read-only sandbox", and there was no tool for a command. No file, no program.
+- After every run no process of the job was left.
+- To know: the first action of Codex took 6.5 to 11.6 s in seven runs, and the owner had accepted 6 to 8 s. Claude Code opened Notepad twice, because the window was not in `windows` yet when it looked. A refused action arrives from Codex as `"status":"failed"` with `"error":null`.
+
 ## 2026-12-27 — M2: fewer permission questions
 
 - Requested by the owner after a live try: Manox asked at nearly every step, for example "Нажать «Add to basket»" and "Нажать «No, thank you»" on www.amazon.de in one task. Ask once per site for ordinary actions and every time only for actions with consequences.
@@ -461,6 +528,18 @@
 - No longer asks: buttons in folders such as "Быстрый доступ" or "Безопасность", because only the titles of the firewall and BitLocker count in a folder window; a local disk; "Delete from cart" and "Aus dem Warenkorb löschen" on web pages; "Удалить из корзины" on a page whose path names a basket. In the trash of a cloud drive it still asks, also under an address such as `/trash/cart`.
 - Corrected in the risks: if Explorer tells no type, `report.pdf.exe` shown as `report.pdf` opens without a question.
 - Verified on Windows 11: the full local CI on the final code: `cargo test` 104 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M3 groups 1 and 2 on the main with PR 12
+
+- Requested: bring `main` with PR 9 and PR 12 into the branches of PR 10 and PR 11. The rules for questions are those of PR 12, the same for Claude Code and Codex.
+- Shipped:
+  - `question` and `question_open` are those of PR 12: no remembered yes, sites open without a question, only an address that does something by itself (`/delete`, `/setup.exe`) asks. The rule of PR 11 for addresses that could carry text away is gone.
+  - Who asks about an address stays as in PR 11: the core, right before it opens it, for every worker. So the entry above, "a merge with PR 9 … a yes for a site covers its addresses", no longer holds.
+  - Kept from PR 11: the core remembers a no (`may act`), a lost connection is no refusal (`Reply::Lost`), the limits for long lines, and no token.
+  - The tests of the core use an address that asks under the new rule, and one checks that an ordinary address opens without a question.
+  - PR 13 (docs only) was merged after that. The strict check now compares the plan of M3 with the archived specs, so the long requirement about the consent is split in two, with the same meaning.
+- Verified on Windows 11: on this merge the full Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. After the merge of PR 13, which changes no code, only OpenSpec again: 14 of 14. On the merge in the branch of PR 10 only `cargo check` and `cargo test` without `ui-check` (109 passed), because this one contains it.
+- Not run: `diagnose` and `selftest voice`, which expect a machine without keys, macOS, and no new live run: the checks of the entry above were made under the old rule for questions.
 
 ## 2026-12-28 — M2 archived (OpenSpec `m2-hands`)
 
