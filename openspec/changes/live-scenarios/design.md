@@ -93,7 +93,7 @@ All on 2026-12-28:
    - No window scenario needs `picture`, so one use of it is a failure as well.
    - Slow work shows in the times of all of them.
    - The `route-` scenarios read the first function call and close the session. Nothing is executed, so they prove the way, not the answer. `web-search` and `folder-info` test the answers themselves.
-   - Until those two are merged, `accepted.json` marks `route-search` and `route-folder` as `open`. An open scenario runs and is listed, but does not turn the run red. Once it is right, the report asks for the mark to be removed.
+   - Until `folder-info` is merged, `accepted.json` marks `route-folder` as `open`. An open scenario runs and is listed, but does not turn the run red. Once it is right, the report asks for the mark to be removed.
 
 3. **What is measured, and where.** The self-test of the build, the filter in front of the hands and the port of the hands.
 
@@ -191,5 +191,5 @@ All on 2026-12-28:
 - [The owner often has Explorer open, so `open-folder` is skipped] → The run says `in use` and is incomplete. Close Explorer before leaving, or the next absence has to do.
 - [Models vary] → Repeats and medians. A rare fault can still be missed in one run.
 - [The tests fit the test page only] → Real shops are not covered. Buying on real sites unattended is out of the question.
-- [The harness depends on how the build talks: the arguments for `claude`, the three messages of the hands, the text of a window list] → A change there turns the scenarios wrong or `skipped` at once, and the fake run shows it free of charge.
+- [The harness depends on how the build talks: the arguments for `claude`, the five messages of the hands, the text of a window list] → A change there turns the scenarios wrong or `skipped` at once, and the fake run shows it free of charge.
 - [Any program of this user could connect to the port while a run is active] → It could start only the program of the scenario.
