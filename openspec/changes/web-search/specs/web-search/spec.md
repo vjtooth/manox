@@ -58,6 +58,10 @@ The talker SHALL sum up the answer in two to four sentences that begin with the 
 - **WHEN** the answer names no source
 - **THEN** the entry says that there are none, and Manox makes none up
 
+#### Scenario: Answer cut off
+- **WHEN** Google returns an answer that it did not complete
+- **THEN** the entry says that the answer is incomplete, the talker says so, and the worker of a job is told
+
 ### Requirement: Line with the Google queries
 Under the answer the Conversation tab SHALL show one small line "Поиск Google: " with every query once, each as a link; the line wraps and drops none. The capsule SHALL show the line while the summary is spoken and for 10 s after it, or until the next turn: the first query, cut if too long, and "и ещё N".
 
@@ -100,11 +104,19 @@ The Jobs tab SHALL list every search with its request, state, time and the step 
 - **THEN** the first search is shown as cancelled, and the second one runs
 
 ### Requirement: Cancelling a search
-The user SHALL be able to cancel a search by voice or with "Отменить" in its row. "Стоп" SHALL stop the search and the job; "отмени поиск" SHALL stop only the search. An answer that arrives after that SHALL be neither spoken nor shown.
+The user SHALL be able to cancel a search by voice or with "Отменить" in its row. "Стоп" SHALL stop the search and the job; "отмени поиск" SHALL stop only the search, or, without a search of its own, the job whose search has not ended yet. An answer that arrives after that SHALL be neither spoken nor shown. An answer that is there but not yet spoken SHALL NOT be spoken.
 
 #### Scenario: Only the search
 - **WHEN** a job and a search are running and the user says "отмени поиск"
 - **THEN** the search is cancelled, and the job goes on
+
+#### Scenario: Search inside a job
+- **WHEN** only a "найди и запиши" job is running, its search has not ended, and the user says "отмени поиск"
+- **THEN** the job is cancelled, and the worker does not start
+
+#### Scenario: Answer comes while the user cancels
+- **WHEN** the answer arrives while the user is saying "отмени поиск"
+- **THEN** the talker does not report it
 
 ### Requirement: Time limit and errors
 A search SHALL end after 60 s at the latest. When it fails, the talker SHALL say the reason in one sentence, and the row SHALL show it in Russian: no key, key refused, paid tier needed, quota used up, no connection, no answer in time, or nothing found. Manox SHALL NOT present an answer without a real search as found, and SHALL NOT start a job instead.

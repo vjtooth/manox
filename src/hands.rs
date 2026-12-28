@@ -729,16 +729,19 @@ fn clip(text: &str, max: usize) -> String {
     line.chars().take(max - 1).chain(['…']).collect()
 }
 
+/// Characters that cannot be seen, hide text or turn its direction around.
+pub fn invisible(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}')
+        || matches!(c, '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}')
+        || c.is_control() && !c.is_whitespace()
+}
+
 /// Foreign text for a question: it can neither close the quotes around it nor hide or turn around
 /// what follows.
 fn quoted(text: &str, max: usize) -> String {
     let safe = |c: char| match c {
         '«' | '»' | '"' | '“' | '”' | '„' | '‟' | '‹' | '›' => None,
-        '\u{ad}' | '\u{61c}' | '\u{180e}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' => {
-            None
-        }
-        '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}' => None,
-        c if c.is_control() && !c.is_whitespace() => None,
+        c if invisible(c) => None,
         c => Some(c),
     };
     clip(&text.chars().filter_map(safe).collect::<String>(), max)

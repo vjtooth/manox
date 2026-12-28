@@ -63,6 +63,7 @@ fn found(sources: &[&str]) -> Arc<Found> {
     Arc::new(Found {
         query: i18n::sample::SEARCH.into(),
         text: i18n::sample::SEARCH_ANSWER.into(),
+        partial: false,
         sources: sources.iter().enumerate().map(source).collect(),
         google: i18n::sample::SEARCH_GOOGLE.map(String::from).into(),
     })
@@ -322,6 +323,17 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
         (
             "panel-search-no-sources",
             panel_scene(|p| p.add_turn(found_turn(3, &[]))),
+        ),
+        (
+            "panel-search-partial",
+            panel_scene(|p| {
+                let mut found = Found::clone(&found(&SOURCES));
+                found.partial = true;
+                p.add_turn(Turn {
+                    found: Some((3, Arc::new(found))),
+                    ..found_turn(3, &[])
+                });
+            }),
         ),
         (
             "panel-conversation",

@@ -84,6 +84,7 @@ pub const SEARCH_NOTHING: &str = "Поиск ничего не нашёл";
 pub const SEARCH_FAILED: &str = "Поиск не сработал";
 pub const SEARCH_CANCELLED: &str = "Отменён";
 pub const SEARCH_WHO: &str = "Поиск";
+pub const SEARCH_PARTIAL: &str = "Ответ неполный: поиск прервался";
 pub const SEARCH_SOURCES: &str = "Источники: ";
 pub const SEARCH_NO_SOURCES: &str = "Источников нет";
 pub const SEARCH_LINE: &str = "Поиск Google: ";

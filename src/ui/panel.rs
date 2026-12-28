@@ -656,6 +656,9 @@ fn answer(found: &Found, k: &Kit) -> Vec<El> {
             .w_full()
             .py(6.0),
     ];
+    if found.partial {
+        parts.push(note(k, i18n::SEARCH_PARTIAL).key("partial"));
+    }
     if found.sources.is_empty() {
         parts.push(note(k, i18n::SEARCH_NO_SOURCES).key("sources"));
     } else {

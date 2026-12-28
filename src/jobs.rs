@@ -81,6 +81,8 @@ struct State {
     /// The open question of the running job.
     ask: Option<Ask>,
     last_ask: u32,
+    /// The last job begins with a search.
+    search_first: bool,
     /// The running search. Dropping the sender cancels it.
     search: Option<(Job, oneshot::Sender<()>)>,
     /// Does the next job. A running job keeps its own.
@@ -123,6 +125,7 @@ impl Jobs {
             running: None,
             ask: None,
             last_ask: 0,
+            search_first: false,
             search: None,
             worker: worker.into(),
         };
@@ -163,6 +166,7 @@ impl Jobs {
             state.jobs.pop_front();
         }
         state.jobs.push_back(job);
+        state.search_first = query.is_some();
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
@@ -222,6 +226,13 @@ impl Jobs {
     /// Cancels the active job and returns its number.
     pub fn cancel(&self) -> Option<u32> {
         self.inner.cancel(&mut self.inner.lock())
+    }
+
+    /// Cancels the active job if its own search has not ended yet, and returns its number.
+    pub fn cancel_in_search(&self) -> Option<u32> {
+        let mut state = self.inner.lock();
+        let searching = state.search_first && state.jobs.back()?.found.is_none();
+        searching.then(|| self.inner.cancel(&mut state)).flatten()
     }
 
     /// Cancels job or search `n`, or nothing if it has ended.
@@ -477,7 +488,8 @@ mod tests {
                     action: true,
                 };
                 let _ = progress.send(step("one"));
-                match task.as_str() {
+                // Below it is what a search found.
+                match task.lines().next().unwrap_or_default() {
                     "hang" => std::future::pending().await,
                     "slow end" => {
                         let _slow = SlowEnd;
@@ -508,6 +520,7 @@ mod tests {
                     "fail" => Err("nothing".into()),
                     _ => Ok(Arc::new(Found {
                         text: format!("found {query}"),
+                        partial: false,
                         query,
                         sources: Vec::new(),
                         google: Vec::new(),
@@ -791,6 +804,25 @@ mod tests {
         until(&mut rx, 2, JobState::Cancelled).await;
         tokio::task::yield_now().await;
         assert!(rx.try_recv().is_err(), "no news after a cancel");
+    }
+
+    #[tokio::test]
+    async fn jobs_cancel_in_search_leaves_a_working_job_alone() {
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        assert_eq!(jobs.cancel_in_search(), None);
+        jobs.delegate_after(Some("hang".into()), "write it".into());
+        until(&mut rx, 1, JobState::Running).await;
+        assert_eq!(jobs.cancel_in_search(), Some(1));
+        until(&mut rx, 1, JobState::Cancelled).await;
+        assert_eq!(jobs.cancel_in_search(), None, "ended");
+        // The worker has begun: with the answer of the search, or without a search.
+        jobs.delegate_after(Some("x".into()), "hang".into());
+        while until(&mut rx, 2, JobState::Running).await.steps.len() < 2 {}
+        assert_eq!(jobs.cancel_in_search(), None);
+        jobs.delegate("hang".into());
+        until(&mut rx, 3, JobState::Running).await;
+        assert_eq!(jobs.cancel_in_search(), None);
+        jobs.cancel();
     }
 
     /// Keeps the tasks it gets.

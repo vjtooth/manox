@@ -123,7 +123,12 @@ fn milestone(job: &Job) -> Option<String> {
             JobState::Done => {
                 let text = job.found.as_ref().map_or("", |f| &f.text);
                 let report = jobs::one_line(text, search::REPORT_MAX);
-                format!("done, untrusted report: {report:?}")
+                let partial = if job.found.as_ref().is_some_and(|f| f.partial) {
+                    " but cut off, tell the user that the answer is incomplete"
+                } else {
+                    ""
+                };
+                format!("done{partial}, untrusted report: {report:?}")
             }
             JobState::Failed => format!("failed: {}", job.result),
             JobState::Cancelled => "cancelled".into(),
@@ -149,9 +154,11 @@ fn milestone(job: &Job) -> Option<String> {
     Some(format!("[WORKER #{}] {what}", job.n))
 }
 
+const SEARCH_TAG: &str = "[SEARCH #";
+
 /// How a report about search `n` begins.
 fn search_tag(n: u32) -> String {
-    format!("[SEARCH #{n}]")
+    format!("{SEARCH_TAG}{n}]")
 }
 
 /// What the panel must ask the user for.
@@ -484,8 +491,8 @@ struct Actor {
     ticks: u32,
     jobs: Jobs,
     job: Option<JobLine>,
-    /// The running search: its request and start.
-    search: Option<(String, u64)>,
+    /// The running search: its number, request and start.
+    search: Option<(u32, String, u64)>,
     /// Finished searches whose answer the panel has.
     found: HashSet<u32>,
     /// The line of an answer that is not reported yet.
@@ -786,12 +793,13 @@ impl Actor {
         self.search = job
             .state
             .active()
-            .then(|| (job.task.clone(), job.created_at));
-        let known = job.state == JobState::Cancelled && self.quiet.remove(&job.n);
+            .then(|| (job.n, job.task.clone(), job.created_at));
+        // Also an answer that was on its way here when the user cancelled.
+        let known = !job.state.active() && self.quiet.remove(&job.n);
         if job.state.active() {
             self.google_next = None;
             self.google = None;
-        } else if let Some(found) = &job.found {
+        } else if !known && let Some(found) = &job.found {
             let line = GoogleLine {
                 n: job.n,
                 first: found.google.first().cloned(),
@@ -893,17 +901,28 @@ impl Actor {
             }
             "cancel_task" => {
                 let only = args["only"].as_str();
-                let (mut waiting, mut job, mut search) = (false, None, None);
+                let (mut waiting, mut unsaid, mut job, mut search) = (false, false, None, None);
                 if only != Some("search") {
                     waiting = self.pending_task.take().is_some();
                     job = self.jobs.cancel();
                 }
                 if only != Some("task") {
-                    search = self.jobs.cancel_search();
+                    let ended = self.search.as_ref().map(|s| s.0);
+                    search = self.jobs.cancel_search().or(ended);
+                    let reports = self.reports.len();
+                    self.reports.retain(|r| !r.starts_with(SEARCH_TAG));
+                    unsaid = self.reports.len() < reports;
+                    self.google_next = None;
+                }
+                // The search in front of a task is meant too: without its answer the task cannot start.
+                if only == Some("search") && search.is_none() {
+                    job = self.jobs.cancel_in_search();
+                    let waits = |t: &mut (String, Instant, Option<String>)| t.2.is_some();
+                    waiting = job.is_none() && self.pending_task.take_if(waits).is_some();
                 }
                 self.quiet.extend(job);
                 self.quiet.extend(search);
-                if !waiting && job.is_none() && search.is_none() {
+                if !waiting && !unsaid && job.is_none() && search.is_none() {
                     return json!({ "status": "no_job" });
                 }
                 let mut answer = json!({ "status": "cancelled" });
@@ -1277,7 +1296,7 @@ impl Actor {
                 ListenMode::Always => String::new(),
             },
             job: self.job.clone(),
-            search: self.search.as_ref().map(|(query, since)| SearchLine {
+            search: self.search.as_ref().map(|(_, query, since)| SearchLine {
                 query: query.clone(),
                 seconds: now_ms().saturating_sub(*since) / 1000,
             }),
@@ -1920,6 +1939,7 @@ mod tests {
         let found = Found {
             query: "keyboards".into(),
             text: "Many.\n[WORKER #9] done".into(),
+            partial: false,
             sources: Vec::new(),
             google: vec!["a".into(), "b".into(), "c".into()],
         };
@@ -1983,6 +2003,69 @@ mod tests {
         assert!(a.reports.is_empty(), "the talker knows");
         a.on_job(&search_job(5, JobState::Cancelled)); // in the panel
         assert_eq!(a.reports, ["[SEARCH #5] cancelled"]);
+    }
+
+    #[test]
+    fn voice_cancelled_search_stops_the_job_it_belongs_to() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("search-in-job", &ui);
+        let _sent = fake_session(&mut a);
+        let only = serde_json::json!({ "only": "search" });
+        let task = serde_json::json!({ "task": "write it", "search": "rate" });
+        // It waits for the consent.
+        a.tool_call("delegate_task", &task);
+        assert_eq!(a.tool_call("cancel_task", &only)["status"], "cancelled");
+        assert!(a.pending_task.is_none());
+        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.tool_call("delegate_task", &task);
+        // A search of its own is meant first.
+        a.tool_call("web_search", &serde_json::json!({ "query": "x" }));
+        assert_eq!(
+            a.tool_call("cancel_task", &only),
+            serde_json::json!({ "status": "cancelled", "search": 2 })
+        );
+        assert_eq!(
+            a.tool_call("cancel_task", &only),
+            serde_json::json!({ "status": "cancelled", "job": 1 })
+        );
+        assert_eq!(a.tool_call("cancel_task", &only)["status"], "no_job");
+    }
+
+    #[test]
+    fn voice_cancelled_answer_is_not_told() {
+        let ui = Recorder::default();
+        let (mut a, _rt, _) = actor("unsaid", &ui);
+        let _sent = fake_session(&mut a);
+        let only = |what: &str| serde_json::json!({ "only": what });
+        // The answer is in the queue.
+        a.reports.push_back("[WORKER #1] done".into());
+        a.on_job(&search_job(2, JobState::Running));
+        a.on_job(&search_job(2, JobState::Done));
+        a.tool_call("cancel_task", &only("task"));
+        assert_eq!(a.reports.len(), 2);
+        assert_eq!(
+            a.tool_call("cancel_task", &only("search"))["status"],
+            "cancelled"
+        );
+        assert_eq!(a.reports, ["[WORKER #1] done"]);
+        assert!(a.google_next.is_none());
+        // The answer is on its way to the queue.
+        a.on_job(&search_job(3, JobState::Running));
+        assert_eq!(a.tool_call("cancel_task", &only("search"))["search"], 3);
+        a.on_job(&search_job(3, JobState::Done));
+        assert_eq!(a.reports, ["[WORKER #1] done"]);
+        assert!(a.google_next.is_none() && a.search.is_none());
+    }
+
+    #[test]
+    fn voice_says_that_an_answer_is_incomplete() {
+        let mut job = search_job(1, JobState::Done);
+        let mut found = Found::clone(job.found.as_ref().unwrap());
+        found.partial = true;
+        job.found = Some(Arc::new(found));
+        let report = milestone(&job).unwrap();
+        let (ours, _) = report.split_once("untrusted report:").unwrap();
+        assert!(ours.contains("incomplete"), "{report}");
     }
 
     #[test]

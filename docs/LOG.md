@@ -597,4 +597,9 @@
 - Known risk, from an automated security review: a page can mislead the worker in a job with `search`, and an ordinary address opens without a question, so it could carry text away. The first part is accepted in the design (decision 6), the second in M2. Both together are for the owner to weigh.
 - Verified on Windows 11, without a request to Google: the local CI: `cargo test` 142 passed with and without `ui-check`, rustfmt, the Cyrillic check, build, all 42 scenes rendered and the nine new ones looked at, `openspec validate --all --strict` 15 of 15. The full run on the merge failed only in clippy, at one line of a test; after that fix clippy and `cargo test` with and without `ui-check`, rustfmt, the Cyrillic check and OpenSpec ran again and passed. Build, `diagnose` and the scenes did not run again, because only the test changed.
 - Not run: `selftest voice`, because this computer has a key and it would open a live session. `diagnose` gave the expected checks, but with exit code 0, because keys and a microphone are there.
+- Changed after the review of PR 15:
+  - "Отмени поиск" also stops a job whose search has not ended yet, or that waits for the consent. An answer that came while the user was cancelling is not told.
+  - An answer that Google did not complete is marked as incomplete in the window (new scene `panel-search-partial`), by voice and for the worker.
+  - `search.rs` and `hands.rs` share one list of hidden characters.
+  - Verified with `cargo check` and 98 tests of the changed parts. The full local CI and a look at the new scene are still to come.
 - Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 4.1.
