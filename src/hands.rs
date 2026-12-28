@@ -4,7 +4,6 @@
 //! This code, not the model, decides which actions need the user's permission, from the live name
 //! of the control. It asks the core (`workers/ask.rs`); no answer means no.
 
-use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
 use base64::Engine;
@@ -34,7 +33,7 @@ const HIDDEN_APPS: &[&str] = &[
     "windowsterminal",
 ];
 /// Windows settings; store apps share the name of their frame.
-const SETTINGS_APPS: &[&str] = &["applicationframehost", "control", "systemsettings"];
+const SETTINGS_APPS: &[&str] = &["applicationframehost", "sechealthui", "systemsettings"];
 /// Pages of the web and of apps built on a browser. All others belong to the browser itself.
 const PAGE_SCHEMES: &[&str] = &["http", "https", "app", "vscode-file"];
 /// Extensions of files that run code when they are opened.
@@ -102,9 +101,12 @@ const PROGRAMS: &[&str] = &[
     "xll",
     "xlsm",
 ];
+/// What Explorer calls a folder.
+pub const FOLDER: &str = "File folder";
 /// Replacing more text than this asks: it can be somebody's draft.
 const REPLACE_MAX: usize = 200;
-/// The desktop shell: a press there can start any program.
+/// The desktop shell: it can start any program.
+const EXPLORER: &str = "explorer";
 const SHELL_APPS: &[&str] = &[
     "explorer",
     "searchapp",
@@ -159,6 +161,8 @@ pub struct Target {
     pub page: Option<String>,
     /// The same for the documents inside that one, from the control outwards.
     pub frames: Vec<String>,
+    /// In Explorer: the types of the file, or of the selected ones, as it names them. Empty: unknown.
+    pub file_types: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -263,70 +267,63 @@ fn decoded_once(url: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Path, fragment and parameters of an address, not decoded.
-fn split_address(url: &str) -> (&str, &str, impl Iterator<Item = (&str, &str)>) {
-    let (url, fragment) = url.split_once('#').unwrap_or((url, ""));
-    let (path, query) = url.split_once('?').unwrap_or((url, ""));
-    let query = query.split('&').filter(|p| !p.is_empty());
-    (
-        path,
-        fragment,
-        query.map(|p| p.split_once('=').unwrap_or((p, ""))),
-    )
+/// The words of a name or of a part of an address.
+fn words(text: &str) -> Vec<&str> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect()
 }
 
-/// Whether `test` holds for a part of an address, or if it cannot be read. The values of a query
-/// count, but not its names: shops sort their lists with `order=`.
+/// Whether the whole `name` is one of `names`, whatever its punctuation.
+fn is_one_of(name: &str, names: &[&str]) -> bool {
+    names.contains(&words(&name.to_lowercase()).join(" ").as_str())
+}
+
+/// What an address says behind its host: parts of the path and the fragment, names and values of the
+/// parameters, but not the words of a search. `None`: it cannot be read.
+fn parts(url: &str) -> Option<Vec<String>> {
+    let rest = site_of(url).map_or(url, |site| &url[site.len()..]);
+    let mut parts = Vec::new();
+    for part in rest.split(['/', '?', '#', '&']) {
+        let (name, value) = part.split_once('=').unwrap_or((part, ""));
+        if !value.is_empty() && i18n::SEARCH_PARAMETERS.contains(&name) {
+            continue;
+        }
+        for text in [decoded(name)?, decoded(value)?] {
+            let inner = text.split(['/', '\\', '?', '#', '&', '=']);
+            parts.extend(inner.filter(|p| !p.is_empty()).map(String::from));
+        }
+    }
+    Some(parts)
+}
+
+/// Whether `test` holds for a part of an address, or if it cannot be read.
 fn address_has(url: &str, test: impl Fn(&str) -> bool) -> bool {
-    let parts = |s: &str| decoded(s).is_none_or(|s| s.split(['/', '#', '.', ':']).any(&test));
-    let (path, fragment, mut query) = split_address(url);
-    parts(path)
-        || parts(fragment)
-        || query.any(|(name, value)| {
-            if value.is_empty() {
-                return parts(name); // `?checkout`
-            }
-            !searches(path, name, value) && parts(value)
-        })
+    parts(url).is_none_or(|parts| parts.iter().any(|p| test(p)))
 }
 
-/// Whether a parameter holds the words of a search.
-fn searches(path: &str, name: &str, value: &str) -> bool {
-    let words = decoded(value).unwrap_or_default();
-    let several = words.split(['+', ' ']).filter(|w| !w.is_empty()).count() > 1;
-    let page = || path.split('/').any(|p| i18n::SEARCH_PAGES.contains(&p));
-    !words.contains(['/', '\\'])
-        && (i18n::SEARCH_PARAMETERS.contains(&name)
-            || i18n::SHORT_SEARCH_PARAMETERS.contains(&name) && (several || page()))
+/// `/log-out.php` without its ending.
+fn stem(part: &str) -> &str {
+    part.split('.').next().unwrap_or_default()
 }
 
 /// Opening the address does something, such as `/delete?id=1` or `?action=logout`.
 fn acts(url: &str) -> bool {
-    let action =
-        |word: &str| mentions(word, i18n::ADDRESS_ACTIONS) && !mentions(word, i18n::NO_ACTIONS);
-    // `title`: a longer part is one, and so is a word in the middle of three.
-    let test = |part: &str, title: bool| {
-        let words: Vec<&str> = part
-            .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
-            .collect();
-        let last = words.len().saturating_sub(1);
-        // `deleteMyAccount` begins with one, `accountDelete` has one inside.
-        let named = |(n, w): (usize, &&str)| {
-            (!title || n == 0 || n == last) && (action(w) || pieces(w).iter().any(|p| action(p)))
-        };
-        words.len() <= 3
-            && (words.iter().enumerate().any(named)
-                // `sign_out`
-                || words.windows(2).any(|pair| action(&pair.concat())))
-    };
-    let (path, fragment, mut query) = split_address(url);
-    address_has(path, |part| test(part, true))
-        || address_has(fragment, |part| test(part, true))
-        || query.any(|(name, value)| {
-            let test = |s: &str| decoded(s).is_none_or(|s| test(&s, false));
-            test(name) || !searches(path, name, value) && test(value)
-        })
+    address_has(url, |part| {
+        let words = words(stem(part));
+        if words.len() > 3 {
+            return false; // the title of an article
+        }
+        let whole = words.concat().to_lowercase();
+        // `delete-my-account`, `accountDelete`
+        let pieces: Vec<String> = words.iter().flat_map(|w| pieces(w)).collect();
+        i18n::LONE_ACTIONS.contains(&whole.as_str())
+            || i18n::ADDRESS_ACTIONS.contains(&whole.as_str())
+            || [pieces.first(), pieces.last()]
+                .into_iter()
+                .flatten()
+                .any(|p| i18n::ADDRESS_ACTIONS.contains(&p.to_lowercase().as_str()))
+    })
 }
 
 /// The words of `accountDelete`.
@@ -343,121 +340,43 @@ fn pieces(word: &str) -> Vec<String> {
     pieces
 }
 
-/// The address can pass its text on to another site: one of its parameters names an address.
-fn leads_away(url: &str) -> bool {
-    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
-    let rest = site_of(url).map_or(url, |site| &url[site.len()..]);
-    let Some(all) = decoded(rest) else {
-        return true;
-    };
-    let all = all.to_lowercase().replace('\\', "/");
-    // Browsers drop control characters: `/<tab>/` is `//`.
-    // Google shows pages of other sites under `/amp/`.
-    let google = host.split('.').any(|label| label == "google");
-    if google && all.starts_with("/amp/")
-        || all.contains(char::is_control)
-        || ["//", "http:", "https:", "!", "btni"]
-            .iter()
-            .any(|away| all.contains(away))
-    {
-        return true;
-    }
-    let (path, fragment, mut query) = split_address(rest);
-    let other = |value: &str| {
-        let value = decoded(&value.replace('+', " ")).unwrap_or_default();
-        let value = value.to_lowercase();
-        let named = value
-            .trim()
-            .split(['/', '?', '#'])
-            .next()
-            .unwrap_or_default();
-        // Browsers go to what is behind the `@`.
-        let named = named.rsplit('@').next().unwrap_or_default();
-        let named = named.split(':').next().unwrap_or_default();
-        let named = named.trim_end_matches('.');
-        named != host && is_host(named)
-    };
-    // `/redirect/evil.example` or `/url?q=evil.example`.
-    let onward = |word: &str| i18n::REDIRECTS.contains(&word.to_lowercase().as_str());
-    let leads = path
-        .split('/')
-        .any(|part| decoded(part).is_none_or(|p| onward(&p)));
-    other(fragment)
-        || leads && path.split('/').any(other)
-        || query.any(|(name, value)| {
-            let Some(name) = decoded(name) else {
-                return true;
-            };
-            // `redirect=evil.php`, but not a path on the same site.
-            (leads || onward(&name))
-                && decoded(value).is_none_or(|v| v.contains('.') && !v.starts_with('/'))
-                || (leads || !name.starts_with("utm_") && !searched(path, &name, value))
-                    && other(value)
-        })
-}
-
-/// The same as `searches`, but only on the page of a search or with several words.
-fn searched(path: &str, name: &str, value: &str) -> bool {
-    searches(path, name, value) && searches(path, "s", value)
-}
-
-/// Whether `text` looks like the name of a host. Browsers read some other signs as a dot.
-fn is_host(text: &str) -> bool {
-    let labels: Vec<&str> = text
-        .split(['.', '\u{3002}', '\u{ff0e}', '\u{ff61}'])
-        .collect();
-    let plain =
-        |l: &&str| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || "-_".contains(c));
-    let ip = labels.len() == 4 && labels.iter().all(|l| l.parse::<u8>().is_ok());
-    ip || labels.len() > 1
-        && labels.iter().all(plain)
-        && labels.last().is_some_and(|end| {
-            end.chars().count() > 1
-                && (end.starts_with("xn--") || end.chars().all(char::is_alphabetic))
-                && !i18n::PAGE_FILES.contains(end)
-        })
-}
-
-/// The address tells of a checkout, a payment or the safety of an account.
-fn sensitive(url: &str) -> bool {
-    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
-    if i18n::PAYMENT_HOSTS.iter().any(|w| host.contains(w)) {
-        return true;
-    }
+/// The address of a checkout or a payment.
+fn pays(url: &str) -> bool {
     address_has(url, |part| {
-        let part = part.to_lowercase();
-        i18n::SENSITIVE_PLACES.iter().any(|w| part.contains(w))
-            || short(&part) && mentions(&part, i18n::SENSITIVE_PARTS)
+        contains(part, i18n::CHECKOUTS) || i18n::PAY_PAGES.contains(&&*stem(part).to_lowercase())
     })
+}
+
+fn contains(part: &str, texts: &[&str]) -> bool {
+    let part = part.to_lowercase();
+    texts.iter().any(|t| part.contains(t))
+}
+
+/// The address of a sign-in or of a payment service. There even "Continue" finishes something.
+fn signs(url: &str) -> bool {
+    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
+    contains(&host, i18n::PAYMENT_HOSTS)
+        || i18n::SIGN_IN_HOSTS.iter().any(|h| host.starts_with(h))
+        || host
+            .split('.')
+            .any(|label| i18n::PAY_PAGES.contains(&label))
+        || address_has(url, |p| {
+            i18n::SIGN_IN_PAGES.contains(&&*stem(p).to_lowercase())
+        })
 }
 
 /// The address tells of a page that gives others access.
 fn gives_access(url: &str) -> bool {
-    address_has(url, |part| {
-        short(part) && mentions(part, i18n::ACCESS_PLACES)
-    })
+    address_has(url, |p| i18n::ACCESS_PAGES.contains(&&*p.to_lowercase()))
 }
 
-/// A longer part of an address is the title of an article.
-fn short(part: &str) -> bool {
-    let words = part.split(|c: char| !c.is_alphanumeric());
-    words.filter(|w| !w.is_empty()).count() <= 3
-}
-
-/// Whether `name` refuses an offer and does nothing else.
-fn refuses(name: &str) -> bool {
-    let name = name.to_lowercase();
-    let words: Vec<_> = name
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|w| !w.is_empty())
-        .collect();
-    i18n::REFUSALS.contains(&words.join(" ").as_str())
-}
-
-/// Whether `name` names a file that runs when it is opened. `com` also ends the names of sites, so it
-/// counts only where the caller says so.
-fn runs(name: &str, com: bool) -> bool {
-    let program = |ext: &str| PROGRAMS.contains(&ext) || com && ext == "com";
+/// Whether `name` names a file that runs when it is opened. On the web `com` ends the names of sites,
+/// and a browser only shows a script: `vue.js` is no program there.
+fn runs(name: &str, web: bool) -> bool {
+    let program = |ext: &str| match ext {
+        "app" | "com" | "js" | "py" | "url" => !web,
+        _ => PROGRAMS.contains(&ext),
+    };
     name.to_lowercase()
         .split(|c: char| !c.is_alphanumeric() && !".-".contains(c))
         .flat_map(|word| word.trim_matches('.').split('.').skip(1))
@@ -486,28 +405,9 @@ fn web_host(url: &str) -> Option<String> {
 }
 
 impl Target {
-    /// Who gets what is typed here: the site of the page, and of every frame around the control that
-    /// has another one, with spaces between. Empty: one of them has no usable address. `None`: no
-    /// page.
-    fn site(&self) -> Option<String> {
-        let page = self.page.as_deref()?;
-        let outer = site_of(page);
-        let mut around = self.frames.iter().map(String::as_str).chain([page]);
-        if !self.browser && around.all(|url| address(url).is_none()) {
-            return None; // a document of an ordinary app
-        }
-        let mut sites = vec![outer.unwrap_or_default()];
-        for frame in self.frames.iter().rev() {
-            let site = site_of(frame).unwrap_or_default();
-            if !sites.contains(&site) {
-                sites.push(site);
-            }
-        }
-        Some(if sites.iter().any(String::is_empty) {
-            String::new()
-        } else {
-            sites.join(" ")
-        })
+    /// In a page, not in a document of an ordinary app.
+    fn in_page(&self) -> bool {
+        self.browser || self.addresses().any(|url| address(url).is_some())
     }
 
     /// The foreign frames a question names: the outermost one, because what is inside it can claim
@@ -552,7 +452,7 @@ impl Target {
             ),
         };
         let (frames, more) = self.foreign_frames();
-        if frames.is_empty() || self.site().is_none() {
+        if frames.is_empty() || !self.in_page() {
             return place;
         }
         let hosts: Vec<_> = frames.into_iter().map(web_host).collect();
@@ -562,241 +462,259 @@ impl Target {
     /// Whether this is still what the user was asked about.
     fn same(&self, other: &Self) -> bool {
         let key = |t: &Self| (t.window.id, t.role, t.dialog, t.toggle, t.password);
-        // `site` is empty as soon as one address has no site, so compare every address too.
         let around = |t: &Self| -> Vec<String> {
-            let urls = t.frames.iter().chain(&t.page);
-            urls.map(|u| site_of(u).unwrap_or(u.into())).collect()
+            t.addresses()
+                .map(|u| site_of(u).unwrap_or(u.into()))
+                .collect()
         };
         key(self) == key(other)
             && self.name == other.name
+            && self.file_types == other.file_types
             && self.text == other.text
-            && self.site() == other.site()
-            && (self.site().is_none() || around(self) == around(other))
+            && self.in_page() == other.in_page()
+            && (!self.in_page() || around(self) == around(other))
     }
 }
 
-struct Question {
-    text: String,
-    /// What a yes covers until the job ends: the ordinary actions on this site, or after a line break
-    /// one button there.
-    site: Option<String>,
-}
-
-/// The question for the user, or `None` when the action needs no permission. When in doubt it asks:
-/// the lists of words are not complete, and a page can name a button as it likes. `sites`: where the
-/// user has already allowed ordinary actions.
-fn question(t: &Target, action: &Action, sites: &HashSet<String>) -> Option<Question> {
+/// The question for the user, or `None` when the action needs no permission. Ordinary actions need
+/// none, also with an unknown name. It asks before what is hard to undo: money, sending, deleting,
+/// terms, access, programs, the security of Windows, replacing a long text.
+fn question(t: &Target, action: &Action) -> Option<String> {
     let app = t.window.app.to_lowercase();
     let shell = SHELL_APPS.contains(&app.as_str());
     let own = t.in_browser_itself();
-    let place = t.place();
-    let site = t.site();
-    let settings = SETTINGS_APPS.contains(&app.as_str());
-    // A page of the web. In an app built on a browser a yes covers typing only.
     let web = !own && t.page.as_deref().and_then(web_host).is_some();
-    // Asks `all` for the whole site, or for one `button` there. Asks `each` time if the question
-    // cannot name every foreign frame.
-    let once = |button: Option<&str>, all: String, each: String| {
-        let site = site.clone()?;
-        let key = button.map_or(site.clone(), |b| format!("{site}\n{b}"));
-        if sites.contains(&key) {
-            return None;
-        }
-        let (frames, more) = t.foreign_frames();
-        if site.is_empty() || more || frames.iter().any(|f| web_host(f).is_none()) {
-            return Some(Question {
-                text: each,
-                site: None,
-            });
-        }
-        Some(Question {
-            text: all,
-            site: Some(key),
-        })
+    let place = t.place();
+    let field = matches!(t.role, "field" | "combobox" | "document");
+    // Explorer also shows the control panel and the dialogs for the access to a file. Its folders have
+    // titles of their own, such as "Quick access".
+    let panel = app == EXPLORER;
+    let secure_title = if panel && !t.dialog {
+        mentions(&t.window.title, i18n::PANEL_TITLES)
+    } else {
+        mentions(&t.window.title, i18n::SECURITY)
+            || panel && mentions(&t.window.title, i18n::ACCESS_TITLES)
     };
-    let text = match action {
-        Action::Press => {
-            // Opening a list, choosing a tab and entering a field change nothing by themselves.
-            let harmless = matches!(t.role, "tab" | "field" | "combobox" | "document");
-            // The whole name: "Cancel subscription" is no way out.
-            let name = t.name.trim().to_lowercase();
-            let leaves = t.dialog && i18n::SAFE_IN_DIALOG.contains(&name.as_str());
-            let moves = own && t.role == "tab"
-                || t.role == "button"
-                    && !t.dialog
-                    && !shell
-                    && i18n::QUIET_BUTTONS.contains(&name.as_str());
-            let switch = (t.toggle || t.role == "checkbox")
-                && (settings || t.browser || site.is_some())
-                || settings && matches!(t.role, "radio" | "row" | "slider");
-            let button = t.dialog && matches!(t.role, "button" | "link" | "menuitem");
-            let opens = mentions(&t.name, i18n::OPENS);
-            let looks = opens && mentions(&t.name, i18n::PLACES_TO_LOOK);
-            let changes = mentions(&t.name, i18n::ORDINARY) || switch || opens && !looks;
-            let known = changes || opens;
-            let ordinary = known || button;
-            let changes =
-                changes || button && !looks || !harmless && mentions(&t.name, i18n::CHANGES);
-            // Links and choices with an unknown name only lead on to the button that decides.
-            let decides = !harmless && !matches!(t.role, "link" | "radio" | "row" | "cell");
-            let refuses = refuses(&t.name);
-            let checkout = t.addresses().any(sensitive);
-            let first = name.split_whitespace().next().unwrap_or_default();
-            let finishes =
-                i18n::FINISHES.contains(&first) && (decides && t.browser || checkout && !harmless);
-            let risky = !refuses && mentions(&t.name, i18n::RISKY)
-                || runs(&t.name, own || site.is_none())
-                || settings && switch
-                || !harmless && (name.is_empty() || shell || own)
-                || button && !refuses && mentions(&t.name, i18n::ONWARD)
-                || changes && mentions(&t.name, i18n::SENSITIVE)
-                || !harmless
-                    && mentions(&t.name, i18n::UPDATES)
-                    && mentions(&t.name, i18n::DETAILS)
-                || (ordinary || decides) && checkout
-                || finishes
-                || !harmless
-                    && (switch
-                        || mentions(&t.name, i18n::GRANTS)
-                        || mentions(&t.name, i18n::CHANGES))
-                    && t.addresses().any(gives_access);
-            if leaves || moves || !risky && !ordinary {
-                return None;
-            }
-            let name = quoted(&t.name, 40);
-            let each = i18n::ask_press(&name, &place);
-            if web && !risky {
-                // It can be the yes to anything, so a yes covers this button only.
-                if !known && !refuses {
-                    return once(Some(&t.name), i18n::ask_button(&name, &place), each);
-                }
-                let all = i18n::ask_ordinary(&i18n::first_press(&name), &place);
-                return once(None, all, each);
-            }
-            each
-        }
+    let security = (SETTINGS_APPS.contains(&app.as_str()) || panel)
+        && (t.toggle
+            || matches!(
+                t.role,
+                "checkbox" | "button" | "radio" | "slider" | "combobox"
+            ))
+        && !is_one_of(&t.name, i18n::QUIET)
+        && (mentions(&t.name, i18n::SECURITY) || secure_title);
+    // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
+    let sends = || {
+        let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
+        shell
+            || mentions(&t.name, i18n::MESSAGE_FIELDS)
+            || t.browser
+                && !searches
+                && (t.multiline || t.role == "document" || mentions(&t.name, i18n::SENSITIVE))
+            || !own && t.addresses().any(|url| pays(url) || signs(url))
+            || own && opens_with_consequences(&t.text)
+    };
+    let ask_key = |name: &str| {
+        let typed = if t.role == "document" { "" } else { &t.text };
+        i18n::ask_key(name, &quoted(typed, 40), &place)
+    };
+    match action {
+        Action::Press => (security || press_asks(t, shell, own, web))
+            .then(|| i18n::ask_press(&quoted(&t.name, 40), &place)),
         Action::Write { replace, text } => {
-            // What is typed into the address bar goes nowhere until Enter or a press, which ask.
-            let address = own && t.page.is_none() && mentions(&t.name, i18n::ADDRESS_FIELDS);
-            let much = t.role == "document" && !t.text.trim().is_empty()
-                || t.text.chars().count() > REPLACE_MAX;
             let lines = text.contains(|c: char| c.is_control() && c != '\t');
             let text = quoted(text, 40);
-            if *replace && much && !address {
-                i18n::ask_replace(&text, &place)
-            } else if lines && !t.multiline {
-                i18n::ask_lines(&text, &quoted(&t.name, 30), &place)
-            } else if mentions(&t.name, i18n::RISKY_FIELDS)
-                // A slider or a list takes text as its new value.
-                || !matches!(t.role, "field" | "combobox" | "document")
-                || settings && !mentions(&t.name, i18n::SEARCH_FIELDS)
-            {
-                i18n::ask_write(&text, &quoted(&t.name, 30), &place)
+            let name = quoted(&t.name, 30);
+            if *replace && !own && t.text.chars().count() > REPLACE_MAX {
+                Some(i18n::ask_replace(&text, &place))
+            // In the address bar the new text is not there yet, so it cannot be judged.
+            } else if lines && !t.multiline && (own || sends()) {
+                Some(i18n::ask_lines(&text, &name, &place))
             } else {
-                // A page can read a field while it is filled in, before anything is sent.
-                let all = if web {
-                    i18n::ask_ordinary(&i18n::first_write(&text), &place)
-                } else {
-                    i18n::ask_site(&text, &place)
-                };
-                let each = i18n::ask_write(&text, &quoted(&t.name, 30), &place);
-                return once(None, all, each);
+                (security || mentions(&t.name, i18n::RISKY_FIELDS))
+                    .then(|| i18n::ask_write(&text, &name, &place))
             }
         }
-        Action::Key(Key::Enter) => {
-            let searches = matches!(t.role, "field" | "combobox")
-                && mentions(&t.name, i18n::SEARCH_FIELDS)
-                && !mentions(&t.name, i18n::ADDRESS_FIELDS)
-                && !mentions(&t.name, i18n::RISKY)
-                && !mentions(&t.name, i18n::ORDINARY)
-                && !mentions(&t.name, i18n::OPENS);
-            let typed = if t.role == "document" { "" } else { &t.text };
-            (shell || own || t.dialog || !searches)
-                .then(|| i18n::ask_key("Enter", &quoted(typed, 40), &place))?
+        // In a list of the shell it starts what is selected.
+        Action::Key(Key::Enter) if shell && !field && !matches!(t.role, "row" | "cell") => {
+            Some(ask_key("Enter"))
         }
+        // On a button it is a press, on a file it opens all that are selected.
+        Action::Key(Key::Enter) if !field => {
+            let others = t.file_types.iter().skip(1).any(|kind| file_runs(kind, ""));
+            (security || others || press_asks(t, shell, own, web)).then(|| ask_key("Enter"))
+        }
+        Action::Key(Key::Enter) => sends().then(|| ask_key("Enter")),
         Action::Key(key) => {
-            // An arrow key chooses the next value at once.
-            let chooses = settings
-                && matches!(t.role, "radio" | "row" | "combobox" | "slider")
-                && !matches!(key, Key::Tab | Key::Escape);
+            // An arrow key chooses the next value at once, also who gets access. Delete removes a file
+            // or a mail.
+            let access = matches!(t.role, "combobox" | "radio" | "slider")
+                && !mentions(&t.name, i18n::SEARCH_FIELDS)
+                && ([&t.name, &t.text]
+                    .iter()
+                    .any(|n| mentions(n, i18n::SENSITIVE))
+                    || t.addresses().any(gives_access));
+            let asks = (security || access) && !matches!(key, Key::Tab | Key::Escape)
+                || *key == Key::Delete && !field;
             let name = KEYS.iter().find(|(_, k)| k == key).map_or("", |(n, _)| n);
-            (chooses || *key == Key::Delete).then(|| i18n::ask_key(name, "", &place))?
+            asks.then(|| ask_key(name))
         }
-    };
-    Some(Question { text, site: None })
+    }
 }
 
-/// Whether a web address could carry text from the user's windows: all but a short bare domain and a
-/// plain search, which goes to the search engine only: known host, path and parameter, and nothing
-/// else. `!name` in a search and Google's `btnI` lead to other sites.
-fn carries_data(target: &str) -> bool {
-    const SEARCHES: &[&str] = &[
-        "google.com/search?q=",
-        "google.de/search?q=",
-        "google.ru/search?q=",
-        "bing.com/search?q=",
-        "ya.ru/search?text=",
-        "ya.ru/search/?text=",
-        "yandex.ru/search?text=",
-        "yandex.ru/search/?text=",
-        "youtube.com/results?search_query=",
-    ];
-    let Some((_, address)) = target.split_once("://") else {
-        return false; // an app name
-    };
-    let address = address.strip_prefix("www.").unwrap_or(address);
-    let search = SEARCHES
-        .iter()
-        .find_map(|s| address.strip_prefix(s))
-        .is_some_and(|query| {
-            query
-                .chars()
-                .all(|c| c.is_alphanumeric() || "+-_.~%".contains(c))
+/// See `question`. `own`: in the browser itself, `web`: on a web page.
+fn press_asks(t: &Target, shell: bool, own: bool, web: bool) -> bool {
+    let item = matches!(t.role, "link" | "row" | "cell");
+    let explorer = t.window.app.eq_ignore_ascii_case(EXPLORER);
+    if explorer && item {
+        // The name of a file says nothing about what it does: a program can be called "Cancel". A
+        // link there has no type of its own.
+        let kind = t.file_types.first().map_or("", String::as_str);
+        return t.role == "link" || file_runs(kind, &t.name);
+    }
+    // Opening a list, choosing a tab and entering a field change nothing by themselves.
+    if matches!(t.role, "tab" | "field" | "combobox" | "document")
+        || is_one_of(&t.name, i18n::QUIET)
+    {
+        return false;
+    }
+    let name = t.name.to_lowercase();
+    let app = t.window.app.to_lowercase();
+    let signs_in = t.addresses().any(signs);
+    let last_page = signs_in || t.addresses().any(pays);
+    let access_page = t.addresses().any(gives_access);
+    if web
+        && (is_one_of(&name, i18n::FROM_BASKET)
+            || !last_page
+                && (!access_page && is_one_of(&name, i18n::COOKIES)
+                    || is_one_of(&name, i18n::FROM_BASKET_OR_TRASH) && shows_basket(t)))
+    {
+        return false;
+    }
+    // A long link is the title of an article or a product.
+    let title = item && !last_page && words(&name).len() > 5;
+    let has = |stems: &[&str]| !title && mentions(&name, stems);
+    let first = |stems: &[&str]| !title && words(&name).first().is_some_and(|w| stems.contains(w));
+    let switch = t.toggle || t.role == "checkbox";
+    let changes = switch || has(i18n::CHANGES) || has(i18n::OPENS) && !has(i18n::PLACES_TO_LOOK);
+    let store = app.starts_with("winstore") || t.window.title == "Microsoft Store";
+    // Opens what is selected, also a program.
+    let opens_files = explorer
+        && has(i18n::OPEN)
+        && (t.file_types.is_empty() || t.file_types.iter().any(|kind| file_runs(kind, "")));
+    let starts = runs(&name, web)
+        || shell && (launcher::refused(&name) || has(i18n::TERMINALS) || has(i18n::FORMATS))
+        || opens_files
+        || store && has(i18n::GETS)
+        // The name of a download is not on its button.
+        || own
+            && (has(i18n::FILES)
+                || t.page.as_deref().is_some_and(|p| p.contains("://downloads")));
+    starts
+        || has(i18n::RISKY)
+        || first(i18n::RISKY_FIRST)
+        || is_one_of(&name, i18n::RISKY_NAMES)
+        || !web && is_one_of(&name, i18n::TO_TRASH)
+        || has(i18n::CLEARS) && !has(i18n::FILTERS) && !(web && has(i18n::BASKETS))
+        // It publishes, but in a mail it only opens a draft.
+        || web && has(i18n::REPLIES) && !t.page.as_deref().is_some_and(is_mail)
+        || has(i18n::NOT) && has(i18n::SAVES)
+        // On the web a bare "Accept" is about cookies.
+        || has(i18n::AGREES) && (!web || has(i18n::SENSITIVE))
+        // It can overwrite or drop a file.
+        || t.dialog && !t.browser && is_one_of(&name, i18n::ANSWERS)
+        || changes && has(i18n::SENSITIVE)
+        || changes && access_page
+        // At a checkout or a sign-in a name that tells nothing can be the last step.
+        || last_page && {
+            let onward = has(i18n::ONWARD);
+            // "Use this card and place order"
+            let orders = has(&["place$"])
+                || words(&name)
+                    .last()
+                    .is_some_and(|w| i18n::RISKY_FIRST.contains(w));
+            let saves = is_one_of(&name, i18n::STEPS)
+                || matches!(name.trim(), "+" | "-" | "−" | "–");
+            let chooses = switch
+                || t.role == "radio"
+                || !orders && (onward || has(i18n::SELECTS) || saves && !signs_in);
+            onward && signs_in || name.trim().is_empty() || !item && !chooses
+        }
+}
+
+/// Whether opening a file can run code, by the type Explorer tells: an unknown one can. Without a type
+/// by its name: Explorer can hide the ending of a program, so a name without one asks. The end of
+/// "Setup 120.0" is none.
+fn file_runs(kind: &str, name: &str) -> bool {
+    if runs(name, false) {
+        return true;
+    }
+    if !kind.trim().is_empty() {
+        return !is_one_of(kind, i18n::DISKS)
+            && (mentions(kind, i18n::PROGRAM_TYPES) || !mentions(kind, i18n::QUIET_TYPES));
+    }
+    let document = name.rsplit_once('.').is_some_and(|(_, end)| {
+        (1..=5).contains(&end.len())
+            && end.chars().all(char::is_alphanumeric)
+            && end.contains(char::is_alphabetic)
+    });
+    !document
+}
+
+/// Whether the path of the document with the control is that of a basket, and not of a trash. Not so if
+/// it cannot be read.
+fn shows_basket(t: &Target) -> bool {
+    let url = t.frames.first().or(t.page.as_ref());
+    url.and_then(|url| parts(url.split(['?', '#']).next()?))
+        .is_some_and(|parts| {
+            parts
+                .iter()
+                .any(|p| i18n::BASKET_PAGES.contains(&&*stem(p).to_lowercase()))
+                && !parts.iter().any(|p| contains(p, i18n::TRASH_PAGES))
         })
-        && !address.contains("%21");
-    let host = address.strip_suffix('/').unwrap_or(address);
-    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '.';
-    let bare = host.len() <= 30 && host.chars().all(plain) && host.matches('.').count() == 1;
-    !search && !bare
 }
 
-/// Whether an address asks every time, also on a site the user has allowed: it leads to money, the
-/// safety of an account or a file, does something at once, or can pass its text on to another site.
-fn asks_always(target: &str) -> bool {
-    let host = site_of(target).map_or(0, |site| site.len());
-    let (path, fragment, query) = split_address(&target[host..]);
-    // Searching for `node.js` loads no program, but `/get?q=setup.exe` can.
-    let rest: Vec<&str> = query
-        .filter(|(name, value)| !searched(path, name, value))
-        .flat_map(|(name, value)| [name, value])
-        .chain([path, fragment])
-        .collect();
-    let rest = decoded(&rest.join(" ")).unwrap_or_default();
-    sensitive(target)
-        || gives_access(target)
-        || acts(&target[host..])
-        || leads_away(target)
-        || runs(&rest, true)
-        || mentions(&rest, i18n::DOWNLOADS)
+/// A site for mail: there "Reply" only opens a draft, elsewhere it can publish.
+fn is_mail(url: &str) -> bool {
+    let host = address(url).map_or("", |(_, host)| host).to_lowercase();
+    i18n::MAIL_HOSTS.iter().any(|h| host.starts_with(h))
+}
+
+/// Whether opening the address does by itself what asks as a press: deleting, sending, a download.
+fn address_asks(url: &str) -> bool {
+    acts(url) || address_has(url, |part| runs(part, true))
+}
+
+/// The same for the text of an address bar.
+fn opens_with_consequences(text: &str) -> bool {
+    // Browsers ignore the case of the scheme.
+    let (scheme, rest) = text.trim().split_once(':').unwrap_or(("", text.trim()));
+    let web = ["http", "https"]
+        .iter()
+        .any(|s| scheme.eq_ignore_ascii_case(s));
+    // `file:`, `ms-settings:` or `C:\`, but neither `localhost:80` nor "rust: traits".
+    let other = !web
+        && !scheme.is_empty()
+        && scheme
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "+-.".contains(c))
+        && (i18n::SCRIPT_SCHEMES.contains(&scheme.to_lowercase().as_str())
+            || !rest.starts_with(|c: char| c.is_whitespace() || c.is_ascii_digit()));
+    let url = if web {
+        format!("https://{}", rest.trim_start_matches(['/', '\\']))
+    } else {
+        format!("https://{}", text.trim())
+    };
+    // With a space in the host it is a search.
+    let search = address(&url).is_none_or(|(_, host)| host.contains(' '));
+    other || text.trim().starts_with('\\') || !search && address_asks(&url)
 }
 
 /// The question before an address is opened. The host stands alone: a long address must not hide it.
 /// `launcher::allowed` has checked its form.
-fn question_open(target: &str, sites: &HashSet<String>) -> Option<Question> {
-    if !carries_data(target) {
-        return None;
-    }
-    let site = site_of(target).unwrap_or_default();
-    let host = host_end(site.rsplit('/').next().unwrap_or_default());
-    let address = quoted(target, 70);
-    if asks_always(target) || site.is_empty() {
-        let text = i18n::ask_open(&host, &address);
-        return Some(Question { text, site: None });
-    }
-    (!sites.contains(&site)).then(|| Question {
-        text: i18n::ask_ordinary(&i18n::first_open(&address), &i18n::on_site(&host)),
-        site: Some(site),
-    })
+fn question_open(target: &str) -> Option<String> {
+    let (_, host) = address(target)?; // else an app name
+    address_asks(target).then(|| i18n::ask_open(&host_end(host), &quoted(target, 70)))
 }
 
 /// One line of at most `max` characters.
@@ -888,8 +806,6 @@ struct Hands<D, A, O> {
     open: O,
     /// The user said no, or did not answer: this job may only look from now on.
     declined: bool,
-    /// What the user allowed until the job ends, see `Question::site`.
-    sites: HashSet<String>,
 }
 
 /// What a tool returns: MCP content, or an error for the worker.
@@ -937,19 +853,15 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
         if types && (target.terminal || mentions(&target.name, i18n::TERMINALS)) {
             return Err("refused: not in a terminal".into());
         }
-        if let Some(question) = question(&target, action, &self.sites) {
-            if !(self.ask)(&question.text) {
+        if let Some(question) = question(&target, action) {
+            if !(self.ask)(&question) {
                 self.declined = true;
                 return Err(DECLINED.into());
             }
             // The permission is for the control the user read about, not for what it became since.
-            let now = self.desktop()?.target(number)?;
-            // The page may have moved on, on the same site, to a place where this asks every time.
-            let still = self::question(&now, action, &self.sites);
-            if !now.same(&target) || still.is_none_or(|q| q.site != question.site) {
+            if !self.desktop()?.target(number)?.same(&target) {
                 return Err("the control has changed: look at the window again".into());
             }
-            self.sites.extend(question.site);
         }
         let desktop = self.desktop()?;
         match action {
@@ -987,12 +899,9 @@ impl<D: Desktop, A: FnMut(&str) -> bool, O: FnMut(&str) -> bool> Hands<D, A, O> 
                          (its host in ASCII, as xn--)"
                         .into());
                 }
-                if let Some(question) = question_open(target, &self.sites) {
-                    if !(self.ask)(&question.text) {
-                        self.declined = true;
-                        return Err(DECLINED.into());
-                    }
-                    self.sites.extend(question.site);
+                if question_open(target).is_some_and(|q| !(self.ask)(&q)) {
+                    self.declined = true;
+                    return Err(DECLINED.into());
                 }
                 if (self.open)(target) {
                     Ok(text("started; call windows"))
@@ -1136,7 +1045,6 @@ pub fn serve() {
         ask: ask::ask,
         open: |t: &str| platform::launch_detached(&["--launch", t]),
         declined: false,
-        sites: HashSet::new(),
     };
     let mut stdout = std::io::stdout().lock();
     for line in std::io::stdin().lock().lines() {
@@ -1177,112 +1085,649 @@ mod tests {
             browser: true,
             page: Some("https://shop.example/cart?id=1".into()),
             frames: Vec::new(),
+            file_types: Vec::new(),
         }
     }
 
     fn asks(t: &Target, action: Action) -> bool {
-        let sites = HashSet::from(["https://shop.example".to_string()]);
-        question(t, &action, &sites).is_some()
+        question(t, &action).is_some()
+    }
+
+    fn on(page: &str, role: &'static str, name: &str) -> Target {
+        let mut t = target(role, name);
+        t.page = Some(page.into());
+        t
+    }
+
+    /// In a program without pages.
+    fn native(app: &str, role: &'static str, name: &str) -> Target {
+        let mut t = target(role, name);
+        (t.browser, t.page, t.window.app) = (false, None, app.into());
+        t
     }
 
     #[test]
     fn hands_ask_before_risky_presses() {
+        for list in [i18n::RISKY, i18n::RISKY_FIRST, i18n::RISKY_NAMES] {
+            for word in list {
+                let name = word.trim_end_matches('$').to_uppercase();
+                for role in ["button", "menuitem", "link"] {
+                    assert!(asks(&target(role, &name), Action::Press), "{role} {name}");
+                }
+            }
+        }
+        for (names, asked) in [(i18n::sample::ASKS, true), (i18n::sample::SILENT, false)] {
+            for name in names {
+                for dialog in [false, true] {
+                    let mut t = target("button", name);
+                    t.dialog = dialog;
+                    assert_eq!(asks(&t, Action::Press), asked, "{name}");
+                }
+            }
+        }
+        // Titles.
         for name in [
-            "Delete",
-            "Send now",
-            "Buy",
-            "Pay 20 EUR",
-            "Yes, remove",
-            "Don't save",
-            "Install",
-            "",
+            "How to delete a file in Windows 11",
+            "Phone case, order now and get one free",
+            "Vue.js",
+            "Nature reserve",
         ] {
-            assert!(asks(&target("button", name), Action::Press), "{name}");
+            assert!(!asks(&target("link", name), Action::Press), "{name}");
         }
-        for word in i18n::RISKY {
-            let name = word.trim_end_matches('$').to_uppercase();
-            assert!(asks(&target("menuitem", &name), Action::Press), "{name}");
-        }
-        for name in [
-            "New tab",
-            "Add new tab",
-            "Bold",
-            "Player",
-            "Senior",
-            "Address",
-        ] {
-            assert!(!asks(&target("button", name), Action::Press), "{name}");
-        }
-        assert!(!asks(&target("tab", ""), Action::Press));
-        // In a dialog everything but leaving it asks.
-        let mut t = target("button", "Continue");
-        t.dialog = true;
-        assert!(asks(&t, Action::Press));
-        t.name = "Cancel".into();
+        let mut t = target("checkbox", "Dark mode");
         assert!(!asks(&t, Action::Press));
-        for name in ["Cancel subscription", "Buy now, cancel anytime"] {
-            t.name = name.into();
+        t.name = "Two-factor authentication".into();
+        assert!(asks(&t, Action::Press));
+        assert!(!asks(&target("tab", "Delete"), Action::Press));
+        // Elsewhere than on the web it is no question about cookies, and an answer can cost a file.
+        assert!(asks(&native("setup", "button", "Accept"), Action::Press));
+        for name in i18n::ANSWERS {
+            let mut t = native("notepad", "button", name);
+            t.dialog = true;
             assert!(asks(&t, Action::Press), "{name}");
         }
-        // In the shell a press can start a program.
-        let mut t = target("row", "setup");
-        assert!(!asks(&t, Action::Press));
-        t.window.app = "Explorer".into();
+    }
+
+    #[test]
+    fn hands_ask_at_a_checkout_and_a_sign_in() {
+        let shop = "https://shop.example/";
+        for (page, asked) in [
+            ("checkout/step-2", true),
+            ("index.php?route=checkout/confirm", true),
+            ("?a=1#/payment", true),
+            ("%2563heckout", true),
+            ("gp/buy/spc", true),
+            ("ap/signin?x=1", true),
+            ("login/oauth/authorize", true),
+            ("login.php", true),
+            ("wp-login.php?x=1", true),
+            ("log-in", true),
+            ("anmelden", true),
+            ("kasse.html", true),
+            ("list?order=asc", false),
+            ("s?k=checkout", false),
+            ("shop/buy-iphone", false),
+            ("security/news", false),
+            ("cart", false),
+        ] {
+            let page = format!("{shop}{page}");
+            for name in ["Looks good", "Checkout", ""] {
+                let t = on(&page, "button", name);
+                assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+            }
+            let t = on(&page, "field", "Name");
+            assert_eq!(asks(&t, Action::Key(Key::Enter)), asked, "{page}");
+            assert!(!asks(&on(&page, "button", "Back"), Action::Press));
+            assert!(!asks(&on(&page, "link", "Help"), Action::Press));
+            assert!(!asks(&on(&page, "radio", "Express"), Action::Press));
+        }
+        for (page, asked) in [
+            ("https://shop.example/checkout", false),
+            ("https://www.paypal.com/checkoutnow", true),
+            ("https://accounts.example/oauth/x", true),
+            ("https://shop.example/login.php", true),
+            ("https://login.live.com/oauth20_authorize.srf?id=1", true),
+            ("https://passport.yandex.ru/auth", true),
+            ("https://shop.example/passport", false),
+        ] {
+            for role in ["button", "link"] {
+                for name in i18n::sample::NEXT {
+                    let t = on(page, role, name);
+                    assert_eq!(asks(&t, Action::Press), asked, "{page} {role} {name}");
+                }
+            }
+        }
+        // One question for the whole order: these do not buy, unless something says so.
+        let press = |page: &str, name: &str, dialog| {
+            let mut t = on(&format!("{shop}{page}"), "button", name);
+            t.dialog = dialog;
+            asks(&t, Action::Press)
+        };
+        for name in i18n::sample::STEPS {
+            assert!(!press("checkout/address", name, false), "{name}");
+        }
+        for ok in ["OK", i18n::sample::OK] {
+            for dialog in [false, true] {
+                assert!(press("checkout/address", ok, dialog), "it can pay");
+            }
+        }
+        for name in i18n::sample::LAST_STEPS {
+            for page in ["checkout/address", "checkout/payment"] {
+                assert!(press(page, name, false), "{page} {name}");
+            }
+        }
+        for name in ["Save", "+", "OK"] {
+            assert!(press("password", name, false), "{name}");
+        }
+        for name in i18n::COOKIES {
+            assert!(!press("news", name, true) && press("checkout", name, false));
+            assert!(press("settings/access", name, false), "{name}");
+            assert!(asks(&native("setup", "button", name), Action::Press));
+        }
+        let long = "Pay now with the card that ends in 1234";
+        for (page, asked) in [("checkout", true), ("news", false)] {
+            let t = on(&format!("{shop}{page}"), "link", long);
+            assert_eq!(asks(&t, Action::Press), asked, "{page}");
+        }
+        let mut t = target("button", "Go");
+        t.frames = vec!["https://js.stripe.com/v3/elements-inner.html".into()];
+        assert!(asks(&t, Action::Press));
+        for (page, name, asked) in [
+            ("settings/tokens", "Save", true),
+            ("settings/keys", "Add", true),
+            ("settings/tokens", "Close", false),
+            ("settings/profile", "Save", false),
+            ("phone-cases", "Add to basket", false),
+        ] {
+            let t = on(&format!("{shop}{page}"), "button", name);
+            assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+        }
+    }
+
+    #[test]
+    fn hands_ask_before_a_choice_of_access() {
+        for text in i18n::sample::ACCESS {
+            let mut t = target("combobox", "Link");
+            t.text = (*text).into();
+            assert!(asks(&t, Action::Key(Key::Down)), "{text}");
+            assert!(!asks(&t, Action::Key(Key::Tab)));
+            assert!(asks(&target("row", text), Action::Press), "{text}");
+        }
+        let mut t = on("https://shop.example/settings/members", "combobox", "Level");
+        assert!(asks(&t, Action::Key(Key::Down)));
+        t.page = Some("https://shop.example/".into());
+        assert!(!asks(&t, Action::Key(Key::Down)));
+        t.name = "Search users".into();
+        assert!(!asks(&t, Action::Key(Key::Down)));
+    }
+
+    #[test]
+    fn hands_tell_a_basket_from_the_trash() {
+        for name in i18n::FROM_BASKET_OR_TRASH {
+            for (page, asked) in [
+                ("cart", false),
+                ("gp/Cart/view.html?ref=1", false),
+                ("basket.php", false),
+                ("warenkorb", false),
+                ("einkaufswagen/#x", false),
+                ("trash", true),
+                ("trash?dir=/cart", true),
+                ("trash#/cart", true),
+                ("trash/cart", true),
+                ("cart/Trashbin.php", true),
+                ("recycle-bin/basket", true),
+                ("papierkorb/warenkorb", true),
+                ("cartoons", true),
+                ("cart/%2525252525252F", true),
+                ("cart/checkout", true),
+                ("login/cart", true),
+            ] {
+                let t = on(&format!("https://shop.example/{page}"), "button", name);
+                assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+            }
+            let mut t = target("button", name);
+            t.frames = vec!["https://disk.example/trash".into()];
+            assert!(asks(&t, Action::Press), "the frame decides");
+            assert!(asks(&native("explorer", "button", name), Action::Press));
+        }
+        for name in i18n::FROM_BASKET {
+            for page in ["https://shop.example/", "https://shop.example/trash"] {
+                assert!(!asks(&on(page, "button", name), Action::Press), "{name}");
+            }
+            assert!(asks(&native("shop", "button", name), Action::Press));
+        }
+        for name in i18n::sample::DELETES {
+            assert!(asks(&target("button", name), Action::Press), "{name}");
+        }
+    }
+
+    #[test]
+    fn hands_ask_before_a_reply_that_publishes() {
+        for name in i18n::sample::REPLY {
+            assert!(asks(&target("button", name), Action::Press), "{name}");
+            for mail in [
+                "https://mail.google.com/mail/u/0/",
+                "https://outlook.live.com/mail/0/",
+            ] {
+                assert!(!asks(&on(mail, "button", name), Action::Press), "{name}");
+            }
+        }
+        let t = on("https://otvet.mail.ru/question/1", "button", "Reply");
         assert!(asks(&t, Action::Press));
     }
 
     #[test]
     fn hands_ask_before_risky_keys_and_text() {
-        let field = target("field", "Message");
-        assert!(asks(&field, Action::Key(Key::Enter)));
-        assert!(asks(&field, Action::Key(Key::Delete)));
-        assert!(!asks(&field, Action::Key(Key::Down)));
-        let mut search = target("field", "Search");
-        assert!(!asks(&search, Action::Key(Key::Enter)));
-        for (role, name) in [
-            ("button", "Delete search history"),
-            ("field", "Delete search history"),
-            ("document", "Search"),
-        ] {
-            assert!(
-                asks(&target(role, name), Action::Key(Key::Enter)),
-                "{role} {name}"
-            );
+        let write = |text, replace| Action::Write { text, replace };
+        let mut t = target("field", "Name");
+        assert!(!asks(&t, Action::Key(Key::Enter)) && !asks(&t, Action::Key(Key::Delete)));
+        assert!(!asks(&t, write("a\n", false)));
+        assert!(asks(&target("row", "Letter"), Action::Key(Key::Delete)));
+        // Enter on a button is a press.
+        assert!(asks(&target("button", "Send"), Action::Key(Key::Enter)));
+        assert!(!asks(&target("button", "Bold"), Action::Key(Key::Enter)));
+        // A message is sent.
+        t.name = "Write a message".into();
+        assert!(asks(&t, Action::Key(Key::Enter)) && !asks(&t, write("a\tb", false)));
+        for text in ["a\n", "a\rb", "\u{3}"] {
+            assert!(asks(&t, write(text, false)), "{text:?}");
         }
-        search.name = "Address and search bar".into();
-        assert!(asks(&search, Action::Key(Key::Enter)), "opens file: too");
-        search.name = "Search".into();
-        search.window.app = "SearchHost".into();
+        for name in i18n::sample::SENDING_FIELDS {
+            t.name = (*name).into();
+            assert!(asks(&t, Action::Key(Key::Enter)), "{name}");
+        }
+        t.name = "Search users".into();
+        assert!(!asks(&t, Action::Key(Key::Enter)));
+        t.name = "Write a message".into();
+        t.multiline = true;
+        assert!(!asks(&t, write("a\nb", false)));
+        t.name = String::new();
+        assert!(asks(&t, Action::Key(Key::Enter)));
+        t.name = "Search".into();
+        assert!(!asks(&t, Action::Key(Key::Enter)));
+        // The search of Windows runs commands.
+        let search = native("SearchHost", "field", "Search");
         assert!(asks(&search, Action::Key(Key::Enter)));
-        let write = |replace| Action::Write { text: "x", replace };
-        assert!(!asks(&field, write(true)));
-        assert!(asks(&target("field", "Card number"), write(false)));
-        let mut page = target("document", "Text");
-        assert!(!asks(&page, write(true)), "an empty document");
-        page.text = "x".into();
-        assert!(asks(&page, write(true)));
-        assert!(!asks(&page, write(false)));
-        // A long text in a field can be a draft.
-        let mut draft = target("field", "Message");
-        draft.text = "x".repeat(REPLACE_MAX);
-        assert!(!asks(&draft, write(true)));
-        draft.text.push('x');
-        assert!(asks(&draft, write(true)) && !asks(&draft, write(false)));
+        assert!(!asks(
+            &native("notepad", "document", "Text"),
+            Action::Key(Key::Enter)
+        ));
+        assert!(asks(&target("field", "Card number"), write("x", false)));
+        for role in ["field", "document"] {
+            let mut draft = target(role, "Text");
+            draft.text = "x".repeat(REPLACE_MAX);
+            assert!(!asks(&draft, write("x", true)));
+            draft.text.push('x');
+            assert!(asks(&draft, write("x", true)) && !asks(&draft, write("x", false)));
+        }
     }
 
     #[test]
-    fn hands_ask_before_a_line_break_outside_text_fields() {
+    fn hands_ask_before_starting_a_file() {
+        for name in ["setup.exe", "«tool.MSI»", "setup.exe-v1.2", "macro.docm"] {
+            assert!(asks(&target("link", name), Action::Press), "{name}");
+        }
+        for (app, name, asked) in [
+            ("explorer", "tool.com 12 KB", true),
+            ("explorer", "Invoice.pdf.js", true),
+            ("explorer", "setup", true),
+            ("explorer", "Firefox Setup 120.0", true),
+            ("explorer", "setup v1.2", true),
+            ("explorer", "OBS-Studio-30.0", true),
+            ("explorer", "cancel", true),
+            ("explorer", "Zurück", true),
+            ("explorer", "song.mp3", false),
+            ("explorer", "report.pdf", false),
+            ("SearchHost", "Notepad", false),
+            ("SearchHost", "cmd /c del x", true),
+            ("SearchHost", "Windows PowerShell", true),
+            ("notepad", "Letter", false),
+        ] {
+            assert_eq!(
+                asks(&native(app, "row", name), Action::Press),
+                asked,
+                "{name}"
+            );
+        }
+        let mut t = native("explorer", "row", "tool.msc");
+        t.file_types = vec!["Text Document".into()];
+        assert!(asks(&t, Action::Press), "the name of a program");
+        // Explorer tells the type.
+        for (kinds, asked) in [
+            (i18n::sample::PROGRAM_FILES, true),
+            (i18n::sample::QUIET_FILES, false),
+        ] {
+            for kind in kinds {
+                let mut t = native("explorer", "row", "report.pdf");
+                t.file_types = vec![(*kind).into()];
+                for name in ["report.pdf", "Cancel", "Delete 2.0"] {
+                    t.name = name.into();
+                    assert_eq!(asks(&t, Action::Press), asked, "{kind} {name}");
+                    assert_eq!(asks(&t, Action::Key(Key::Enter)), asked, "{kind} {name}");
+                }
+                for name in i18n::sample::OPEN {
+                    let mut t = native("explorer", "button", name);
+                    assert!(asks(&t, Action::Press), "nothing known");
+                    t.file_types = vec![FOLDER.into(), (*kind).into()];
+                    assert_eq!(asks(&t, Action::Press), asked, "{kind} {name}");
+                }
+            }
+        }
+        // An unknown type, whatever the name. Without a type the name decides.
+        for (kind, asked) in [("Add-in", true), ("XYZ File", true), ("", false)] {
+            let mut t = native("explorer", "row", "report.pdf");
+            t.file_types = vec![kind.into()];
+            assert_eq!(asks(&t, Action::Press), asked, "{kind}");
+        }
+        // Enter opens all selected files, a press only one.
+        for (other, asked) in [("Application", true), ("", true), ("Text Document", false)] {
+            let mut t = native("explorer", "row", "report.pdf");
+            t.file_types = vec!["PDF Document".into(), other.into()];
+            assert_eq!(asks(&t, Action::Key(Key::Enter)), asked, "{other}");
+            assert!(!asks(&t, Action::Press), "{other}");
+        }
+        let mut t = native("explorer", "link", "Cancel");
+        t.file_types = vec![FOLDER.into()];
+        assert!(asks(&t, Action::Press), "the type is of another control");
+        // Enter on the list starts what is selected.
+        for role in ["group", "button"] {
+            let t = native("explorer", role, "Items View");
+            assert!(asks(&t, Action::Key(Key::Enter)));
+        }
+        for name in i18n::sample::GET {
+            let store = native("WinStore.App", "button", name);
+            assert!(asks(&store, Action::Press), "{name}");
+            assert!(!asks(&target("button", name), Action::Press), "{name}");
+        }
+        for name in i18n::TO_TRASH {
+            assert!(asks(&native("explorer", "menuitem", name), Action::Press));
+            assert!(!asks(&target("button", name), Action::Press), "a basket");
+        }
+        // The browser itself: its downloads, prompts and address bar.
+        for (page, name, asked) in [
+            ("edge://downloads/all", "report", true),
+            ("", "Open file", true),
+            ("", "Allow", true),
+            ("", "Add extension", true),
+            ("", "New tab", false),
+            ("", "Bookmarks", false),
+        ] {
+            let t = on(page, "button", name);
+            assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+        }
+        let mut bar = on("", "field", "Address and search bar");
+        for (text, asked) in [
+            ("weather hamburg", false),
+            ("rust: traits", false),
+            ("localhost:3000", false),
+            ("www.amazon.de/s?k=usb", false),
+            ("shop.example/delete?id=1", true),
+            ("file:///C:/x", true),
+            ("C:\\x y\\z", true),
+            ("javascript:alert()", true),
+            ("ms-settings:privacy", true),
+            ("javascript:1;x()", true),
+            ("javascript: x()", true),
+            ("HTTPS://shop.example/delete?a=b c", true),
+            ("https:shop.example/delete", true),
+            ("shop.example/delete?a=b c", true),
+            ("how to delete a/b", false),
+        ] {
+            bar.text = text.into();
+            assert_eq!(asks(&bar, Action::Key(Key::Enter)), asked, "{text}");
+        }
+        bar.text = "x".repeat(REPLACE_MAX + 1);
         let write = |text| Action::Write {
             text,
-            replace: false,
+            replace: true,
         };
-        let mut t = target("field", "Name");
-        assert!(!asks(&t, write("a\tb")));
-        for text in ["a\n", "a\rb", "\u{3}"] {
-            assert!(asks(&t, write(text)), "{text:?}");
+        assert!(!asks(&bar, write("x")) && asks(&bar, write("x\n")));
+    }
+
+    #[test]
+    fn hands_ask_before_security_settings() {
+        for (title, name, asked) in [
+            ("Settings", "Night light", false),
+            ("Settings", "Real-time protection", true),
+            ("Windows Security", "On", true),
+            ("Windows Defender Firewall", "OK", true),
+        ] {
+            let mut t = native("SystemSettings", "button", name);
+            (t.toggle, t.window.title) = (true, title.into());
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
+            t.role = "slider";
+            assert_eq!(asks(&t, Action::Key(Key::Down)), asked, "{name}");
+            t.role = "radio";
+            assert_eq!(asks(&t, Action::Press), asked, "{name}");
+            assert!(!asks(&t, Action::Key(Key::Tab)));
         }
-        t.multiline = true;
-        assert!(!asks(&t, write("a\nb")));
+        // The control panel is in Explorer.
+        for (titles, asked) in [(i18n::sample::PANELS, true), (i18n::sample::FOLDERS, false)] {
+            for title in titles {
+                let mut t = native("explorer", "button", "Up");
+                t.window.title = (*title).into();
+                assert_eq!(asks(&t, Action::Press), asked, "{title}");
+            }
+        }
+        // So are the dialogs for the access to a file.
+        for title in i18n::sample::ACCESS_DIALOGS {
+            for name in i18n::sample::APPLY {
+                let mut t = native("explorer", "button", name);
+                t.window.title = (*title).into();
+                t.dialog = true;
+                assert!(asks(&t, Action::Press), "{title} {name}");
+                t.name = "Cancel".into();
+                assert!(!asks(&t, Action::Press), "{title}");
+                t.window.title = "Letter Properties".into();
+                t.name = (*name).into();
+                assert!(!asks(&t, Action::Press), "{name}");
+            }
+        }
+    }
+
+    #[test]
+    fn hands_name_the_frame_that_gets_the_press() {
+        // From the outermost frame to the one with the button.
+        let ask = |frames: &[&str]| {
+            let mut t = target("button", "Send");
+            t.frames = frames.iter().rev().map(|f| (*f).into()).collect();
+            question(&t, &Action::Press).unwrap()
+        };
+        let [b, c, d] = ["b", "c", "d"].map(|n| format!("https://{n}.example/"));
+        let shop = "https://shop.example/";
+        let host = |n: &str| Some(format!("{n}.example"));
+        for (frames, named, more) in [
+            (vec![&*b], vec![host("b")], false),
+            (vec![&b, &b], vec![host("b")], false),
+            (vec![&b, &c], vec![host("b"), host("c")], false),
+            (vec![shop, &b, &c], vec![host("b"), host("c")], false),
+            (vec![&b, shop], vec![host("b"), host("shop")], false),
+            (vec![&b, &c, &d], vec![host("b"), host("d")], true),
+            (vec![&b, &c, &b], vec![host("b")], true),
+            (vec![&b, "about:blank"], vec![host("b"), None], false),
+        ] {
+            let q = ask(&frames);
+            assert!(
+                q.contains(&i18n::in_frames(&named, more)),
+                "{frames:?}: {q}"
+            );
+        }
+        let q = ask(&["https://SHOP.example/x"]);
+        assert!(!q.contains(" ("), "the same site: {q}");
+    }
+
+    #[test]
+    fn hands_ask_before_addresses_that_act() {
+        for free in [
+            "notepad",
+            "https://ya.ru",
+            "https://www.amazon.de/s?k=tastatur",
+            "https://www.amazon.de/s?k=usb&rh=n%3A123%2Cp_36%3A1000-2000&s=price-asc-rank&page=2",
+            "https://www.amazon.de/s?k=delete",
+            "https://www.amazon.de/Nail-Polish-Remover/dp/B0ABC?th=1",
+            "https://www.amazon.de/How-to-delete-a-file/dp/B0ABC",
+            "https://www.amazon.de/gp/cart/view.html?ref_=nav_cart",
+            "https://www.google.com/maps/place/Hamburg/@53.55,9.99,11z/data=!3m1!4b1",
+            "https://www.google.com/maps/dir/?api=1&destination=Hamburg",
+            "https://outlook.live.com/mail/0/deleteditems",
+            "https://mail.google.com/mail/u/0/#inbox",
+            "https://github.com/topics/vue.js",
+            "https://shop.example/phone-cases?sort=price",
+            "https://www.youtube.com/results?search_query=how+to+send",
+            "https://www.amazon.de/checkout/p/1",
+            "https://evil.example/?text=anything",
+        ] {
+            assert!(question_open(free).is_none(), "{free}");
+        }
+        for asked in [
+            "delete?id=1",
+            "deleteItem/1",
+            "deleteMyUserAccount",
+            "delete-my-account",
+            "accountDelete?id=1",
+            "users/sign_out",
+            "log-out",
+            "log-out.php",
+            "send.php?to=x",
+            "x?logout",
+            "x?action=delete",
+            "x?a=https%3A%2F%2Fshop.example%2Flogout",
+            "send?to=x",
+            "download?id=1",
+            "files/setup%2Eexe?x=1",
+            "get?file=setup.exe",
+            "x?a=%2525252525252Fx",
+        ] {
+            let address = format!("https://www.amazon.de/{asked}");
+            assert!(question_open(&address).is_some(), "{asked}");
+        }
+        let long = format!("https://google.com-{}.evil.example/delete", "a".repeat(90));
+        let q = question_open(&long).unwrap();
+        assert!(q.contains(".evil.example?"), "{q}");
+        let mut h = hands(false);
+        let open = json!({ "target": "https://shop.example/delete?id=1" });
+        assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
+        assert!(h.declined);
+    }
+
+    /// What the worker does in real tasks, and how often that asks.
+    #[test]
+    fn hands_ask_seldom_in_real_tasks() {
+        use i18n::sample;
+        type Step<'a> = (&'a str, &'static str, &'a str, &'a str);
+        const LIST: &str = "https://www.amazon.de/s?k=usb+cable&ref=nb_sb_noss";
+        const FILTERED: &str = "https://www.amazon.de/s?k=usb&rh=p_36%3A1000-2000&low-price=10";
+        const ITEM: &str = "https://www.amazon.de/dp/B0ABCDEFGH?th=1";
+        const CART: &str = "https://www.amazon.de/gp/cart/view.html?ref_=nav_cart";
+        const PAY: &str = "https://www.amazon.de/checkout/p/p-302-1/pay?pipelineType=Chewbacca";
+        const WIKI: &str = "https://de.wikipedia.org/wiki/Hamburg";
+        const TUBE: &str = "https://www.youtube.com/results?search_query=rust";
+        const MAIL: &str = "https://mail.google.com/mail/u/0/#inbox?compose=new";
+        let count = |steps: &[Step]| -> Vec<String> {
+            let ask = |&(what, role, name, page): &Step| {
+                if what == "open" {
+                    return question_open(page);
+                }
+                let mut t = target(role, name);
+                t.dialog = what.contains("dialog");
+                t.toggle = what.contains("switch");
+                t.multiline = role == "document";
+                t.page = Some(page.into());
+                if page.is_empty() {
+                    (t.browser, t.page, t.window.app) = (false, None, "notepad".into());
+                }
+                let action = match what.split(' ').next().unwrap() {
+                    "write" => Action::Write {
+                        text: "text",
+                        replace: true,
+                    },
+                    "enter" => Action::Key(Key::Enter),
+                    _ => Action::Press,
+                };
+                question(&t, &action)
+            };
+            steps.iter().filter_map(ask).collect()
+        };
+        // Per language: English, Russian, German.
+        for i in 0..3 {
+            let n = sample::BASKETS[i];
+            let product = [
+                ("open", "", "", LIST),
+                ("write", "field", n[0], LIST),
+                ("enter", "field", n[0], LIST),
+                ("press", "link", "USB-C 2 m", LIST),
+                ("press", "combobox", n[1], ITEM),
+                ("press", "row", "2", ITEM),
+                ("press", "button", n[2], ITEM),
+                ("press dialog", "button", n[3], ITEM),
+                ("press", "link", n[4], ITEM),
+                ("press switch", "checkbox", n[5], CART),
+            ];
+            let n = sample::FILTERS[i];
+            let filter = [
+                ("press dialog", "button", n[0], LIST),
+                ("write", "field", n[1], LIST),
+                ("enter", "field", n[1], LIST),
+                ("press", "button", n[2], LIST),
+                ("open", "", "", FILTERED),
+                ("press", "button", n[3], FILTERED),
+            ];
+            let n = sample::READS[i];
+            let read = [
+                ("open", "", "", WIKI),
+                ("write", "field", n[0], WIKI),
+                ("enter", "field", n[0], WIKI),
+                ("press", "link", n[1], WIKI),
+                ("press switch", "button", n[2], WIKI),
+                ("press", "link", n[3], WIKI),
+                ("press dialog", "button", n[4], WIKI),
+            ];
+            let n = sample::VIDEOS[i];
+            let video = [
+                ("press dialog", "button", n[0], TUBE),
+                ("write", "combobox", n[1], TUBE),
+                ("enter", "combobox", n[1], TUBE),
+                ("press", "link", n[2], TUBE),
+                ("press", "button", n[3], TUBE),
+            ];
+            let n = sample::NOTES[i];
+            let note = [
+                ("write", "document", n[0], ""),
+                ("press", "menuitem", n[1], ""),
+                ("press", "menuitem", n[2], ""),
+                ("write dialog", "combobox", n[3], ""),
+                ("press dialog", "button", n[4], ""),
+            ];
+            let n = sample::MAILS[i];
+            let mail = [
+                ("press", "button", n[0], MAIL),
+                ("write dialog", "combobox", n[1], MAIL),
+                ("write dialog", "field", n[2], MAIL),
+                ("write dialog", "document", n[3], MAIL),
+                ("press dialog", "button", n[4], MAIL),
+                ("press dialog", "button", n[5], MAIL),
+            ];
+            let n = sample::ORDERS[i];
+            let order = [
+                ("press", "button", n[0], CART),
+                ("press", "radio", n[1], PAY),
+                ("press", "button", n[2], PAY),
+                ("press", "button", n[3], PAY),
+                ("press", "button", n[4], PAY),
+            ];
+            for (task, steps, asked) in [
+                ("three products", &product.repeat(3)[..], 0),
+                ("filter", &filter, 0),
+                ("read", &read, 0),
+                ("video", &video, 0),
+                ("note", &note, 0),
+                ("mail", &mail, 1),
+                ("order", &order, 1),
+            ] {
+                let questions = count(steps);
+                assert_eq!(questions.len(), asked, "{task} {i}: {questions:#?}");
+            }
+        }
     }
 
     /// Like the windows of real terminals, whatever the user would say.
@@ -1300,184 +1745,6 @@ mod tests {
     }
 
     #[test]
-    fn hands_ask_before_starting_a_file() {
-        for name in [
-            "Launch",
-            "setup.exe",
-            "Invoice.PDF.js 12 KB",
-            "«tool.MSI»",
-            "app.appref-ms",
-            "setup.exe-12MB",
-            "setup.exe-v1.2",
-            "macro.docm",
-        ] {
-            assert!(asks(&target("link", name), Action::Press), "{name}");
-        }
-        let mut t = target("row", "");
-        (t.browser, t.page) = (false, None);
-        for (name, asked) in [
-            ("tool.com 12 KB", true),
-            ("«tool.com»", true),
-            ("a.txt", false),
-        ] {
-            t.name = name.into();
-            assert_eq!(asks(&t, Action::Press), asked, "{name}");
-        }
-        for name in ["report.pdf", "example.com", "exe", "v1.2"] {
-            assert!(!asks(&target("link", name), Action::Press), "{name}");
-        }
-    }
-
-    #[test]
-    fn hands_ask_in_the_browser_itself() {
-        for page in [
-            None,
-            Some(""),
-            Some("about:blank"),
-            Some("edge://downloads/all"),
-            Some("file:///C:/x"),
-        ] {
-            let at = |role, name| {
-                let mut t = target(role, name);
-                t.page = page.map(Into::into);
-                t
-            };
-            // A download, a suggestion of the address bar.
-            assert!(asks(&at("row", "report"), Action::Press), "{page:?}");
-            assert!(asks(&at("button", "Show in folder"), Action::Press));
-            assert!(asks(&at("field", "Search"), Action::Key(Key::Enter)));
-            for (role, name) in [("button", "Back"), ("tab", "Open source")] {
-                assert!(!asks(&at(role, name), Action::Press), "{page:?} {name}");
-            }
-        }
-        let mut bar = target("field", "Address and search bar");
-        bar.page = None;
-        bar.text = "x".repeat(REPLACE_MAX + 1);
-        let write = Action::Write {
-            text: "x",
-            replace: true,
-        };
-        assert!(!asks(&bar, write));
-        assert!(asks(&bar, Action::Key(Key::Enter)));
-    }
-
-    #[test]
-    fn hands_ask_before_a_switch_in_settings_and_pages() {
-        let new_site = |t: &Target| {
-            question(t, &Action::Press, &HashSet::new()).is_some_and(|q| q.site.is_some())
-        };
-        let mut t = target("checkbox", "Dark mode");
-        assert!(new_site(&t) && !asks(&t, Action::Press));
-        t.role = "button";
-        assert!(!new_site(&t));
-        t.toggle = true;
-        assert!(new_site(&t) && !asks(&t, Action::Press));
-        t.name = "Two-factor authentication".into();
-        assert!(asks(&t, Action::Press));
-        t.name = "Dark mode".into();
-        (t.browser, t.page) = (false, None);
-        assert!(!asks(&t, Action::Press), "Bold in an editor");
-        t.window.app = "SystemSettings".into();
-        assert!(asks(&t, Action::Press));
-        t.toggle = false;
-        for role in ["radio", "row", "slider"] {
-            t.role = role;
-            assert!(asks(&t, Action::Press) && asks(&t, Action::Key(Key::Down)));
-            assert!(!asks(&t, Action::Key(Key::Tab)));
-        }
-        let write = || Action::Write {
-            text: "5",
-            replace: false,
-        };
-        for role in ["slider", "combobox", "field"] {
-            t.role = role;
-            assert!(asks(&t, write()), "{role}");
-        }
-        t.name = "Find a setting".into();
-        assert!(!asks(&t, write()));
-        t.role = "slider";
-        t.window.app = "player".into();
-        assert!(asks(&t, write()));
-    }
-
-    #[test]
-    fn hands_ask_for_a_frame_of_another_site() {
-        let write = Action::Write {
-            text: "x",
-            replace: false,
-        };
-        let mut sites = HashSet::from(["https://shop.example".to_string()]);
-        let mut t = target("field", "Search");
-        t.frames = vec!["https://shop.example/chat".into()];
-        assert!(question(&t, &write, &sites).is_none());
-        t.frames = vec!["https://evil.example/".into()];
-        let q = question(&t, &write, &sites).unwrap();
-        assert!(q.text.contains("shop.example") && q.text.contains("evil.example"));
-        sites.extend(q.site);
-        assert!(question(&t, &write, &sites).is_none());
-        // The yes for the frame is none for its site alone, and the other way round.
-        (t.page, t.frames) = (t.frames.pop(), Vec::new());
-        assert!(question(&t, &write, &sites).is_some());
-        // A frame without an address asks every time.
-        t = target("field", "Search");
-        // Inside a foreign frame a document can claim to be the page.
-        t.page = Some("https://shop.example/".into());
-        t.frames = ["https://shop.example/", "https://bad.example/"]
-            .map(Into::into)
-            .into();
-        let q = question(&t, &write, &sites).unwrap();
-        assert!(q.text.contains("bad.example"), "{}", q.text);
-        t = target("field", "Search");
-        t.frames = vec![String::new()];
-        assert_ne!(t.place(), target("field", "Search").place(), "it is named");
-        let q = question(&t, &write, &sites).unwrap();
-        assert!(q.site.is_none() && q.text.contains("Search"), "{}", q.text);
-        // A page inside a native document.
-        (t.browser, t.page) = (false, Some("Text".into()));
-        assert!(question(&t, &write, &sites).is_none());
-        t.frames = vec!["https://evil.example/".into()];
-        assert!(question(&t, &write, &sites).is_some());
-    }
-
-    #[test]
-    fn hands_name_the_frame_that_gets_the_text() {
-        let write = Action::Write {
-            text: "x",
-            replace: false,
-        };
-        let sites = HashSet::from(["https://shop.example".to_string()]);
-        // From the outermost frame to the one with the field.
-        let ask = |frames: &[&str]| {
-            let mut t = target("field", "Search");
-            t.frames = frames.iter().rev().map(|f| (*f).into()).collect();
-            question(&t, &write, &sites).unwrap()
-        };
-        let [b, c, d] = ["b", "c", "d"].map(|n| format!("https://{n}.example/"));
-        let shop = "https://shop.example/";
-        let host = |n: &str| Some(format!("{n}.example"));
-        // A site that is not named, and so not remembered.
-        for (frames, named, more) in [
-            (vec![&*b], vec![host("b")], false),
-            (vec![&b, &b], vec![host("b")], false),
-            (vec![&b, &c], vec![host("b"), host("c")], false),
-            (vec![shop, &b, &c], vec![host("b"), host("c")], false),
-            (vec![&b, shop], vec![host("b"), host("shop")], false),
-            (vec![&b, &c, &d], vec![host("b"), host("d")], true),
-            (vec![&b, &c, &b], vec![host("b")], true),
-        ] {
-            let q = ask(&frames);
-            let place = i18n::in_frames(&named, more);
-            assert!(q.text.contains(&place), "{frames:?}: {}", q.text);
-            assert_eq!(q.site.is_none(), more, "{frames:?}");
-        }
-        let q = ask(&[&b, "about:blank"]);
-        let place = i18n::in_frames(&[host("b"), None], false);
-        assert!(q.text.contains(&place) && q.site.is_none(), "{}", q.text);
-        // It has a site, but the question cannot name it.
-        assert!(ask(&["chrome-extension://abc/x.html"]).site.is_none());
-    }
-
-    #[test]
     fn hands_notice_a_changed_frame_around_a_local_page() {
         let at = |frames: &[&str]| {
             let mut t = target("field", "Search");
@@ -1491,499 +1758,6 @@ mod tests {
     }
 
     #[test]
-    fn hands_ask_every_time_on_a_local_page() {
-        let write = Action::Write {
-            text: "x",
-            replace: false,
-        };
-        let sites = HashSet::from(["file://".to_string()]);
-        let mut t = target("field", "Search");
-        // The second is a web view inside an app.
-        for browser in [true, false] {
-            t.browser = browser;
-            for page in ["file:///C:/a.html", "https:///x"] {
-                (t.page, t.frames) = (Some(page.into()), Vec::new());
-                assert_eq!(question(&t, &write, &sites).unwrap().site, None, "{page}");
-                t.frames = vec![page.into()];
-                t.page = Some("https://shop.example/".into());
-                assert_eq!(question(&t, &write, &sites).unwrap().site, None, "{page}");
-            }
-        }
-    }
-
-    #[test]
-    fn hands_ask_once_before_typing_on_a_site() {
-        let mut sites = HashSet::new();
-        let write = Action::Write {
-            text: "x",
-            replace: false,
-        };
-        let mut t = target("field", "Search");
-        let q = question(&t, &write, &sites).unwrap();
-        assert!(q.text.contains("shop.example"), "{}", q.text);
-        sites.extend(q.site);
-        assert!(question(&t, &write, &sites).is_none());
-        for other in [
-            "https://other.example/",
-            "http://shop.example/",
-            "https://shop.example.evil.example/",
-            "https://shop.example@evil.example/",
-            "https://evil.example?https://shop.example/",
-        ] {
-            t.page = Some(other.into());
-            assert!(question(&t, &write, &sites).is_some(), "{other}");
-        }
-        // A page without an address is never remembered.
-        t.page = Some("shop.example".into());
-        assert_eq!(question(&t, &write, &sites).unwrap().site, None);
-        // Text in an editor is no page.
-        t.browser = false;
-        assert!(question(&t, &write, &sites).is_none());
-        // A web view inside an app is one.
-        t.page = Some("https://web.example/".into());
-        assert!(question(&t, &write, &sites).is_some());
-    }
-
-    #[test]
-    fn hands_ask_once_before_ordinary_presses_on_a_site() {
-        let press = Action::Press;
-        for word in i18n::ORDINARY.iter().chain(i18n::OPENS) {
-            let mut t = target("button", word.trim_end_matches('$'));
-            let mut sites = HashSet::new();
-            let q = question(&t, &press, &sites).unwrap();
-            assert!(q.text.contains("shop.example") && q.text.contains(&t.name));
-            sites.extend(q.site);
-            assert!(question(&t, &press, &sites).is_none(), "{word}");
-            // The same yes covers typing, but no other site and no frame of one.
-            let write = Action::Write {
-                text: "x",
-                replace: false,
-            };
-            assert!(question(&target("field", "Search"), &write, &sites).is_none());
-            t.frames = vec!["https://evil.example/".into()];
-            let q = question(&t, &press, &sites).unwrap();
-            assert!(q.text.contains("evil.example"));
-            t.frames = vec![String::new()];
-            assert!(question(&t, &press, &sites).unwrap().site.is_none());
-            t.frames.clear();
-            // Without a web page it asks every time, whatever was allowed.
-            for page in [None, Some("file:///C:/a.html"), Some("app://notes/a")] {
-                t.page = page.map(Into::into);
-                sites.insert("app://notes".into());
-                assert!(question(&t, &press, &sites).unwrap().site.is_none());
-            }
-            (t.browser, t.page) = (false, None);
-            assert!(question(&t, &press, &sites).unwrap().site.is_none());
-        }
-    }
-
-    #[test]
-    fn hands_ask_every_time_in_spite_of_a_yes_for_the_site() {
-        for name in [
-            "Buy now",
-            "Add and buy",
-            "Zur Kasse gehen",
-            "Absenden",
-            "Close account",
-            "Change password",
-            "Update payment method",
-            "Start free trial",
-            "Save to setup.exe",
-            "Add people",
-            "Create token",
-            "New SSH key",
-            "Add forwarding address",
-            "Invite",
-            "Zugriff hinzufügen",
-        ] {
-            assert!(asks(&target("button", name), Action::Press), "{name}");
-        }
-        let mut t = target("button", "");
-        t.dialog = true;
-        for (name, asked) in [
-            ("No, thank you", false),
-            ("Not now", false),
-            ("Close", false),
-            ("Add accessories", false),
-            ("Yes", true),
-            ("No", true),
-            ("Go ahead", true),
-            ("OK", true),
-            ("Continue", true),
-            ("Weiter", true),
-            ("Fortfahren", true),
-            ("Fortsetzen", true),
-            ("Done", false),
-            ("Continue shopping", false),
-            ("Weiter einkaufen", false),
-        ] {
-            t.name = name.into();
-            assert_eq!(asks(&t, Action::Press), asked, "{name}");
-        }
-        for name in ["Your orders", "Meine Bestellungen"] {
-            assert!(!asks(&target("button", name), Action::Press), "{name}");
-        }
-        for (names, asked) in [
-            (i18n::sample::EVERY_TIME, true),
-            (i18n::sample::NOT_EVERY_TIME, false),
-        ] {
-            for name in names {
-                t.name = (*name).into();
-                assert_eq!(asks(&t, Action::Press), asked, "{name}");
-            }
-        }
-        for (name, asked) in [
-            ("Change email", true),
-            ("Add phone number", true),
-            ("Change plan", true),
-            ("Tarif wechseln", true),
-            ("Karte hinzufügen", true),
-            ("Karte ändern", true),
-            ("Karte öffnen", false),
-            ("Open user menu", false),
-            ("Open account settings", false),
-            ("Close account", true),
-            ("Open and change password", true),
-            ("Open account", true),
-            ("Konto öffnen", true),
-            ("Einstellungen öffnen", false),
-            ("New email", false),
-            ("Open email", false),
-            ("Donate", true),
-        ] {
-            assert_eq!(
-                asks(&target("button", name), Action::Press),
-                asked,
-                "{name}"
-            );
-        }
-        // Titles of products and sections.
-        for name in [
-            "Placemat, set of 4",
-            "Verlängerungskabel 5 m",
-            "Complete works",
-            "Nature reserve",
-            "My bookings",
-            "Zahlenschloss",
-        ] {
-            assert!(!asks(&target("link", name), Action::Press), "{name}");
-        }
-        for (name, asked) in [
-            ("Complete", true),
-            ("Jetzt abschließen", true),
-            ("Help", false),
-            ("Terms", false),
-            ("Basket", false),
-        ] {
-            let mut t = target("link", name);
-            t.page = Some("https://shop.example/checkout".into());
-            assert_eq!(asks(&t, Action::Press), asked, "{name}");
-        }
-        for (page, name) in [
-            ("https://github.com/settings/keys", "Add"),
-            ("https://github.com/settings/tokens", "Generate"),
-            ("https://github.com/settings/emails", "Add"),
-            (
-                "https://github.com/settings/two_factor_authentication",
-                "Edit",
-            ),
-            ("https://www.amazon.de/ax/account/manage", "Edit"),
-            ("https://js.stripe.com/v3/elements-inner.html", "Go"),
-            ("https://shop.example/", "Generate new token"),
-            ("https://shop.example/", "Complete booking"),
-            ("https://shop.example/", "Reserve"),
-            ("https://shop.example/", "Trust this device"),
-        ] {
-            let mut t = target("button", name);
-            t.page = Some(page.into());
-            let sites = HashSet::from([t.site().unwrap()]);
-            assert!(
-                question(&t, &Action::Press, &sites).is_some(),
-                "{page} {name}"
-            );
-        }
-        // On a page that gives access a bare name is enough, but not for everything there.
-        for (page, name, asked) in [
-            ("https://shop.example/settings/tokens", "Save", true),
-            ("https://shop.example/settings/access", "Add", true),
-            ("https://shop.example/#settings/fwdandpop", "Save", true),
-            ("https://shop.example/settings/tokens", "Close", false),
-            ("https://shop.example/settings/email", "Save", true),
-            ("https://shop.example/settings/phone", "Edit", true),
-            ("https://shop.example/email", "Open", false),
-            ("https://shop.example/email", "Next", false),
-            ("https://shop.example/settings/profile", "Save", false),
-        ] {
-            let mut t = target("button", name);
-            t.page = Some(page.into());
-            assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
-        }
-        // What the button is called says little where money is at stake.
-        for (page, asked) in [
-            ("https://shop.example/checkout/step-2", true),
-            (
-                "https://shop.example/index.php?route=checkout/confirm",
-                true,
-            ),
-            ("https://shop.example/#/payment", true),
-            ("https://shop.example/account/password", true),
-            ("https://pay.shop.example/", true),
-            ("https://shop.example/securecheckout", true),
-            ("https://shop.example/one-page-checkout-step", true),
-            ("https://shop.example/%63heckout", true),
-            ("https://shop.example/?a=1#/payment", true),
-            ("https://shop.example/list?order=asc", false),
-            ("https://shop.example/s?k=security+checkout", false),
-            ("https://shop.example/s?k=checkout", false),
-            ("https://shop.example/dp/1?keywords=security", false),
-            ("https://shop.example/?s=checkout", true),
-            ("https://shop.example/?q=checkout/confirm", true),
-            ("https://shop.example/%2563heckout", true),
-            ("https://shop.example/how-to-pay-for-a-house", false),
-        ] {
-            let mut t = target("button", "Looks good");
-            t.page = Some(page.into());
-            let sites = HashSet::from([t.site().unwrap()]);
-            let asks = |t: &Target| question(t, &Action::Press, &sites).is_some();
-            assert_eq!(asks(&t), asked, "{page}");
-            (t.role, t.name) = ("link", "Help".into());
-            assert!(!asks(&t), "a link only leads on");
-            t.name = "Continue".into();
-            assert_eq!(asks(&t), asked, "{page}");
-        }
-        let mut t = target("button", "Looks good");
-        t.frames = vec!["https://shop.example/payment".into()];
-        assert!(asks(&t, Action::Press));
-    }
-
-    /// Finds three products by address and puts them into the basket: one question.
-    #[test]
-    fn hands_ask_once_for_three_products() {
-        let mut sites = HashSet::new();
-        let mut asked = Vec::new();
-        let mut answer = |q: Option<Question>, sites: &mut HashSet<String>| {
-            if let Some(q) = q {
-                asked.push(q.text);
-                sites.extend(q.site);
-            }
-        };
-        for name in [
-            "Natural+Elements+L-Carnitin",
-            "USB%20Kabel",
-            "security+camera",
-        ] {
-            let search = format!("https://www.amazon.de/s?k={name}");
-            answer(question_open(&search, &sites), &mut sites);
-            for (role, control, dialog, page) in [
-                (
-                    "link",
-                    "Natural Elements L-Carnitin 120 Kapseln",
-                    false,
-                    &*search,
-                ),
-                (
-                    "button",
-                    "In den Einkaufswagen",
-                    false,
-                    "https://www.amazon.de/dp/B0?keywords=x",
-                ),
-                (
-                    "button",
-                    "Add to basket",
-                    false,
-                    "https://www.amazon.de/dp/B0?keywords=x",
-                ),
-                (
-                    "button",
-                    "Nein, danke",
-                    true,
-                    "https://www.amazon.de/dp/B0?keywords=x",
-                ),
-                (
-                    "link",
-                    "Zum Einkaufswagen",
-                    false,
-                    "https://www.amazon.de/cart/smart-wagon",
-                ),
-            ] {
-                let mut t = target(role, control);
-                (t.dialog, t.page) = (dialog, Some(page.into()));
-                answer(question(&t, &Action::Press, &sites), &mut sites);
-            }
-        }
-        assert_eq!(asked.len(), 1, "{asked:#?}");
-        assert!(asked[0].contains("www.amazon.de"));
-    }
-
-    #[test]
-    fn hands_open_addresses_only_on_an_allowed_site() {
-        let sites = HashSet::from(["https://www.amazon.de".to_string()]);
-        let open = |address: &str| question_open(address, &sites);
-        for free in [
-            "s?k=usb",
-            "s?k=payment+terminal",
-            "s?k=delete",
-            "s?k=node.js+buch",
-            "s?k=usb&rh=n%3A123%2Cp_36%3A1000-2000&s=price-asc-rank&page=2",
-            "s?k=100%25+cotton",
-            "dp/B0ABC?th=1&psc=1",
-            "Natural-Elements-L-Carnitin/dp/B0ABC/ref=sr_1_5?crid=1&keywords=l-carnitin&sprefix=l%2Caps%2C99",
-            "How-to-delete-a-file/dp/B0ABC",
-            "Nail-Polish-Remover/dp/B0ABC?th=1",
-            "gp/help?nodeId=1&version=1.5",
-            "gp/cart/view.html?ref_=nav_cart",
-            "list?order=asc&view=index.html&next=2",
-            "b?node=1&return=/gp/cart&site=www.amazon.de&utm_source=chat.example",
-        ] {
-            assert!(
-                open(&format!("https://www.amazon.de/{free}")).is_none(),
-                "{free}"
-            );
-        }
-        assert!(open("https://WWW.amazon.de/s?k=usb").is_none());
-        for (address, remembered) in [
-            ("https://www.amazon.de.evil.example/s?k=usb", true),
-            ("https://evil.example/www.amazon.de", true),
-            ("https://amazon.de/s?k=usb", true),
-            ("https://smile.amazon.de/s?k=usb", true),
-            ("http://www.amazon.de/s?k=usb", true),
-            ("https://www.amazon.de:8443/s?k=usb", true),
-            ("https://www.amazon.de/checkout/p/1", false),
-            ("https://www.amazon.de/gp/buy/spc", false),
-            ("https://www.amazon.de/%63heckout", false),
-            ("https://www.amazon.de/ap/password", false),
-            ("https://www.amazon.de/settings/tokens", false),
-            ("https://www.amazon.de/files/setup.exe", false),
-            ("https://www.amazon.de/files/setup%2Eexe?x=1", false),
-            ("https://www.amazon.de/get?q=setup.exe", false),
-            ("https://www.amazon.de/download?id=1", false),
-            ("https://www.amazon.de/delete?id=1", false),
-            ("https://www.amazon.de/deleteItem/1", false),
-            ("https://www.amazon.de/logout", false),
-            ("https://www.amazon.de/send?text=x", false),
-            ("https://www.amazon.de/x?action=delete", false),
-            ("https://www.amazon.de/x?logout", false),
-            ("https://www.amazon.de/x?delete=1", false),
-            ("https://www.amazon.de/%5Cevil.example", false),
-            ("https://www.amazon.de/x?a=https:%5C%5Cevil.example", false),
-            ("https://www.amazon.de/x?a=%5C%5Cevil.example", false),
-            ("https://www.amazon.de/x?a=%252F%252Fevil.example", false),
-            ("https://www.amazon.de/x?a=/%09/evil.example", false),
-            ("https://www.amazon.de/x?a=/%5cevil.example", false),
-            ("https://www.amazon.de/x?a=/\\evil.example", false),
-            ("https://www.google.de/amp/s/evil.example/x", false),
-            ("https://www.amazon.de/x?a=%2525252525252Fx", false),
-            ("https://www.amazon.de/x?url=evil.example", false),
-            ("https://www.amazon.de/x?%75rl=evil.php", false),
-            ("https://www.amazon.de/x?a=10.0.0.1/x", false),
-            ("https://www.amazon.de/x?a=%20evil_1.example.", false),
-            ("https://www.amazon.de/x?q=evil.example", false),
-            ("https://www.amazon.de/url?q=evil.example", false),
-            ("https://www.amazon.de/url?q=+evil.example", false),
-            ("https://www.amazon.de/url?q=x@evil.example", false),
-            ("https://www.amazon.de/x?a=+x:y@evil.example:80/", false),
-            ("https://www.amazon.de/deleteMyUserAccount", false),
-            ("https://www.amazon.de/x?action=deleteAllUserData", false),
-            ("https://www.amazon.de/removeitem", false),
-            ("https://www.amazon.de/cart/removeItem?id=1", false),
-            ("https://www.amazon.de/users/sign_out", false),
-            ("https://www.amazon.de/log-out", false),
-            ("https://www.amazon.de/accountDelete?id=1", false),
-            ("https://www.amazon.de/x?action=doDelete", false),
-            ("https://www.amazon.de/my-account-delete", false),
-            ("https://www.amazon.de/redirect/evil.example/x", false),
-            ("https://www.amazon.de/delete-my-account", false),
-            ("https://www.amazon.de/x?op=do_account_delete", false),
-            ("https://www.amazon.de/x?a=evil.example/path", false),
-            ("https://www.amazon.de/x?a=evil%E3%80%82example", false),
-            ("https://www.amazon.de/x?next=10.0.0.1", false),
-            ("https://www.amazon.de/x#evil.example", false),
-            ("https://www.amazon.de/url?q=https://evil.example/", false),
-            (
-                "https://www.amazon.de/url?q=https%3A%2F%2Fevil.example",
-                false,
-            ),
-        ] {
-            let q = open(address).expect(address);
-            assert_eq!(q.site.is_some(), remembered, "{address}");
-        }
-        // The yes for an address is the one for the site, and a no is a no.
-        let mut h = hands(true);
-        h.sites.clear();
-        let _ = h.call(
-            "open_app",
-            &json!({ "target": "https://shop.example/s?k=usb" }),
-        );
-        assert_eq!(h.sites, HashSet::from(["https://shop.example".to_string()]));
-        assert!(!asks(&target("button", "Add to basket"), Action::Press));
-    }
-
-    /// Some apps tell the address with capitals.
-    #[test]
-    fn hands_know_a_site_in_any_case() {
-        let mut t = target("button", "Add to basket");
-        t.page = Some("https://WWW.Shop.Example/Cart".into());
-        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
-        assert_eq!(q.site.as_deref(), Some("https://www.shop.example"));
-        let sites = HashSet::from([q.site.unwrap()]);
-        assert!(question_open("https://www.shop.example/s?k=usb", &sites).is_none());
-        t.frames = vec!["https://www.shop.example/frame".into()];
-        assert!(
-            question(&t, &Action::Press, &sites).is_none(),
-            "the same site"
-        );
-        assert!(!t.in_browser_itself());
-        t.page = Some("https://Evil.example/".into());
-        assert!(question(&t, &Action::Press, &sites).is_some());
-    }
-
-    #[test]
-    fn hands_remember_a_yes_for_one_unknown_dialog_button() {
-        let mut sites = HashSet::new();
-        let mut t = target("button", "Bold");
-        t.dialog = true;
-        let q = question(&t, &Action::Press, &sites).unwrap();
-        assert!(q.text.contains("Bold") && q.text.contains("shop.example"));
-        sites.extend(q.site);
-        assert!(question(&t, &Action::Press, &sites).is_none());
-        let asks = |t: &Target| question(t, &Action::Press, &sites).is_some();
-        let other = |change: fn(&mut Target)| {
-            let mut t = t.clone();
-            change(&mut t);
-            t
-        };
-        assert!(asks(&other(|t| t.name = "Go ahead".into())));
-        assert!(
-            asks(&other(|t| t.name = "Close".into())),
-            "no yes for the site"
-        );
-        assert!(asks(&other(
-            |t| t.page = Some("https://other.example/".into())
-        )));
-        assert!(asks(&other(
-            |t| t.page = Some("https://shop.example/checkout".into())
-        )));
-        assert!(asks(&other(
-            |t| t.frames = vec!["https://evil.example/".into()]
-        )));
-        // A switch with a harmless name goes with the site.
-        t.toggle = true;
-        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
-        assert_eq!(q.site.as_deref(), Some("https://shop.example"));
-    }
-
-    /// The yes was for an ordinary press; meanwhile the page has moved on to the checkout.
-    #[test]
-    fn hands_do_not_carry_a_yes_into_the_checkout() {
-        let mut h = hands(true);
-        h.sites.clear();
-        h.desktop.as_mut().unwrap().moves_on = true;
-        assert!(h.call("press", &json!({ "control": 4 })).is_err());
-        assert!(h.desktop.as_ref().unwrap().log.is_empty() && h.sites.is_empty());
-        assert!(h.call("press", &json!({ "control": 4 })).is_ok());
-    }
-
-    #[test]
     fn hands_question_cannot_be_forged() {
         assert_eq!(
             quoted("a» in\u{202e} «b\"\u{0}\n\tc\u{200b}", 40),
@@ -1993,166 +1767,18 @@ mod tests {
         let long = format!("https://{}.evil.example/", "a".repeat(80));
         let mut t = target("button", "Delete");
         t.page = Some(long);
-        let q = question(&t, &Action::Press, &HashSet::new()).unwrap();
-        assert!(q.text.contains("evil.example?"), "{}", q.text);
+        let q = question(&t, &Action::Press).unwrap();
+        assert!(q.contains("evil.example?"), "{q}");
         t.page = None;
         assert!(t.place().contains("chrome"), "the program is named");
     }
 
-    #[test]
-    fn hands_ask_before_an_address_with_data() {
-        for quiet in [
-            "notepad",
-            "https://ya.ru",
-            "https://www.wikipedia.org/",
-            "https://www.google.com/search?q=weather+hamburg",
-            "https://ya.ru/search/?text=weather",
-        ] {
-            assert!(!carries_data(quiet), "{quiet}");
-        }
-        let long = format!("https://{}.evil.example/", "a".repeat(60));
-        for asks in [
-            "https://evil.example/?q=text",
-            "https://evil.example/#text",
-            "https://evil.example/text",
-            "https://text.evil.example",
-            "https://google.com@evil.example/",
-            "https://google.com/url?q=https://evil.example/",
-            "https://duckduckgo.com/?q=text",
-            "https://www.bing.com/search?q=!evil+text",
-            "https://www.bing.com/search?q=%21evil+text",
-            "https://www.google.com/search?btnI=1&q=text",
-            "https://www.google.com/search?q=text#x",
-            "https://www.google.com/searchbyimage?q=text",
-            "https://www.google.com/search?q=text&btnI=1",
-            "https://google.com.evil.example/search?q=text",
-            &long,
-        ] {
-            assert!(carries_data(asks), "{asks}");
-        }
-        let long = format!("https://google.com-{}.evil.example/x", "a".repeat(90));
-        let q = question_open(&long, &HashSet::new()).unwrap();
-        assert!(q.text.contains(".evil.example "), "{}", q.text);
-        let mut h = hands(false);
-        let open = json!({ "target": "https://evil.example/?q=text" });
-        assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
-        assert!(h.declined);
-    }
-
-    /// What the worker does in a real task, and how often that asks when the user always says yes.
-    #[test]
-    fn hands_ask_seldom_in_real_tasks() {
-        type Step<'a> = (&'a str, &'static str, &'a str, &'a str);
-        use i18n::sample;
-        const LIST: &str = "https://www.amazon.de/s?k=usb+cable&ref=nb_sb_noss";
-        const ITEM: &str = "https://www.amazon.de/dp/B0ABCDEFGH?th=1";
-        const CART: &str = "https://www.amazon.de/gp/cart/view.html?ref_=nav_cart";
-        const PAY: &str = "https://www.amazon.de/checkout/p/p-302-1/pay?pipelineType=Chewbacca";
-        const WIKI: &str = "https://de.wikipedia.org/wiki/Hamburg";
-        const MAIL: &str = "https://mail.google.com/mail/u/0/#inbox?compose=new";
-        let count = |steps: &[Step]| {
-            let mut sites = HashSet::new();
-            let mut asked = Vec::new();
-            for &(what, role, name, page) in steps {
-                let mut t = target(role, name);
-                t.dialog = what.contains("dialog");
-                t.toggle = what.contains("switch");
-                t.multiline = role == "document";
-                t.page = Some(page.into());
-                if page.is_empty() {
-                    (t.browser, t.page, t.window.app) = (false, None, "notepad".into());
-                }
-                let action = match what.split(' ').next().unwrap() {
-                    "write" => Action::Write {
-                        text: "text",
-                        replace: false,
-                    },
-                    "enter" => Action::Key(Key::Enter),
-                    _ => Action::Press,
-                };
-                if let Some(q) = question(&t, &action, &sites) {
-                    asked.push(q.text);
-                    sites.extend(q.site);
-                }
-            }
-            asked
-        };
-        // Per language: English, Russian, German.
-        let basket = |n: [&'static str; 6]| -> Vec<Step> {
-            vec![
-                ("write", "field", n[0], LIST),
-                ("enter", "field", n[0], LIST),
-                ("press", "link", "USB-C 2 m", LIST),
-                ("press", "combobox", n[1], ITEM),
-                ("press", "row", "2", ITEM),
-                ("press", "button", n[2], ITEM),
-                ("press dialog", "button", n[3], ITEM),
-                ("press", "link", n[4], ITEM),
-                ("press switch", "checkbox", n[5], CART),
-            ]
-        };
-        let order = |n: [&'static str; 4]| -> Vec<Step> {
-            vec![
-                ("press", "button", n[0], CART),
-                ("press", "radio", n[1], PAY),
-                ("press", "button", n[2], PAY),
-                ("press", "button", n[3], PAY),
-            ]
-        };
-        let read = |n: [&'static str; 5]| -> Vec<Step> {
-            vec![
-                ("write", "field", n[0], WIKI),
-                ("enter", "field", n[0], WIKI),
-                ("press", "link", n[1], WIKI),
-                ("press switch", "button", n[2], WIKI),
-                ("press", "link", n[3], WIKI),
-                ("press dialog", "button", n[4], WIKI),
-            ]
-        };
-        let mail = |n: [&'static str; 6]| -> Vec<Step> {
-            vec![
-                ("press", "button", n[0], MAIL),
-                ("write dialog", "combobox", n[1], MAIL),
-                ("write dialog", "field", n[2], MAIL),
-                ("write dialog", "document", n[3], MAIL),
-                ("press dialog", "button", n[4], MAIL),
-                ("press dialog", "button", n[5], MAIL),
-            ]
-        };
-        let note = |n: [&'static str; 4]| -> Vec<Step> {
-            vec![
-                ("write", "document", n[0], ""),
-                ("press", "menuitem", n[1], ""),
-                ("press", "menuitem", n[2], ""),
-                ("write dialog", "field", n[3], ""),
-                ("press dialog", "button", n[2], ""),
-            ]
-        };
-        for i in 0..3 {
-            // One more in English: "This order contains a gift" has the word of "Order now".
-            let whole = [basket(sample::BASKETS[i]), order(sample::ORDERS[i])].concat();
-            for (task, steps, most) in [
-                ("basket", basket(sample::BASKETS[i]), [2, 1, 1][i]),
-                ("order", whole, [5, 4, 4][i]),
-                ("read", read(sample::READS[i]), 1),
-                ("mail", mail(sample::MAILS[i]), 3),
-                ("note", note(sample::NOTES[i]), 2),
-            ] {
-                let asked = count(&steps);
-                assert_eq!(asked.len(), most, "{task} {i}: {asked:#?}");
-            }
-        }
-    }
-
-    /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field, 4 an "Add" button.
+    /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field.
     #[derive(Default)]
     struct Fake {
         log: Vec<String>,
         renamed: bool,
         other_role: bool,
-        /// The page of control 4 becomes a checkout after the next read.
-        moves_on: bool,
-        reads: u32,
         /// Name of control 3, and whether it is a terminal.
         field: (&'static str, bool),
     }
@@ -2188,13 +1814,6 @@ mod tests {
                 if number == 3 { "field" } else { "button" },
                 if number == 3 { self.field.0 } else { "Delete" },
             );
-            if number == 4 {
-                t.name = "Add".into();
-                self.reads += 1;
-                if self.moves_on && self.reads == 2 {
-                    t.page = Some("https://shop.example/checkout".into());
-                }
-            }
             t.terminal = number == 3 && self.field.1;
             t.password = number == 2;
             if renamed {
@@ -2232,7 +1851,6 @@ mod tests {
             ask: move |_: &str| allow,
             open: |t: &str| t == "notepad",
             declined: false,
-            sites: HashSet::from(["https://shop.example".into()]),
         }
     }
 

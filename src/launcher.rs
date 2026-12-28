@@ -22,7 +22,7 @@ pub fn run_args(args: &[String]) -> Option<i32> {
 
 /// Shells, terminals, script hosts and system tools, alone or with a suffix (`python3`, `git bash`).
 /// Not a complete list: `runs_in_console` catches the command-line programs. The hands also never
-/// touch the windows of these programs, and ask before every press in the desktop shell.
+/// touch the windows of these programs, and ask before a press that starts one in the desktop shell.
 const REFUSED: &[&str] = &[
     "alacritty",
     "bash",
