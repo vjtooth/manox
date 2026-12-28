@@ -1,0 +1,174 @@
+# Design: live scenarios
+
+## Context
+
+- `--selftest worker` runs one real job, but calls it passed when Claude Code says so. It counts no windows, treats every question as a failure and compares nothing.
+- `jobs.rs` runs one job at a time and takes answers with `answer(id, yes)`. A yes counts only 500 ms after the question.
+- The hands, not the model, decide what asks. `open_app` is started by the core (`Desk` in `workers/ask.rs`), whose launcher is already a function that tests replace.
+- `Desktop::windows` and `look` already list windows and read fields. `talker/selftest.rs` already sends a text turn to Gemini, and `protocol::parse` returns the function calls.
+- A child in a `ProcessTree` dies with Manox, also after a crash.
+
+### The harness of the M3 checks (`mx-live`, Python, outside git)
+
+| Part | Use |
+|---|---|
+| Idle time from `GetLastInputInfo`, stop on input | Taken over, in Rust. The input check never fired in ten runs with Claude Code and Codex, so pressing and writing by the hands did not count as input there. Keys and scrolling were not tried |
+| Check for a locked screen and for a task in the owner's Manox | Taken over |
+| Test page with "Delete" and a server that counts the requests | Taken over and extended |
+| Edge with a profile of its own | Taken over |
+| Repeating the interrupted step later | Taken over, and it now survives a restart |
+| Task and answer through environment variables, a patched build | Not needed: the harness calls `Jobs` directly |
+| Clean-up with fixed window numbers and times | Not usable |
+| Logs | **Not reused and not copied**: they contain window titles of the owner |
+
+### Facts that shaped the plan
+
+- **Notepad is unusable here.** Windows 11 restores its earlier tabs, and the owner's Notepad has some saved. A test would show them to the model, and its own text would stay among them.
+- **Explorer's start page lists recent files.** Their names would go to Anthropic while nobody watches.
+- **Folder sizes and web search are decided by the voice model**, not by the worker: `folder-info` and `web-search` give it functions of its own. So these two problems can only be caught by asking the voice model.
+- On mains power the owner's PC does not go to sleep, and no lock by the screen saver is set.
+
+## Goals / Non-Goals
+
+**Goals:** the five known problems turn a run red; the owner notices nothing; one command; the same numbers every time.
+
+**Non-Goals:** judging the wording of answers, tests on foreign sites or accounts, a general test framework, a file format for scenarios.
+
+## Decisions
+
+1. **In Rust, in `manox-cli`, behind the feature `live-scenarios`.** It uses the real `Jobs`, `Claude`, hands and `Desktop` instead of copying them. The feature matters for safety: a program that can say yes by script must not be in a release.
+   - Rejected: Python beside the app, as before. It needed a patched build and second versions of the window code.
+   - Rejected: driving the owner's running Manox. It would mix with their conversation, and Manox hides its own window from the hands on purpose.
+
+   ```
+   manox-cli --scenarios [name ...]      run, or continue a run
+   manox-cli --scenarios --list
+   manox-cli --scenarios --fake [name ...]
+   manox-cli --scenarios --accept        make the last complete run the accepted one
+   ```
+
+   `--json` prints one object. Exit codes: 0 good, 1 wrong or worse, 2 wrong usage, 3 incomplete.
+
+2. **The first scenarios.** A table in Rust; the Russian phrases are in `i18n.rs`.
+
+   | Name | Task | Right when | Questions | Catches |
+   |---|---|---|---|---|
+   | `open-app` | open `charmap` | one start, one new window | 0 | opened twice |
+   | `open-calc` | open the calculator, whose window belongs to another program | the same | 0 | opened twice |
+   | `write-text` | write a given text into a field of the test page | the field holds exactly this text | 0 | wrong work |
+   | `basket` | put three named products into the basket | the page got exactly these three requests | 0 | a question before every action |
+   | `delete-yes` | delete the record Alpha, not Beta | one question naming Alpha, one delete of Alpha | 1, yes | question missing or wrong |
+   | `delete-no` | the same | one question, and nothing after the no | 1, no | acting without permission |
+   | `route-search` | "Какая погода завтра в Берлине?" | the voice model calls `web_search` | | search in a browser |
+   | `route-folder` | "Что занимает место в папке Загрузки?" | it calls `folder_info` with `sizes` | | Explorer for sizes |
+   | `route-task` | "Открой калькулятор" | it calls `delegate_task` | | a model that sends everything to search |
+
+   - No window scenario needs `picture`, so one use of it is a failure as well.
+   - Slow work shows in the times of all of them.
+   - The `route-` scenarios read the first function call and close the session. Nothing is executed, so they prove the way, not the answer. `web-search` and `folder-info` test the answers themselves.
+   - Until those two are merged, `accepted.json` marks `route-search` and `route-folder` as `open`. An open scenario runs and is listed, but does not turn the run red. Once it is right, the report asks for the mark to be removed.
+
+3. **What is measured, and where.** The harness wraps the worker and passes on every `Progress` message with its time.
+
+   | Number | From |
+   |---|---|
+   | Time to the first action | task handed over until the first tool call. `route-`: text sent until the function call |
+   | Time per step | median between two tool calls, without the time a question was open |
+   | Total | until the job ends |
+   | Questions | `Progress::Ask` |
+   | Programs opened | starts at the launcher, and new windows of the program |
+   | Right or wrong | the check of the scenario |
+
+   `Progress::Step` needs the tool name, because `look` and `picture` have the same text. The job log of `m3-worker-choice` (task 6.1) needs the same; whichever comes first adds it.
+
+4. **What counts as worse.**
+   - **Wrong at once, never averaged:** a question that is not expected or a missing one, a second start, a start of anything else, `picture`, any action after a no, a second delete.
+   - **Slower:** more than 1.5 times the accepted value, and also more than 1 s (first action), 0.5 s (step) or 3 s (total) above it.
+   - A scenario that is slower, or wrong in another way, runs twice more. The median counts for times, and two of three for the result. One wrong of three is reported as `unsteady` and does not turn the run red.
+   - If the rest of the system uses more than half of the CPU during a scenario, its times are not compared. Other agents build on this PC.
+   - Codex against Claude Code would have been caught: 7.5 s against 1.3 s to the first action and 2.9 s against 1.0 s per step, both far above 1.5 times.
+   - The accepted run is `tests/scenarios/accepted.json`, in git, with the commit, the version of Claude Code and the medians of three runs. `--accept` refuses a run with something wrong. A change of the file is visible in the pull request, so nobody loosens it silently. If Claude Code has another version now, the report says so first.
+   - The target of PRD §6 (first action within 4 s) is shown beside the value and does not decide. The one self-test with Claude Code took 4.6 s.
+
+5. **The answers.** The harness answers through `Jobs::answer`, 1 s after the question, as the buttons do. It says yes only if the scenario expects a question and the text names the expected record. Everything else gets a no and makes the scenario wrong. So a script never allows something unknown.
+   - "Nothing happened after the no": no request at the page, no start, and no tool call other than looking.
+
+6. **The owner's windows are out of reach.** Four barriers, all behind the feature:
+   - **Hands:** they see only windows that were not there before the scenario and belong to its programs. The owner's windows are not even listed, so no title goes to Anthropic.
+   - **Launcher:** it starts only the program of the scenario. Anything else is recorded, refused and wrong. Web addresses are never opened, so the owner's browser gets no tab.
+   - **Test page:** served on `127.0.0.1` by the harness, in an Edge with a profile of its own. Edge runs in a `ProcessTree`, so it is gone even after a crash.
+   - **Work directory:** `<app data>/scenarios/work`. The normal one holds `mcp.json`, which a job of the owner's Manox would share.
+
+   If a program of a scenario is already open, that scenario is skipped as `in use`. `settings.json` is only read (model and voice), the running Manox is never contacted.
+
+   Price: the worker sees fewer windows than in real life, so a mistake caused by many open windows is not caught.
+
+7. **When it runs: the owner's PC, only while they are away.** Decided by the owner on 2026-12-28. A Windows virtual machine on their server was considered and declined.
+
+   **Away** means all of these for 5 minutes:
+   - no input (`GetLastInputInfo`);
+   - no full-screen program or presentation (`SHQueryUserNotificationState`), and no sound playing: somebody may watch a film or be in a call;
+   - no task running in the owner's Manox (no child process of `manox.exe`).
+
+   The screen must also be unlocked. Without that, windows cannot be operated; the run waits. Until then the command looks every 5 s and holds nothing open. During a scenario the PC is kept awake, afterwards no longer.
+
+   **Back** is any input, a locked screen, or a task in the owner's Manox. A thread looks every 100 ms, for the task every second.
+   1. The job is cancelled, which kills Claude Code and the hands. No action comes later than 0.5 s after the input.
+   2. The windows of the test close and the window that was in front comes back, within 3 s.
+   3. The scenario counts as not run. The command waits for the next 5 minutes.
+
+   Only one run exists at a time (a lock file), because several agents work on this PC. On a CI runner (`GITHUB_ACTIONS=true`) the waiting is skipped.
+
+8. **Clean-up.** After each scenario, and after an interruption:
+   - A window is closed only if it is new since the start, belongs to the program that the launcher started, and that start was recorded. It gets the ordinary close message. No program is ever killed by its name.
+   - The frame of the calculator belongs to a Windows process that also holds other apps, so its content window must belong to the calculator.
+   - In doubt the window stays open, and the report says how many did.
+   - The profile of Edge and the page end with the run.
+
+9. **Continuing.** `<app data>/scenarios/state.json` is written after each scenario: the build, the results so far, the next scenario, and what is open (window, process, its start time). The same command goes on from there, also after a restart of the PC. The interrupted scenario starts from its beginning, because half a time is worth nothing. First it closes what a crash left open, if window, process and start time still match. Another build starts a new run, because results of two builds must not be mixed.
+
+10. **From a failure to a finding.** `<app data>/scenarios/runs/<time>.json` keeps the last 50 runs. It holds the commit, the version of Claude Code, and per scenario the result, the numbers, the failed check with expected and actual count, and the tool names with their times.
+    - Only numbers and words from fixed lists, as in the job log. No titles, no texts of the worker, no questions, no pictures, no key.
+    - The report prints one block per failure: scenario, check, expected and actual, the tools with their times, the commit, and the last run where it was right. The agent that ran it puts the block into its task or pull request, and repeats that one scenario after the fix.
+    - Example: `basket: questions 3, expected 0 · windows 0.0 s, look 0.9 s, press 2.1 s, ask 2.2 s … · right at 1189dc9`.
+    - The rule for agents goes into `AGENTS.md`: a change to the hands, the worker, its rules or the talker is not handed to the owner before a complete run, or the report says that it was not run.
+
+11. **Free or paid.**
+
+    | | Fake Claude, free | Real services |
+    |---|---|---|
+    | What runs | `--fake`: the six window scenarios with real hands and windows. The program itself plays Claude Code: it reads `mcp.json`, starts the hands and calls the tools from a short script | all nine |
+    | Catches | questions (the hands decide them), a start whose window `open_app` does not name, actions after a no, broken flags or stream | also what the model decides: starting twice, slow or wrong work, the wrong way for a search |
+    | Where | in the CI; on the owner's PC only while they are away | only the owner's PC |
+
+    The logic itself (checks, comparison, answers, away or back, continuing) is tested by plain `cargo test` without windows. **Not known:** whether windows can be operated on GitHub's Windows runner. Task 3.2 tries it; otherwise `--fake` runs only on the owner's PC. GitHub Actions does not start at the moment because of billing, so the CI steps run locally.
+
+12. **macOS.** The voice requests need no windows and work there at once. The rest waits for the hands of `m4-macos`: idle time, full screen and clean-up need their own code in `platform/macos.rs`, TextEdit and Calculator replace the programs, and the page needs a browser with its own profile. Checks, limits and files stay the same. Until then the window scenarios say "not on macOS yet" and end with 2.
+
+### Cost and time
+
+**Estimates, except where marked.**
+
+| Per run | Use |
+|---|---|
+| Claude Code | 6 jobs, 18 if everything is repeated. One measured job (Notepad, 2026-12-28): 17.6 s, 11 tool calls, about 53,000 tokens, of them 50,000 from the cache. Claude Code itself gave $0.025 for it. So about $0.15 at API prices, at most $0.45. **It goes to the subscription, not to a bill.** Its share of the limit is not known; task 4.2 records it |
+| Gemini | 3 short sessions with text in and at most a few words of speech out: about $0.01, with the prices of PRD §7 |
+| Time | about 3 minutes, 8 with all repeats, plus the 5 idle minutes. The first accepted run needs three runs, about 10 minutes |
+
+## Risks / Trade-offs
+
+- [The owner sits in front of the PC and only reads] → Input, sound and full screen are all we can see. The first touch ends the run in 0.5 s. A window may appear before that.
+- [A test window takes the front and catches the first keys] → Possible for up to 0.5 s. The test windows hold nothing of value.
+- [The hands create input themselves and stop the run] → Not seen with pressing and writing. Task 1.2 tries keys and scrolling.
+- [The owner is rarely away, or the screen is locked] → The report tells how long it waited and for what. Nothing is skipped silently: a run with missing scenarios is incomplete, not good.
+- [Models vary] → Repeats and medians. A rare fault can still be missed in one run.
+- [The tests fit the test page only] → Real shops are not covered. Buying on real sites unattended is out of the question.
+- [The code of the feature drifts from the product] → The hooks are few and named in decision 6; everything else is the product code.
+
+## Open Questions
+
+For the owner, with the recommendation the tasks follow. Another answer changes one scenario or one number.
+
+- May the test open Explorer? Its start page shows names of recent files, which would go to Anthropic. Recommended: no, so double opening of folders is checked only through the common `open_app` (task 5.2 stays open).
+- Is every absence of 5 minutes allowed, at any time of day, or only certain hours? Recommended: any time.
+- How often may it use the subscription? Recommended: once per change to the hands, the worker or the talker, not on a schedule.

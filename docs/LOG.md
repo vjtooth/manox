@@ -581,3 +581,12 @@
 - Shipped: the change moved to `openspec/changes/archive/2026-12-28-open-app-wait`. Its delta specs are in `desktop-hands` and `claude-worker`. No code changed.
 - Archived with 2 of 7 tasks open, now in ROADMAP: 3.1 (CI on GitHub and macOS) and 3.2 (live checks). The owner did not say whether apps still open twice or how the speed feels.
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — Plan: live scenarios (OpenSpec `live-scenarios`)
+
+- Requested by the owner: "you must learn to run tests so that you learn to improve the application yourself". A plan for runs on real windows with the real Claude Code, checked by code; no code yet.
+- Shipped: the change `openspec/changes/live-scenarios`. First version: six window scenarios and three text requests to the voice model, against the five problems the owner found by hand.
+- Decided by the owner: only on their own PC and only while they are away. A virtual machine on their server was considered and declined.
+- Found: Notepad cannot be used unattended, because it restores saved tabs of the owner; Explorer's start page shows names of recent files. The first version uses a test page, `charmap` and the calculator.
+- The logs of the M3 live checks were read for tool names, times and token counts only. They contain window titles and were not copied.
+- Verified: `openspec validate --all --strict` passes. Nothing was built or run. Cost and time per run are estimates from one measured job.
