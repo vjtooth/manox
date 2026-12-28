@@ -39,7 +39,7 @@ fn main() {
     if let Some(i) = args.iter().position(|a| a == "--selftest") {
         std::process::exit(match args.get(i + 1).map(String::as_str) {
             Some("voice") => talker::selftest::run(json),
-            Some("worker") => workers::selftest::run(json),
+            Some("worker") => workers::selftest::run(&args),
             _ => {
                 eprintln!("usage: manox-cli --selftest voice|worker [--json]");
                 2

@@ -15,7 +15,7 @@ When the owner asks by voice to find something on the internet, the talker deleg
 
 Not in this change:
 
-- Web search or page reading for the workers. Claude Code keeps `--tools ""`, Codex keeps web search disabled.
+- Web search or page reading for the worker. Claude Code keeps `--tools ""`.
 - The search that is built into the voice model. An earlier version of this plan used it; the owner chose the strong model on 2026-12-28.
 - OpenRouter for the search, a choice of model or search engine, a switch in Settings, follow-up questions with the history of earlier searches, a history on disk.
 
@@ -32,7 +32,7 @@ None in `openspec/specs/`. `m2-hands` (not archived) says that worker text canno
 ## Impact
 
 - Code: a new `search.rs` (request, parser, errors); `talker/protocol.rs` (two function descriptions and `web_search`), `voice.rs` (call, report, block), `jobs.rs` (search beside a job and as its first step), `i18n.rs`, `ui/capsule.rs`, `ui/mod.rs`, `ui/panel.rs`, `ui/scenes.rs`.
-- Dependency: `reqwest`, exactly as task 3.1 of `m3-worker-choice` plans it. The change that is built first adds it, the other one uses it.
+- Dependency: `reqwest` 0.13 with `default-features = false` and the features `json` and `rustls-no-provider`, for one HTTPS request without redirects. It uses the rustls provider `ring` that is in the build already.
 - Key: the existing Gemini key. Google offers this search on the **paid tier** only. The owner's key is on it (probe of 2026-12-28).
 - Cost: about $0.03 for a question like the keyboards, measured; $0.13 to $0.16 once the 5,000 free queries of a month are used up (design, "Cost"). Such an answer takes about 24 s, the weather 8 s.
 - Privacy: only the text of the request and today's date go to Google, without the conversation. For "найди и запиши" the found text also goes to the provider of the worker, as decided by the owner.

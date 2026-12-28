@@ -17,7 +17,7 @@ use crate::audio::{self, Capture, Playback, Resampler, Shared};
 use crate::jobs::{self, Job, JobState, Jobs};
 use crate::search::{self, Found};
 use crate::secrets::Secrets;
-use crate::settings::{self, ListenMode, LoadIssue, Settings};
+use crate::settings::{self, ListenMode, LoadIssue, Settings, WorkerKind};
 use crate::talker::protocol::{ENDPOINT, ServerEvent};
 use crate::talker::session::{self, Cmd, Event};
 use crate::workers::claude::Claude;
@@ -757,7 +757,9 @@ impl Actor {
 
     fn worker_consent_accept(&mut self) -> Outcome {
         let mut next = self.settings.clone();
-        next.worker_consent = true;
+        if !next.worker_consents.contains(&WorkerKind::Claude) {
+            next.worker_consents.push(WorkerKind::Claude);
+        }
         self.save_settings(&next)?;
         self.settings = next;
         if let Some((task, asked, query)) = self.pending_task.take() {
@@ -781,7 +783,10 @@ impl Actor {
     }
 
     fn on_search(&mut self, job: &Job) {
-        self.search = job.state.active().then(|| (job.task.clone(), job.created_at));
+        self.search = job
+            .state
+            .active()
+            .then(|| (job.task.clone(), job.created_at));
         let known = job.state == JobState::Cancelled && self.quiet.remove(&job.n);
         if job.state.active() {
             self.google_next = None;
@@ -877,7 +882,9 @@ impl Actor {
                     return json!({ "status": "refused", "reason": "tasks start only from the user's own words" });
                 }
                 let query = query(&args["search"]);
-                if !self.settings.worker_consent {
+                // Until group 4 of m3-worker-choice the jobs run on Claude Code and the disclosure names
+                // Anthropic, whatever `settings.worker` says.
+                if !self.settings.worker_consents.contains(&WorkerKind::Claude) {
                     self.pending_task = Some((task.into(), Instant::now(), query));
                     self.ui.prompt(Prompt::WorkerConsent);
                     return json!({ "status": "needs_consent" });
@@ -965,10 +972,10 @@ impl Actor {
             self.settings.voice_consent,
             withdraw == Some(Prompt::Consent),
         );
-        new.worker_consent = next_consent(
-            self.settings.worker_consent,
-            withdraw == Some(Prompt::WorkerConsent),
-        );
+        new.worker_consents = match withdraw {
+            Some(Prompt::WorkerConsent) => Vec::new(),
+            _ => self.settings.worker_consents.clone(),
+        };
         new.hotkey = new.hotkey.trim().to_string();
         let hotkey_change = new.hotkey != self.settings.hotkey || self.hotkey_taken;
         // Register the new hotkey first: on a conflict the old one stays active.
@@ -1705,17 +1712,20 @@ mod tests {
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["status"], "no_job");
         // So is one the user stopped by voice while the dialog was open.
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         let stopped = a.tool_call("cancel_task", &serde_json::Value::Null);
         assert_eq!(stopped["status"], "cancelled");
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["status"], "no_job");
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["task"], "open notes");
-        assert!(settings::load(&a.path).0.worker_consent);
+        assert_eq!(
+            settings::load(&a.path).0.worker_consents,
+            [WorkerKind::Claude]
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -1731,7 +1741,7 @@ mod tests {
         assert_eq!(a.jobs.status()["status"], "no_job", "too old to start");
         assert!(a.reports.pop_front().unwrap().contains("did not start"));
         // In time: it starts, and the talker hears that.
-        a.settings.worker_consent = false;
+        a.settings.worker_consents.clear();
         a.tool_call("delegate_task", &task);
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert!(
@@ -1744,7 +1754,7 @@ mod tests {
         let same = a.settings.clone();
         assert_eq!(a.set_settings(same, Some(Prompt::WorkerConsent)), Ok(()));
         assert_eq!(a.jobs.status()["status"], "cancelled");
-        assert!(!settings::load(&a.path).0.worker_consent);
+        assert!(settings::load(&a.path).0.worker_consents.is_empty());
         assert_eq!(
             a.tool_call("delegate_task", &task)["status"],
             "needs_consent"
@@ -1756,7 +1766,7 @@ mod tests {
     fn voice_known_cancels_are_not_reported() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("quiet", &ui);
-        a.settings.worker_consent = true;
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
         // Two replaced and one stopped before the first news of any of them arrives.
@@ -1810,7 +1820,7 @@ mod tests {
     fn voice_worker_text_cannot_start_tasks() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("report", &ui);
-        a.settings.worker_consent = true;
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         a.settings.listen_mode = ListenMode::PushToTalk;
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
@@ -1935,25 +1945,40 @@ mod tests {
         let search = serde_json::json!({ "query": " best \n keyboards" });
         // Without the worker consent: no worker takes part.
         let started = a.tool_call("web_search", &search);
-        assert_eq!(started, serde_json::json!({ "status": "started", "search": 1 }));
+        assert_eq!(
+            started,
+            serde_json::json!({ "status": "started", "search": 1 })
+        );
         assert_eq!(a.jobs.status()["search"]["query"], "best keyboards");
         assert!(ui.take().iter().all(|c| !c.starts_with("prompt")));
-        assert_eq!(a.tool_call("web_search", &serde_json::json!({}))["status"], "error");
-        a.settings.worker_consent = true;
+        assert_eq!(
+            a.tool_call("web_search", &serde_json::json!({}))["status"],
+            "error"
+        );
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         let task = serde_json::json!({ "task": "x" });
         a.tool_call("delegate_task", &task);
         // Only the search, only the task, both.
         let cancel = |a: &mut Actor, only: &str| {
             a.tool_call("cancel_task", &serde_json::json!({ "only": only }))
         };
-        assert_eq!(cancel(&mut a, "search"), serde_json::json!({ "status": "cancelled", "search": 1 }));
+        assert_eq!(
+            cancel(&mut a, "search"),
+            serde_json::json!({ "status": "cancelled", "search": 1 })
+        );
         assert_eq!(a.jobs.status()["job"], 2);
         assert_eq!(cancel(&mut a, "search")["status"], "no_job");
         a.tool_call("web_search", &search);
-        assert_eq!(cancel(&mut a, "task"), serde_json::json!({ "status": "cancelled", "job": 2 }));
+        assert_eq!(
+            cancel(&mut a, "task"),
+            serde_json::json!({ "status": "cancelled", "job": 2 })
+        );
         a.tool_call("delegate_task", &task);
         let both = a.tool_call("cancel_task", &serde_json::Value::Null);
-        assert_eq!(both, serde_json::json!({ "status": "cancelled", "job": 4, "search": 3 }));
+        assert_eq!(
+            both,
+            serde_json::json!({ "status": "cancelled", "job": 4, "search": 3 })
+        );
         a.on_job(&search_job(3, JobState::Cancelled));
         assert!(a.reports.is_empty(), "the talker knows");
         a.on_job(&search_job(5, JobState::Cancelled)); // in the panel
@@ -1964,7 +1989,7 @@ mod tests {
     fn voice_text_from_the_web_cannot_start_anything() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("web", &ui);
-        a.settings.worker_consent = true;
+        a.settings.worker_consents = vec![WorkerKind::Claude];
         a.settings.listen_mode = ListenMode::PushToTalk;
         let mut sent = fake_session(&mut a);
         a.on_job(&search_job(1, JobState::Running));
@@ -1984,7 +2009,11 @@ mod tests {
         };
         assert_eq!(statuses(&mut a), ["refused", "refused"]);
         a.on_event(Event::Server(ServerEvent::TurnComplete));
-        assert_eq!(statuses(&mut a), ["refused", "refused"], "the user has not spoken");
+        assert_eq!(
+            statuses(&mut a),
+            ["refused", "refused"],
+            "the user has not spoken"
+        );
         a.user_pressed();
         assert_eq!(statuses(&mut a), ["started", "started"]);
         // The same after a worker report.
@@ -2013,7 +2042,11 @@ mod tests {
         assert_eq!(a.phase_info().search.unwrap().query, "keyboards");
         a.on_job(&search_job(1, JobState::Done));
         a.on_job(&search_job(1, JobState::Done));
-        let turns = ui.take().iter().filter(|c| *c == "turn search keyboards").count();
+        let turns = ui
+            .take()
+            .iter()
+            .filter(|c| *c == "turn search keyboards")
+            .count();
         assert_eq!(turns, 1, "the panel gets the answer once");
         assert!(a.phase_info().search.is_none() && a.phase_info().google.is_none());
         let summary = |a: &mut Actor| {
@@ -2030,7 +2063,10 @@ mod tests {
         };
         a.flush_reports();
         let line = a.phase_info().google.unwrap();
-        assert_eq!((line.n, line.first.as_deref(), line.more), (1, Some("a"), 2));
+        assert_eq!(
+            (line.n, line.first.as_deref(), line.more),
+            (1, Some("a"), 2)
+        );
         // While the turn runs the time does not count.
         let long_ago = Instant::now() - GOOGLE_HOLD;
         a.google.as_mut().unwrap().1 = long_ago;
@@ -2059,7 +2095,10 @@ mod tests {
         let ui = Recorder::default();
         let (mut a, _rt, dir) = actor("search-consent", &ui);
         let task = serde_json::json!({ "task": "write it", "search": "rate" });
-        assert_eq!(a.tool_call("delegate_task", &task)["status"], "needs_consent");
+        assert_eq!(
+            a.tool_call("delegate_task", &task)["status"],
+            "needs_consent"
+        );
         assert_eq!(a.pending_task.as_ref().unwrap().2.as_deref(), Some("rate"));
         assert_eq!(a.worker_consent_accept(), Ok(()));
         assert_eq!(a.jobs.status()["task"], "write it");

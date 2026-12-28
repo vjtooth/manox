@@ -83,6 +83,8 @@ struct State {
     last_ask: u32,
     /// The running search. Dropping the sender cancels it.
     search: Option<(Job, oneshot::Sender<()>)>,
+    /// Does the next job. A running job keeps its own.
+    worker: Arc<dyn Worker>,
 }
 
 struct Ask {
@@ -92,7 +94,6 @@ struct Ask {
 }
 
 struct Inner {
-    worker: Box<dyn Worker>,
     search: Search,
     limit: Duration,
     state: Mutex<State>,
@@ -123,9 +124,9 @@ impl Jobs {
             ask: None,
             last_ask: 0,
             search: None,
+            worker: worker.into(),
         };
         let inner = Inner {
-            worker,
             search,
             limit,
             state: Mutex::new(state),
@@ -136,6 +137,12 @@ impl Jobs {
             inner: Arc::new(inner),
             rt,
         }
+    }
+
+    /// The worker from the next job on.
+    #[cfg_attr(not(test), expect(dead_code))] // called by the choice in Settings, group 4 of M3
+    pub fn set_worker(&self, worker: Box<dyn Worker>) {
+        self.inner.lock().worker = worker.into();
     }
 
     #[cfg(test)]
@@ -159,12 +166,13 @@ impl Jobs {
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
+        let worker = state.worker.clone();
         std::thread::spawn(move || {
             rt.block_on(async {
                 tokio::select! {
                     biased;
                     _ = cancelled => {}
-                    () = inner.run(n, query, task) => {}
+                    () = inner.run(n, query, task, worker) => {}
                 }
             });
         });
@@ -249,7 +257,8 @@ impl Jobs {
             .back()
             .map_or_else(|| json!({ "status": "no_job" }), Job::status);
         if let Some((job, _)) = &state.search {
-            status["search"] = json!({ "search": job.n, "query": job.task, "elapsed_s": job.seconds() });
+            status["search"] =
+                json!({ "search": job.n, "query": job.task, "elapsed_s": job.seconds() });
         }
         status
     }
@@ -298,7 +307,13 @@ impl Inner {
         true
     }
 
-    async fn run(self: Arc<Self>, n: u32, query: Option<String>, task: String) {
+    async fn run(
+        self: Arc<Self>,
+        n: u32,
+        query: Option<String>,
+        task: String,
+        worker: Arc<dyn Worker>,
+    ) {
         // Taken first, so on cancel it is released after the worker's processes are dead.
         let _desktop = self.desktop.lock().await;
         if !self.update(n, |j| j.state = JobState::Running) {
@@ -315,7 +330,7 @@ impl Inner {
                 }
                 None => task,
             };
-            self.worker.run(task, tx).await
+            worker.run(task, tx).await
         });
         let log = async {
             while let Some(progress) = rx.recv().await {
@@ -621,6 +636,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn jobs_switch_of_the_worker_counts_from_the_next_job() {
+        struct Other;
+        impl Worker for Other {
+            fn run(
+                &self,
+                _: String,
+                _: UnboundedSender<Progress>,
+            ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
+                Box::pin(async { Ok("other".into()) })
+            }
+        }
+        let (jobs, mut rx, _) = jobs(LIMIT);
+        jobs.delegate("confirm".into());
+        let id = question(&mut rx).await;
+        jobs.set_worker(Box::new(Other));
+        jobs.answer(id, false);
+        // It went on to its own end.
+        assert_eq!(until(&mut rx, 1, JobState::Done).await.result, "no");
+        jobs.delegate("confirm".into());
+        loop {
+            let job = rx.recv().await.unwrap();
+            if job.state == JobState::Done {
+                assert_eq!((job.n, job.result.as_str()), (2, "other"));
+                break;
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn jobs_timeout_closes_the_open_question() {
         let (jobs, mut rx, _) = jobs(Duration::from_millis(50));
         jobs.delegate("confirm".into());
@@ -712,7 +756,10 @@ mod tests {
         let id = question(&mut rx).await;
         assert_eq!(jobs.search("hang".into()), 2);
         let status = jobs.status();
-        assert_eq!((&status["job"], &status["search"]["search"]), (&json!(1), &json!(2)));
+        assert_eq!(
+            (&status["job"], &status["search"]["search"]),
+            (&json!(1), &json!(2))
+        );
         // A second search replaces the first one; the job and its question stay.
         assert_eq!(jobs.search("x".into()), 3);
         until(&mut rx, 2, JobState::Cancelled).await;
@@ -773,7 +820,10 @@ mod tests {
         assert!(!done.search && done.task == "write it" && done.result == "written");
         assert_eq!(done.steps[0].text, i18n::search_step("rate"));
         let found = done.found.unwrap();
-        assert_eq!(*tasks.lock().unwrap(), [search::for_worker("write it", &found)]);
+        assert_eq!(
+            *tasks.lock().unwrap(),
+            [search::for_worker("write it", &found)]
+        );
         // Without an answer, or cancelled before it, the worker never starts.
         jobs.delegate_after(Some("fail".into()), "write it".into());
         assert_eq!(until(&mut rx, 2, JobState::Failed).await.result, "nothing");

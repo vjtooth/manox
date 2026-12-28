@@ -315,7 +315,13 @@ fn google_line(line: &GoogleLine) -> El {
             .font(TextStyle::new(12.0, 400.0))
             .color(Color::srgb(0xf2f2f5).alpha(0.75))
     };
-    let link = |line: &str| small(line).role("link").color(Color::srgb(0x6ea8ff));
+    // The padding makes the target high enough to hit.
+    let link = |line: &str| {
+        small(line)
+            .role("link")
+            .color(Color::srgb(0x6ea8ff))
+            .py(5.0)
+    };
     let mut root = row().key("google").w_full().center_y().gap(6.0);
     if let Some(query) = &line.first {
         let url = search::google_url(query);

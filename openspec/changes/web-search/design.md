@@ -5,8 +5,8 @@
 - The setup message of the talker has one tool entry, the three task functions (`talker/protocol.rs`). The model is `gemini-live-1`.
 - A worker report reaches the talker as a text turn "[WORKER #n] …" as soon as nobody speaks (`flush_reports`). After it `voice.rs` refuses `delegate_task` until the turn has ended and the user has spoken (`block_tasks`).
 - `jobs.rs` runs one job at a time; a new job cancels the running one.
-- The workers have no web search: Claude Code runs with `--tools ""`, Codex (pull request 11) with `--web-search disabled`.
-- Manox has no HTTP client yet. Task 3.1 of `m3-worker-choice` plans `reqwest`.
+- The worker has no web search: Claude Code runs with `--tools ""`.
+- Manox had no HTTP client. This change adds `reqwest` 0.13 with `default-features = false` and the features `json` and `rustls-no-provider`: the build must keep exactly one rustls provider, `ring`, which the voice connection uses already. `search.rs` installs it as the process default before the first request. No redirects, so the key and the query go only to the address of the API.
 
 ### What the documentation says
 
@@ -89,7 +89,7 @@ The voice model with the functions and the instruction of decision 4:
 | Sources are shown | yes |
 | Exactly the block that Google sends | **no**, the owner chose the line on 2026-12-28 |
 | The answer is not modified, nothing is mixed into it | the panel shows it as it came; **the voice sums it up, which the terms do not mention** |
-| Copying: for the chat history of the user, for a new prompt to Google, or by the user | **passing it to Claude Code or Codex for "найди и запиши" is not on this list** |
+| Copying: for the chat history of the user, for a new prompt to Google, or by the user | **passing it to Claude Code for "найди и запиши" is not on this list** |
 | No tracking of clicks | yes |
 
 The last open points are a reading of the text, not legal advice. The plan accepts them for the owner's own computer. **The owner decided on 2026-12-28 that the worker gets the found text for "найди и запиши".** **All of them have to be settled before Manox is given to others.**
@@ -210,7 +210,7 @@ Measured at `medium`: **23 to 24 s for the keyboards, 8 s for the weather**, plu
 - [In always-listening mode any speech lifts the block] → Accepted in M2 already. Push-to-talk is the default.
 - [A page misleads the worker in a combined job] → See decision 6. Accepted together with the same risk of pull request 12.
 - [Own line instead of Google's block, summary, answer to the worker] → "Google's terms". Settle before Manox is given to others.
-- [`reqwest` makes the exe larger] → Needed for M3 anyway; task 2.1 measures it.
+- [`reqwest` makes the exe larger] → Task 2.1 measures it with the next release build.
 
 ## Migration Plan
 

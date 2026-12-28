@@ -16,10 +16,18 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 ## Open questions
 
 - Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
-- Settled 2026-12-27: Manox has its own hands and does not use DeskDive. The plans of M3, M4 and M5 were written for DeskDive; revise each before it starts.
+- Settled 2026-12-27: Manox has its own hands and does not use DeskDive. The plan of M3 is revised (2026-12-27). The plans of M4 and M5 were written for DeskDive; revise each before it starts.
 - Hands, open: keyboard shortcuts and clicks by position (both need the pointer or the focus), apps that offer nothing to UI Automation, and real apps beyond Notepad and Edge.
 - Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.
 - M1 follow-ups, open after archiving `m1-voice`. Both need a person: listen once to talker playback for clicks (task 2.2), and unplug a USB or Bluetooth headset while listening to check that audio moves to the new default device within 2 s (task 2.4).
+- M2 follow-ups, open after archiving `m2-hands`. All but the last need a person at the real app.
+  - The rule "ask only before what is hard to undo" (task 8.8). The owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result. To check: a folder and a document in Explorer open without a question; an installer and a shortcut ask, also through "Open" and with hidden endings; filling a basket does not ask; an order asks at the last button; a mail asks at "Send". The dialogs of Explorer for permissions and BitLocker were never seen live.
+  - By voice: a new task replaces the running one, and "что ты делаешь?" names the step (4.2).
+  - Moving the mouse during a job does not stop it (5.3). The owner has checked typing.
+  - No capsule after start, a held hotkey gets an answer, and a tapped turn ends by itself (5.7).
+  - The tray icon in every state, and the CPU use while it moves (5.9).
+  - `--diagnose` and `--selftest voice` were not run on the final code. The hands were not tried in Chrome, Firefox or the Microsoft Store.
+  - A test of the Claude Code worker with a fake `claude` script that emits a recorded stream (2.2).
 - `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.
   - Reconnecting after a network cut takes about 44 s. Gemini refuses the resumption handle twice with `1008 … session is already connected to an existing client` before the client starts a fresh session.
   - One push-to-talk turn of 24 got neither a transcript nor an answer. The cause is unknown.

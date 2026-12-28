@@ -63,14 +63,11 @@ pub fn spawn_tree(cmd: &mut tokio::process::Command) -> std::io::Result<ProcessT
         return Err(Error::last_os_error());
     }
     let tree_job = Job(job);
-    // BREAKAWAY_OK lets `launch_detached` start the user's apps outside the tree. Windows has no
-    // such right for one process only: anything in the job could ask for it. The worker has no
-    // shell, so only claude and Manox run in here, and only Manox asks.
+    // No breakaway: nothing in the job can leave it. The core starts the user's apps.
     // SAFETY: the struct is plain data, and the pointer and size match it.
     let ok = unsafe {
         let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags =
-            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -131,29 +128,81 @@ impl Drop for Job {
     }
 }
 
-/// Starts this executable with `args` outside the caller's process tree and waits for it.
-/// Apps the user asked for must survive the end of the job.
-pub fn launch_detached(args: &[&str]) -> bool {
-    use std::os::windows::process::CommandExt;
-    use std::process::Command;
-    use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW};
-    let Ok(exe) = std::env::current_exe() else {
-        return false;
-    };
-    let run = |flags| {
-        Command::new(&exe)
-            .args(args)
-            // The app gets this environment, and the right to ask the user is not for it.
-            .env_remove(crate::workers::ask::ENV)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .creation_flags(flags)
-            .status()
-    };
-    // An outer job (some terminals, CI) can forbid breakaway; then start inside it.
-    run(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB)
-        .or_else(|_| run(CREATE_NO_WINDOW))
-        .is_ok_and(|s| s.success())
+/// Whether the process at the other end of a loopback connection runs this executable. `peer` and
+/// `own` are the two ends as the accepting side sees them. Any doubt is a no.
+pub fn is_this_program(peer: std::net::SocketAddr, own: std::net::SocketAddr) -> bool {
+    owner(peer.port(), own.port())
+        .and_then(hands::program_of)
+        .is_some_and(|program| hands::program_of(std::process::id()) == Some(program))
+}
+
+/// The process that holds the IPv4 connection from `local` to `remote`.
+fn owner(local: u16, remote: u16) -> Option<u32> {
+    use windows_sys::Win32::NetworkManagement::IpHelper::*;
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+    const LOOPBACK: u32 = u32::from_ne_bytes([127, 0, 0, 1]);
+    const ROW: usize = size_of::<MIB_TCPROW_OWNER_PID>() / 4;
+    let mut size = 0;
+    let mut table: Vec<u32> = Vec::new();
+    // The table can grow between two calls.
+    for _ in 0..5 {
+        // SAFETY: `size` is the size of the buffer in bytes; nothing is written if it is too small.
+        let error = unsafe {
+            GetExtendedTcpTable(
+                table.as_mut_ptr().cast(),
+                &mut size,
+                0,
+                AF_INET.into(),
+                TCP_TABLE_OWNER_PID_CONNECTIONS,
+                0,
+            )
+        };
+        if error == 0 && !table.is_empty() {
+            // The number of rows, then the rows. A port is in network order in the low half.
+            let port = |v: u32| u16::from_be(v as u16);
+            return table[1..]
+                .as_chunks::<ROW>()
+                .0
+                .iter()
+                .take(table[0] as usize)
+                .find(|r| {
+                    r[1] == LOOPBACK
+                        && r[3] == LOOPBACK
+                        && port(r[2]) == local
+                        && port(r[4]) == remote
+                })
+                .map(|r| r[5]);
+        }
+        size += 1024;
+        table = vec![0; size as usize / 4 + 1];
+        size = table.len() as u32 * 4;
+    }
+    None
+}
+
+/// This executable as the launcher of `target`, without a console window. For the core only: a
+/// process started by the hands would die with the job.
+pub fn launcher(target: &str) -> std::io::Result<tokio::process::Command> {
+    let mut cmd = tokio::process::Command::new(std::env::current_exe()?);
+    cmd.args(["--launch", target])
+        .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+    Ok(cmd)
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
+}
+
+/// Only administrators can write there. Asked from Windows, because a variable can be changed.
+pub fn system_dir() -> Option<std::path::PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    let mut buffer = [0u16; 260];
+    // SAFETY: the pointer and the size, in characters, match the buffer.
+    let len = unsafe { GetSystemDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    // 0 is a failure; more than the buffer is the size it would need.
+    let path = buffer.get(..len).filter(|p| !p.is_empty())?;
+    Some(std::ffi::OsString::from_wide(path).into())
 }
 
 /// Opens an app by name or a web page, like the Run dialog. Never passes arguments.

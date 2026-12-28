@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::time::Duration;
 
 use rune::{
-    App, AppHandle, AppSpec, Color, El, Link, OverlayHandle, OverlayInput, OverlayOptions, OverlaySpec,
-    RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Span, Tray, TrayEvent, TrayItem,
-    TraySpec, Tx, text,
+    App, AppHandle, AppSpec, Color, El, Link, OverlayHandle, OverlayInput, OverlayOptions,
+    OverlaySpec, RendererKind, ScreenEdge, Shortcut, ShortcutId, ShortcutPhase, Span, Tray,
+    TrayEvent, TrayItem, TraySpec, Tx, text,
 };
 
 use crate::i18n;

@@ -77,17 +77,13 @@ fn class_of(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
-/// The executable name without its extension; `manox` for this program under any name.
-fn app_of(h: HWND) -> String {
+/// The executable of a process.
+pub fn program_of(pid: u32) -> Option<std::path::PathBuf> {
     let mut buf = [0u16; 1024];
     let mut len = buf.len() as u32;
-    let mut pid = 0;
     // SAFETY: valid out pointers; the process handle is closed once.
     unsafe {
-        GetWindowThreadProcessId(h, Some(&mut pid));
-        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-            return String::new();
-        };
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
         let named = QueryFullProcessImageNameW(
             process,
             PROCESS_NAME_WIN32,
@@ -95,11 +91,19 @@ fn app_of(h: HWND) -> String {
             &mut len,
         );
         let _ = CloseHandle(process);
-        if named.is_err() {
-            return String::new();
-        }
+        named.ok()?;
     }
-    let path = std::path::PathBuf::from(String::from_utf16_lossy(&buf[..len as usize]));
+    Some(String::from_utf16_lossy(&buf[..len as usize]).into())
+}
+
+/// The executable name without its extension; `manox` for this program under any name.
+fn app_of(h: HWND) -> String {
+    let mut pid = 0;
+    // SAFETY: a valid out pointer.
+    unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
+    let Some(path) = program_of(pid) else {
+        return String::new();
+    };
     if std::env::current_exe().is_ok_and(|own| own == path) {
         return "manox".into();
     }

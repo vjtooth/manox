@@ -20,7 +20,7 @@ use crate::i18n;
 use crate::jobs::{HISTORY, Job, JobState, Jobs};
 use crate::search::{self, Found};
 use crate::secrets::{SecretStatus, Secrets};
-use crate::settings::{ListenMode, Settings};
+use crate::settings::{ListenMode, Settings, WorkerKind};
 use crate::voice::{Phase, PhaseInfo, Prompt, SettingsView, Turn, Voice};
 
 const TURNS_MAX: usize = 500;
@@ -863,13 +863,14 @@ fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {
             k,
         ));
     }
-    let worker = if s.saved.worker_consent {
+    let given = s.saved.worker_consents.contains(&WorkerKind::Claude);
+    let worker = if given {
         i18n::WORKER_CONSENT_GIVEN
     } else {
         i18n::WORKER_CONSENT_NONE
     };
     page = page.child(note(k, worker).key("worker-consent-state"));
-    if s.saved.worker_consent {
+    if given {
         page = page.child(revoke(
             "worker-consent-revoke",
             i18n::WORKER_CONSENT_REVOKE,
@@ -1033,6 +1034,7 @@ mod tests {
                 who: "user",
                 text: i.to_string(),
                 at: 0,
+                found: None,
             });
         }
         assert_eq!((p.turns.len(), p.turns[0].text.as_str()), (TURNS_MAX, "1"));

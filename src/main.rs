@@ -32,7 +32,7 @@ fn main() {
         let json = args.iter().any(|a| a == "--json");
         std::process::exit(match args.get(i + 1).map(String::as_str) {
             Some("voice") => talker::selftest::run(json),
-            Some("worker") => workers::selftest::run(json),
+            Some("worker") => workers::selftest::run(&args),
             _ => {
                 eprintln!("usage: manox --selftest voice|worker [--json]");
                 2

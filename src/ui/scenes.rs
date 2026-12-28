@@ -11,10 +11,8 @@ use super::panel::{self, Panel, Tab};
 use crate::i18n;
 use crate::jobs::{Job, JobState, Question, Step};
 use crate::search::{Found, Source};
-use crate::settings::{ListenMode, Settings};
-use crate::voice::{
-    GoogleLine, JobLine, Phase, PhaseInfo, Prompt, SearchLine, SettingsView, Turn,
-};
+use crate::settings::{ListenMode, Settings, WorkerKind};
+use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo, Prompt, SearchLine, SettingsView, Turn};
 
 #[allow(clippy::large_enum_variant)] // a few scenes, made once
 pub enum Scene {
@@ -26,7 +24,7 @@ pub enum Scene {
 const AT: u64 = 1_767_258_000_000;
 
 /// Settings and long lists scroll in the real window; scenes show them whole.
-const TALL: (f32, f32) = (PANEL_SIZE.0, 1000.0);
+const TALL: (f32, f32) = (PANEL_SIZE.0, 1300.0);
 
 fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
     PhaseInfo {
@@ -173,7 +171,7 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
     let mut view = SettingsView {
         settings: Settings {
             voice_consent: true,
-            worker_consent: true,
+            worker_consents: vec![WorkerKind::Claude],
             ..Default::default()
         },
         damaged: false,
@@ -427,7 +425,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                     v.settings.headphones = true;
                     v.settings.voice = "Puck".into();
                     v.settings.voice_consent = false;
-                    v.settings.worker_consent = false;
+                    v.settings.worker_consents.clear();
                 },
                 |_| {},
             ),
@@ -640,7 +638,9 @@ mod tests {
             ("shop.example", Some("https://shop.example/0")),
             (query, Some(google.as_str())),
         ] {
-            press(&mut rt, |e| e.role == "link" && e.text.as_deref() == Some(label));
+            press(&mut rt, |e| {
+                e.role == "link" && e.text.as_deref() == Some(label)
+            });
             assert_eq!(rt.take_url_requests(), expected.as_slice(), "{label}");
         }
     }
@@ -665,7 +665,9 @@ mod tests {
             rt.frame(1.0 / 30.0);
         }
         let elements = rt.elements();
-        let head = elements.iter().find(|e| e.key.as_deref() == Some("found-7"));
+        let head = elements
+            .iter()
+            .find(|e| e.key.as_deref() == Some("found-7"));
         let y = head.expect("the answer").rect[1];
         assert!((100.0..PANEL_SIZE.1).contains(&y), "{y}");
     }
