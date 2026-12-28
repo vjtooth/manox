@@ -1,6 +1,6 @@
 # Proposal: M3 — worker choice
 
-> Revised 2026-12-28: the owner tried Codex and decided to remove it. Whether helium is built is open (design decision 5).
+> Revised 2026-12-28: the owner tried Codex and decided to remove it, and to postpone helium (design decision 5).
 
 ## Why
 
@@ -17,24 +17,23 @@ This is change 4 of 6. It requires `m2-hands`, which is merged and archived.
 - An old `settings.json` that names Codex loads without a warning and without losing the other settings.
 - What only a second worker needs goes as well (design decision 4).
 - New: a small job log on disk without window contents and without typed text, so that the next bad try can be explained.
-- Waiting for the owner: the helium worker (tasks 3 and 4) and with it the picker, the consent per worker and the readiness. Recommendation: postpone it.
+- Postponed by the owner: the helium worker, and with it the picker, the consent per worker and the readiness. They are no part of this change any more.
 
 ## Capabilities
 
 ### New Capabilities
-- `helium-worker`: only if the owner decides for helium. Running desktop tasks through Manox's own model loop on OpenRouter with the hands of Manox.
+None.
 
 ### Modified Capabilities
-- `settings`: settings that name a removed worker still load. Only with helium: the worker choice, the readiness and the helium model id.
-- `job-orchestrator`: adds the job log. Only with helium: the consent names the receiver of the window contents and is given per worker.
-- `diagnostics`: only with helium: judges the OpenRouter key by selection, and lets the self-test pick the worker.
+- `settings`: settings that name a removed worker still load.
+- `job-orchestrator`: adds the job log.
 
 ## Impact
 
 - Removed: `src/workers/codex.rs`, `tests/fixtures/codex-0.180.0.jsonl`.
 - Changed: `workers/mod.rs`, `workers/claude.rs`, `workers/selftest.rs`, `jobs.rs`, `voice.rs`, `settings.rs`, `diagnostics.rs`, `i18n.rs`, `ui/panel.rs`, `ui/scenes.rs`. New: `job_log.rs`.
 - Not changed: `workers/ask.rs`, `hands.rs`, `platform/`.
-- No new dependency. `reqwest` comes only with helium, or with the change `web-search`.
+- No new dependency. `reqwest` comes with the change `web-search`, if that is built.
 - Nobody is asked for a consent again.
 - New on disk: `<app data>/jobs.log` and `jobs.log.old`, together at most 512 KB.
 - Docs: README, AGENTS, PRD, ARCHITECTURE, DESIGN, ROADMAP and LOG, in the same pull request as the removal.

@@ -6,8 +6,8 @@
 
 **Decided by the owner**
 
-- 2026-12-27: helium works only with providers that do not collect data (decision 5). `open_app` does not work on macOS until M4.
-- 2026-12-28, after a try of a build with Codex: Codex is removed at once.
+- 2026-12-27: `open_app` does not work on macOS until M4.
+- 2026-12-28, after a try of a build with Codex: Codex is removed at once. helium is postponed. The job log is added.
 
 **What is known about Codex** (LOG, 2026-12-27 and 2026-12-28; the code is in the history up to `15ee642`)
 
@@ -29,7 +29,7 @@
 
 **Non-Goals:**
 - No new hands, tools or rules for questions. macOS stays as M2 left it until M4.
-- No model choice for Claude Code.
+- No second worker, and no choice of worker or model.
 - No upload of the job log, no viewer and no setting for it.
 
 ## Decisions
@@ -62,22 +62,9 @@
    | check of the asking process | stays: the reason is the environment of the worker, not the number of workers |
    | `may act`, the remembered no | stay: Claude Code can start the hands anew too. A connection like it takes about 2 ms (measured outside Manox) |
    | `Reply::Lost`, `Reply::Late`, 32 MB per line | stay: they tell an error from a refusal and limit the memory |
-
-   If the owner decides for helium before the code starts, `set_worker` and the settings `worker` and `helium_model` stay, and `worker` is read so that an unknown name means Claude Code.
-5. **helium: the owner decides. Recommendation: postpone it**, and remove tasks 3 and 4 from this change.
-   - *Speed*: unknown. In its favour: no CLI to start, and one request per step. Against it: every step still waits for a model, and helium has to beat 1.0 s per step. The probe of `web-search` measured 8 to 24 s for the same model, but with a search and with thinking, so it says little about single steps.
-   - *Accuracy*: unknown, and the bigger risk. Rules and tools were tuned on Claude Code, and Codex showed that a good model alone is not enough.
-   - *Cost*: paid per task from an OpenRouter balance, on top of the subscription the owner already has. Estimate from the tokens of a real Claude Code self-test (12 turns, about 53,000 tokens in, 700 out) at $1.50 / $7.50 per million: about $0.08 for "open Notepad and type hello" without a cache, several times that for a long task with pictures.
-   - *What it takes*: tasks 3 and 4, the largest rest of M3: a model loop, HTTP with its errors, picker, consent per worker, readiness, a key with balance, and paid runs. Window contents would go to one more company.
-   - *What it gives*: a user without Claude Code could use Manox. PRD §3 has one user, who has it.
-   - *If postponed*, M3 ends with the common ground, the removal of Codex, the job log and the docs. `specs/helium-worker`, `specs/diagnostics`, the consent requirements in `specs/job-orchestrator` and all but "Settings of a removed worker" in `specs/settings` leave this change. The plan stays in git. PRD goal 4 becomes "the worker is Claude Code".
-   - *A cheap test first*, if the owner is interested: a script outside Manox, with fake hands and five fixed tasks, for about $1. Go on only at 1.5 s per step or less and five of five tasks right.
-   - If it is built:
-     - The loop is in the core, with a child `manox --mcp-hands` started through `spawn_tree`. JSON lines over stdio, no MCP library. Tool calls run in order. A picture goes into a `user` message after the tool results, because `tool` messages carry text only. The cap is 40 model answers. Dropping the future closes the request and kills the hands.
-     - `reqwest` with `default-features = false`, `json` and `rustls-no-provider`; `ring` is installed as the process default first. No redirects. 120 s per request. One repeat for network errors, 408, 429 and 5xx, also inside HTTP 200; none for 400 to 404. A tool call is never repeated.
-     - `provider.data_collection: "deny"` goes with every request.
-     - The voice actor sets the worker from the settings only together with the consent per worker. A change of the worker drops a task that waits for the consent. Withdrawing clears all consents.
-     - Readiness is checked when Settings opens or a worker is selected, not in the background.
+5. **helium is postponed**, decided by the owner on 2026-12-28. Its speed and accuracy with the hands are not measured, and Codex showed that a good model alone is not enough. Each task would cost money on top of the subscription the owner has (estimate: about $0.08 for "open Notepad and type hello"), and window contents would go to one more company. The gain is only for users without Claude Code.
+   - The plan with its specs is in git at `5b8c34e`.
+   - Before it is taken up again: a script outside Manox with fake hands and five fixed tasks, for about $1. Go on only at 1.5 s per step or less and five of five tasks right.
 6. **Job log**: `<app data>/jobs.log`, one JSON object per line, written by the core (`job_log.rs`, called from `jobs.rs`).
    - Lines: `start` (worker, version of Manox), `tool` (name, duration, error), `question` (duration, `yes`, `no` or `none`), `end` (reason, total time). Each has the time and the job number. A line is written when the event is over, so after a crash or a hang the last line shows how far the job came.
    - **Only words from fixed lists.** The tool name is one of the hands, otherwise `other`. The error is `declined`, `lost`, `late` or `other`, never the text. The reason is `done`, `failed`, `timeout`, `cancelled`, `replaced` or `quit`; for `failed` one more word tells a known cause (`missing`, `login`, `hands`, `crashed`, `long_line`) from `other`. So no text of the user, the worker, a page or a window can get in, whatever a later change passes on. App names and addresses are left out too.
@@ -100,4 +87,4 @@ Decision 3. An older Manox reads the new `settings.json` without a warning: miss
 
 ## Open Questions
 
-- Does the owner want helium (decision 5)? Best answered before the code of 2.6 starts, because it decides what goes from the settings.
+- None.

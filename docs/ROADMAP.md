@@ -16,6 +16,7 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 ## Open questions
 
 - Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
+- Postponed 2026-12-28 by the owner: helium as a worker. Its speed and accuracy are not measured, each task costs money, and Claude Code does the job. The plan is in git (`5b8c34e`, `m3-worker-choice`).
 - Settled 2026-12-27: Manox has its own hands and does not use DeskDive. The plan of M3 is revised (2026-12-27). The plans of M4 and M5 were written for DeskDive; revise each before it starts.
 - Hands, open: keyboard shortcuts and clicks by position (both need the pointer or the focus), apps that offer nothing to UI Automation, and real apps beyond Notepad and Edge.
 - Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.

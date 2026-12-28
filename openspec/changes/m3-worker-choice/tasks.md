@@ -29,27 +29,11 @@ One pull request, together with 5.1. Start on a letter of the coordinator, after
 - [ ] 2.8 Remove what one worker makes unnecessary (design decision 4): `Jobs::set_worker` with its test, and the name parameter of the failure texts. Leave everything that the table marks as staying. Verify that `git diff --stat` shows no change in `src/hands.rs`, `src/workers/ask.rs` and `src/platform/`, and that `cargo test jobs_` passes.
 - [ ] 2.9 Run the full local CI once on the finished commit. With the agreement of the owner, run `manox-cli --selftest worker --json` three times and record the times in LOG. They are the first live runs of Claude Code on the merged M3.
 
-## 3. helium worker — waits for the owner
-
-Only if the owner decides for helium (design decision 5). Recommendation: postpone, and take groups 3 and 4 with their specs out of this change.
-
-- [ ] 3.1 Add `reqwest` (design decision 5). Verify that a debug and a release build connect to `https://openrouter.ai/api/v1/models` without a rustls provider panic, that the talker still connects, and record the size of the release exe before and after.
-- [ ] 3.2 Add the client for the hands: `initialize`, `tools/list`, `tools/call`, and an error when the process ends. Verify with a test against `--mcp-hands` that lists its tools without touching a window.
-- [ ] 3.3 Implement `workers/helium.rs` (design decision 5). Test with a local mock server and fake hands: a round trip with two tool calls in one answer; a picture; invalid arguments; the cap; 429 twice; 402 without a repeat; an error inside HTTP 200; an empty answer; a cancel during a request; the key only in the header; `data_collection` is `deny`. Verify that `cargo test helium_` passes.
-- [ ] 3.4 Run `manox --selftest worker --worker helium --json` with a real key, and one task with a question. Record times, tokens and cost in LOG. If the default model has no provider that denies collection, stop and ask the owner.
-
-## 4. Settings, consent, diagnostics — only with helium
-
-With Claude Code alone there is nothing to choose, so this group stands or falls with group 3.
-
-- [ ] 4.1 Let the voice actor set the worker of `Jobs` from the settings, in the same step as the consent per worker: texts that name the receiver, the drop of a waiting task on a switch, and the withdrawal for all. An unknown worker in the settings means Claude Code. Verify with `cargo test voice_`: the first task after a switch asks, and a consent for Claude Code does not cover helium.
-- [ ] 4.2 Add readiness, the worker picker with its status lines and the model field to the Settings tab. Add scenes: each worker selected, checking, not found, not signed in, no key, and the disclosure for helium. Verify that `cargo test ui_` passes and the rendered images look right.
-- [ ] 4.3 Judge `claude` and `openrouter_key` by the selected worker, and add `--worker claude|helium` to the self-test. Verify that `manox-cli --diagnose --json` exits with 1 when helium is selected without a key.
-- [ ] 4.4 Check the live panel with `agent-desktop`: both options with their status; a switch to helium during a Claude Code job leaves that job running, and the next task asks for the new consent.
+Groups 3 and 4 (helium, and the choice between workers) are postponed by the owner on 2026-12-28 and left this plan; see design decision 5.
 
 ## 5. Integration and docs
 
-- [ ] 5.1 In the pull request of 2.6: take Codex as a worker out of README, `AGENTS.md` (first paragraph), PRD (§2, §3, goal 4, §7), ARCHITECTURE (diagram, module list, §4), DESIGN §3 and ROADMAP (M3, the question on Codex streaming), and out of the plans `m4-macos` and `m5-polish`. helium stands there as planned only if the owner wants it. `AGENTS.md` keeps Codex as a coding agent. Add a LOG entry; older entries stay. Verify that `git grep -i codex` finds only LOG, archived changes, this change, coding agents and the test of 2.7.
+- [ ] 5.1 In the pull request of 2.6: take Codex as a worker out of README, `AGENTS.md` (first paragraph), PRD (§2, §3, goal 4, §7), ARCHITECTURE (diagram, module list, §4), DESIGN §3 and ROADMAP (M3, the question on Codex streaming), and out of the plans `m4-macos` and `m5-polish`. helium goes from there too, except for the line "postponed" in ROADMAP. `AGENTS.md` keeps Codex as a coding agent. Add a LOG entry; older entries stay. Verify that `git grep -i codex` finds only LOG, archived changes, this change, coding agents and the test of 2.7.
 - [ ] 5.2 Run the self-test 10 times with Claude Code and one task by voice with a cancel in the middle, with the agreement of the owner. The target of PRD §6 is 9 of 10. Verify that no process of a job remains, and record the rate in LOG, also when it misses the target.
 
 ## 6. Job log
@@ -61,5 +45,4 @@ A small pull request of its own, after 2.6 and before the next try by the owner.
 
 ## Workflow follow-up
 
-- If the owner postpones helium: remove groups 3 and 4 and the specs named in design decision 5, then archive after 2, 5 and 6.
-- Archive `m3-worker-choice` before starting `m4-macos`.
+- Archive `m3-worker-choice` after groups 2, 5 and 6, and before starting `m4-macos`.

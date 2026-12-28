@@ -556,3 +556,9 @@
 - Shipped, in `m3-worker-choice`: the removal of Codex with an old `settings.json` that still loads; what stays for Claude Code and what one worker makes unnecessary; a small job log without content; helium as an open decision with the recommendation to postpone it.
 - Until the removal is merged, the other docs still describe Codex; they change together with the code.
 - Verified: `openspec validate --all --strict`. No build and no live run.
+
+## 2026-12-28 — Plan: helium postponed, job log confirmed
+
+- Decided by the owner: helium as a worker is postponed, and the job log without content is added.
+- Shipped, plan only: groups 3 and 4 with their specs left `m3-worker-choice`; the settings `worker` and `helium_model` and the setter for the worker go together with Codex; the job log stays group 6, a pull request of its own. ROADMAP names helium as postponed, with the reason.
+- Verified: `openspec validate --all --strict`. No code.
