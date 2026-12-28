@@ -13,20 +13,20 @@ Existing desktop agents (DeskDive 0.4.1) use one model for both listening and ac
 Split the two jobs between two agents:
 
 - **Voice** (the talker): Gemini Live. It listens, answers out loud at once and never waits for the work to finish.
-- **Hands** (the worker): Claude Code, Codex or a direct model loop (`google/gemini-helium` via OpenRouter). The worker operates the desktop through Manox's own background tools.
+- **Hands** (the worker): Claude Code. It operates the desktop through Manox's own background tools.
 
 The talker delegates tasks, relays progress and results by voice, and lets the user change a task mid-way.
 
 ## 3. User
 
-One person, a power user, working at their own Windows or macOS computer. They talk while doing other things and want the computer to act on spoken instructions without typing. They already pay for Claude Code or Codex subscriptions and hold a Gemini API key.
+One person, a power user, working at their own Windows or macOS computer. They talk while doing other things and want the computer to act on spoken instructions without typing. They already pay for a Claude Code subscription and hold a Gemini API key.
 
 ## 4. Goals for v1
 
 1. The user talks by push-to-talk hotkey or in an always-listening mode. The talker answers by voice within about 1 s.
 2. The talker hands any computer task to the worker. A new task cancels the running one, so the user can change their mind mid-task. The user can also ask what is going on or stop the task.
 3. Worker progress is visible step by step in the UI. The talker voices short progress lines and the final result.
-4. The user can choose the worker in settings: Claude Code | Codex | helium.
+4. Claude Code is the only worker, so there is nothing to choose. Settings of an older version that name another one still load.
 5. It runs on Windows 11 and macOS 14+ from one codebase. It stays light enough for weak PCs (see §6).
 
 ## 5. Non-goals for v1
@@ -51,7 +51,7 @@ One person, a power user, working at their own Windows or macOS computer. They t
 
 - Risky actions wait for a press on "Разрешить" in Manox. Which action is risky is decided by our own rules (names of controls), which cannot be complete.
 - Background control reaches only what an app offers to accessibility tools: no keyboard shortcuts, no canvas-drawn apps, no terminals.
-- Worker cost comes from the user's Claude Code or Codex subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
-- The talker sends audio to Google, and the worker sends the text and pictures of windows to the worker's provider. Treat both as a privacy disclosure in onboarding.
+- Worker cost comes from the user's Claude Code subscription. Voice cost comes from the Gemini key (`gemini-live-1` ≈ $0.75 in / $4.50 out per 1M tokens, per third-party listings; not verified with Google).
+- The talker sends audio to Google, and the worker sends the text and pictures of windows to Anthropic. Treat both as a privacy disclosure in onboarding.
 
 Architecture: [ARCHITECTURE.md](ARCHITECTURE.md). UI: [DESIGN.md](DESIGN.md). Plan: [ROADMAP.md](ROADMAP.md).

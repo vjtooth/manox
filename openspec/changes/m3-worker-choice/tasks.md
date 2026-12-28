@@ -10,7 +10,7 @@ Requires the merged code of `m2-hands`; its change is archived, so this one can 
 - [x] 1.4 Add the settings `worker`, `helium_model` and `worker_consents`, and the setter for the worker in `Jobs`. Test: an old `settings.json` loads without the damage warning and without a consent; a switch during a job leaves that job on its worker. Verify with `cargo test settings_` and `cargo test jobs_`.
 - [x] 1.5 Run `manox --selftest worker` with the real Claude Code: it passes, and Notepad stays open after the job. It needs the desktop of the owner, so only with their agreement.
 
-## 2. Codex worker
+## 2. Codex worker: built, tried, removed
 
 - [x] 2.1 Repeat the probe of design "Context" with the installed Codex and the real hands on a test window: the tool list, a picture, a missing server. Save the event stream as a fixture without personal data. Verify that the command of decision 2 starts without a config error.
 - [x] 2.2 Implement `workers/codex.rs`: command, events to steps, result, failures, and the end of the job on an unexpected tool. Test on the fixture and with a fake `codex.cmd`: all arguments arrive, also with an apostrophe in the path of the executable; a warning item does not end the job; a `command_execution` item and an unknown item type do; "Not logged in" on stderr gives its reason. Verify that `cargo test codex_` passes.
@@ -20,25 +20,30 @@ Requires the merged code of `m2-hands`; its change is archived, so this one can 
 - [x] 2.4 Run `manox --selftest worker --worker codex --json` and record `first_action_ms` and `total_ms` in LOG.
 - [x] 2.5 Close the way around the question before Codex runs (design decision 1): the core answers only the hands' own process and asks about an address itself, for every worker. Test: the process of a worker, with everything in its environment, opens no address and asks nothing; an address opens only after its own yes; after a no nothing opens. A start without a result in time has its own text for the worker. Verify with `cargo test ask_` and `hands_`.
 
-## 3. helium worker
+### Codex goes
 
-- [ ] 3.1 Add `reqwest` (design decision 6). Verify that a debug and a release build connect to `https://openrouter.ai/api/v1/models` without a rustls provider panic, that the talker still connects, and record the size of the release exe before and after.
-- [ ] 3.2 Add the client for the hands: `initialize`, `tools/list`, `tools/call`, and an error when the process ends. Verify with a test against `--mcp-hands` that lists its tools without touching a window.
-- [ ] 3.3 Implement `workers/helium.rs` (design decisions 5 to 7). Test with a local mock server and fake hands: a round trip with two tool calls in one answer; a picture; invalid arguments; the cap; 429 twice; 402 without a repeat; an error inside HTTP 200; an empty answer; a cancel during a request; the key only in the header; `data_collection` is `deny`. Verify that `cargo test helium_` passes.
-- [ ] 3.4 Run `manox --selftest worker --worker helium --json` with a real key, and one task with a question. Record times, tokens and cost in LOG. If the default model has no provider that denies collection, stop and ask the owner.
+One pull request, together with 5.1. Start on a letter of the coordinator, after `open-app-wait` is merged. Tasks 2.1 to 2.5 stay ticked as history and refer to the design of that time (`15ee642`); 2.5 remains in the code.
 
-## 4. Settings, consent, diagnostics
+- [x] 2.6 Remove `src/workers/codex.rs`, `tests/fixtures/codex-0.180.0.jsonl`, `WORKER_CODEX_LOGIN`, `WORKER_CODEX_FOREIGN` and `worker_no_json`, and the option `--worker` of the self-test with its usage texts. Verify that `git grep -i codex -- src tests` finds only the test of 2.7, and that `cargo test claude_`, `ask_`, `hands_` and `worker_` pass without a change in their meaning.
+- [x] 2.7 Remove `WorkerKind`, `worker` and `helium_model` from the settings, and make `worker_consents` a list of strings (design decision 3). Test: a file with `"worker": "codex"` and `"worker_consents": ["claude", "codex"]` loads without the damage warning, keeps hotkey, voice and the consent for Claude Code, and has no `worker` after a save; with `["codex"]` alone the first task asks. Verify with `cargo test settings_` and `cargo test voice_`.
+- [x] 2.8 Remove what one worker makes unnecessary (design decision 4): `Jobs::set_worker` with its test, and the name parameter of the failure texts. Leave everything that the table marks as staying. Verify that `git diff --stat` shows no change in `src/hands.rs`, `src/workers/ask.rs` and `src/platform/`, and that `cargo test jobs_` passes.
+- [ ] 2.9 Run the full local CI once on the finished commit. With the agreement of the owner, run `manox-cli --selftest worker --json` three times and record the times in LOG. They are the first live runs of Claude Code on the merged M3.
+- [x] 2.10 From the reviews of PR 17: the self-test refuses unknown arguments with its usage and exit code 2, a cancel through `claude.cmd` kills its child process, and the delta for `diagnostics` matches the code. Verify with `cargo test selftest_` and `cargo test claude_`.
 
-- [ ] 4.1 Let the voice actor set the worker of `Jobs` from the settings, in the same step as the consent per worker (design decision 8): texts that name the receiver, the drop of a waiting task on a switch, and the withdrawal for all. Verify with `cargo test voice_`: the first task after a switch asks, and a consent for Claude Code does not cover helium.
-- [ ] 4.2 Add readiness (design decision 10), the worker picker with its status lines and the model field to the Settings tab. Add scenes: each worker selected, checking, not found, not signed in, no key, and the disclosure for Codex and for helium. Verify that `cargo test ui_` passes and the rendered images look right.
-- [ ] 4.3 Add the `codex` check, judge `claude`, `codex` and `openrouter_key` by the selected worker, and add `--worker helium` (`claude` and `codex` came with group 2). Verify that `manox-cli --diagnose --json` reports `codex` `ok` on this machine, and exits with 1 when helium is selected without a key.
-- [ ] 4.4 Check the live panel with `agent-desktop`: the three options with their status; a switch to helium during a Claude Code job leaves that job running, and the next task asks for the new consent.
+Groups 3 and 4 (helium, and the choice between workers) are postponed by the owner on 2026-12-28 and left this plan; see design decision 5.
 
 ## 5. Integration and docs
 
-- [ ] 5.1 Run the self-test 10 times for each worker and one task by voice with a cancel in the middle. The target of PRD §6 is 9 of 10. Verify that no process of a job remains, and record the rates in LOG, also when a worker misses the target.
-- [ ] 5.2 Update PRD §7, DESIGN §3 and ROADMAP (the question on Codex streaming: one process per job, `app-server` left out), and check ARCHITECTURE against the code. Add a LOG entry. Verify that no doc still says that window contents go to Anthropic only.
+- [x] 5.1 In the pull request of 2.6: take Codex as a worker out of README, `AGENTS.md` (first paragraph), PRD (§2, §3, goal 4, §7), ARCHITECTURE (diagram, module list, §4), DESIGN §3 and ROADMAP (M3, the question on Codex streaming), and out of the plans `m4-macos` and `m5-polish`. helium goes from there too, except for the line "postponed" in ROADMAP. `AGENTS.md` keeps Codex as a coding agent. Add a LOG entry; older entries stay. Verify that `git grep -i codex` finds only LOG, archived changes, this change, coding agents and the test of 2.7.
+- [ ] 5.2 Run the self-test 10 times with Claude Code and one task by voice with a cancel in the middle, with the agreement of the owner. The target of PRD §6 is 9 of 10. Verify that no process of a job remains, and record the rate in LOG, also when it misses the target.
+
+## 6. Job log
+
+A small pull request of its own, after 2.6 and before the next try by the owner.
+
+- [ ] 6.1 Write `<app data>/jobs.log` (design decision 6): `src/job_log.rs`, called from `jobs.rs`, with the tool name, end and error from `claude.rs`. Test: a job whose task, target, typed text, result, question and error text all hold a marker word leaves no marker in the file; an unknown tool is `other`; every way to end has its reason; the file changes over at 256 KB and only one old file stays; a path that cannot be written does not stop the job. Verify with `cargo test job_log_`.
+- [ ] 6.2 With the agreement of the owner, run one real job with a successful action and one that the hands refuse without a question (`open_app` with `C:\x.exe`). Verify that the log has the tools, times and one error, and nothing of the screen. Name the file in ARCHITECTURE and PRD §7, and add a LOG entry.
 
 ## Workflow follow-up
 
-- Archive `m3-worker-choice` before starting `m4-macos`.
+- Archive `m3-worker-choice` after groups 2, 5 and 6, and before starting `m4-macos`.

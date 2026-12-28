@@ -37,7 +37,7 @@ Requires `m4-macos` to be archived. Implement and verify on Windows. Tasks marke
   - the simple-task 10-run success rate.
 
   Verify that each meets its target, or that the deviation is explained in LOG.
-- [ ] 4.2 Update README (install, requirements: DeskDive plus a worker CLI or OpenRouter key, the unsigned-build warning), ROADMAP (M0–M5 done, open questions resolved: Codex streaming, progress voicing, DeskDive not bundled), PRD §6 with the measured values, ARCHITECTURE §6 as built, and a LOG entry. Verify that the links and commands in the README work as written.
+- [ ] 4.2 Update README (install, requirements: DeskDive plus Claude Code, the unsigned-build warning), ROADMAP (M0–M5 done, open questions resolved: progress voicing, DeskDive not bundled), PRD §6 with the measured values, ARCHITECTURE §6 as built, and a LOG entry. Verify that the links and commands in the README work as written.
 
 ## Workflow follow-up
 
