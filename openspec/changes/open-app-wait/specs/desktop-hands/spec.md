@@ -9,6 +9,8 @@ After `open_app` has started an app or a web page, the hands SHALL compare the o
 - was already open and came to the front or is no longer minimized;
 - belongs to the started app, or to a browser when a page was opened, and has a new title, as with a new tab.
 
+Windows of the started app, or of a known browser for a page, SHALL be named apart from all others.
+
 #### Scenario: App opens a window
 - **WHEN** the worker calls `open_app` with `notepad` and the window appears after 1 s
 - **THEN** the answer names that window with its number and title, and `look` works with this number at once
@@ -26,11 +28,19 @@ After `open_app` has started an app or a web page, the hands SHALL compare the o
 - **THEN** the answer does not name the player
 
 ### Requirement: Windows named after a start
-The hands SHALL answer before the 3 s are over once the found windows have stopped changing. They SHALL NOT name a window that has closed again or one that they never list. The answer SHALL say that the window can be a splash screen, and that the worker calls `windows` instead of starting again if it closes.
+The hands SHALL answer before the 3 s are over once windows of the started app are found and have stopped changing. Other windows SHALL NOT end the wait; the answer SHALL call them possibly unrelated. They SHALL NOT name a window that has closed again or one that they never list. The answer SHALL say that the window can be a splash screen, and that the worker calls `windows` instead of starting again if it closes.
 
 #### Scenario: Splash screen
 - **WHEN** a splash screen appears and closes, and the main window follows within the 3 s
 - **THEN** the answer names the main window and not the splash screen
+
+#### Scenario: Message during the start
+- **WHEN** a window of a messenger appears while Word still starts, and Word follows within the 3 s
+- **THEN** the hands wait for Word, and the answer names the messenger only among the possibly unrelated windows
+
+#### Scenario: App under another name
+- **WHEN** the worker starts `calc`, whose window belongs to another program
+- **THEN** the answer comes after about 3 s and names the window among the possibly unrelated ones
 
 #### Scenario: Private window
 - **WHEN** the window of a password manager appears during the wait

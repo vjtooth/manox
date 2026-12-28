@@ -21,7 +21,8 @@ pub const LIMIT: Duration = Duration::from_secs(600);
 
 /// What every worker is told.
 const RULES: &str = "You are the hands of Manox, a voice assistant. Do the user's task on this desktop with the manox tools. \
-Start apps and web pages with open_app. It waits for the window and names it: look at that one. \
+Start apps and web pages with open_app. It waits up to 3 s and names the windows of the app: look at those. \
+It lists other windows that changed separately: use one of them only if its app and title fit the task. \
 Never open the same thing again if its window is not there yet: call windows. Work in the background: the user keeps using the computer. \
 Never change or close documents that were already open; use a new one. \
 Prefer the address of a web page or search over filling in a search box. \

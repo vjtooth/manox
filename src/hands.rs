@@ -106,10 +106,25 @@ const PROGRAMS: &[&str] = &[
     "xll",
     "xlsm",
 ];
+/// Browsers by their program. A page can also open in another one; its window then counts as unrelated.
+const BROWSERS: &[&str] = &[
+    "arc",
+    "brave",
+    "browser", // Yandex
+    "chrome",
+    "chromium",
+    "firefox",
+    "librewolf",
+    "msedge",
+    "opera",
+    "vivaldi",
+    "waterfox",
+    "zen",
+];
 /// How long `open_app` waits for a window, and how often it looks.
 const WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(100);
-/// The found windows have not changed for this long: a splash screen would have closed.
+/// The windows of the app have not changed for this long: a splash screen would have closed.
 const SETTLED: Duration = Duration::from_millis(500);
 /// What Explorer calls a folder.
 pub const FOLDER: &str = "File folder";
@@ -815,29 +830,31 @@ fn describe(controls: &[Control]) -> String {
     out
 }
 
-/// The windows that a start of `target` has opened or changed, those of the started app first.
-fn changed(before: &[Window], now: Vec<Window>, target: &str) -> Vec<Window> {
+/// The windows that have opened or changed since a start of `target`: those of the started app, and
+/// the others. Those can be right too: the window of `calc` belongs to `applicationframehost`.
+fn changed(before: &[Window], now: &[Window], target: &str) -> (Vec<Window>, Vec<Window>) {
     let page = target.contains("://");
     let app = launcher::app_name(target);
     let own = |w: &Window| {
+        let name = w.app.to_lowercase();
         if page {
-            w.browser
+            BROWSERS.contains(&name.as_str())
         } else {
-            w.app.to_lowercase() == app
+            name == app
         }
     };
-    let mut found = now;
-    found.retain(|w| match before.iter().find(|b| b.id == w.id) {
-        None => true,
-        Some(b) => {
-            w.front && !b.front
+    let found = now
+        .iter()
+        .filter(|w| match before.iter().find(|b| b.id == w.id) {
+            None => true,
+            Some(b) => {
+                w.front && !b.front
                 || b.minimized && !w.minimized
                 // A new tab. Other apps change their titles all the time.
-                || w.title != b.title && own(w)
-        }
-    });
-    found.sort_by_key(|w| !own(w));
-    found
+                || w.title != b.title && (own(w) || page && w.browser)
+            }
+        });
+    found.cloned().partition(own)
 }
 
 /// A start whose window is still awaited.
@@ -845,6 +862,7 @@ struct Wait {
     target: String,
     /// The windows before the start. `None`: they cannot be listed here.
     before: Option<Vec<Window>>,
+    /// The new or changed windows of the started app.
     found: Vec<Window>,
     /// When `found` last changed.
     since: Instant,
@@ -990,7 +1008,7 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         let (Some(before), Some(now)) = (&wait.before, windows) else {
             return Some(text("started. Do not start it again"));
         };
-        let found = changed(before, now.clone(), &wait.target);
+        let (found, others) = changed(before, &now, &wait.target);
         if found != wait.found {
             wait.found = found;
             wait.since = Instant::now();
@@ -999,19 +1017,30 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         if !settled && Instant::now() < wait.end {
             return None;
         }
-        Some(text(if wait.found.is_empty() {
+        let mut answer = if !wait.found.is_empty() {
+            format!(
+                "started. New or changed windows of it:\n{}\nThis can be a splash screen: if it \
+                 closes, call windows. Do not start it again",
+                list(&wait.found)
+            )
+        } else if others.is_empty() {
             format!(
                 "started, but no window has appeared or changed yet. Do not start it again: \
                  check windows. Open now:\n{}",
                 list(&now)
             )
         } else {
-            format!(
-                "started. New or changed:\n{}\nThis can be a splash screen: if it closes, call \
-                 windows. Do not start it again",
-                list(&wait.found)
-            )
-        }))
+            "started, but no window under its name has appeared or changed yet. Do not start it \
+             again: if it is none of these, check windows"
+                .into()
+        };
+        if !others.is_empty() {
+            answer += &format!(
+                "\nother windows that changed, may be unrelated:\n{}",
+                list(&others)
+            );
+        }
+        Some(text(answer))
     }
 
     fn call(&mut self, name: &str, args: &Value) -> Answer {
@@ -2040,7 +2069,7 @@ mod tests {
             desktop: Ok(Fake::default()),
             ask: move |_: &str| if allow { Reply::Yes } else { Reply::No },
             open: move |t: &str| match t {
-                "notepad" => Reply::Yes,
+                "notepad" | "winword" => Reply::Yes,
                 "slow" => Reply::Late,
                 _ if question_open(t).is_some() && !allow => Reply::No,
                 _ => Reply::Failed,
@@ -2142,34 +2171,42 @@ mod tests {
             win(2, "explorer", "Downloads"),
             win(3, "player", "Song 1"),
             win(4, "Notepad", "a.txt"),
+            Window {
+                browser: true,
+                ..win(5, "slack", "General")
+            },
         ];
         let found = |target: &str, change: fn(&mut Vec<Window>)| {
             let mut now = before.to_vec();
             change(&mut now);
-            let found = changed(&before, now, target);
-            found.iter().map(|w| w.id).collect::<Vec<_>>()
+            let (own, others) = changed(&before, &now, target);
+            let ids = |w: Vec<Window>| w.iter().map(|w| w.id).collect::<Vec<_>>();
+            (ids(own), ids(others))
         };
-        assert!(found("notepad", |_| {}).is_empty());
-        // The own window comes first, also under another spelling of its name.
+        assert_eq!(found("notepad", |_| {}), (vec![], vec![]));
+        // The own window, also under another spelling of its name, and another one.
         let two = |now: &mut Vec<Window>| {
-            now.insert(0, win(5, "mail", "New mail"));
+            now.insert(0, win(7, "mail", "New mail"));
             now.push(win(6, "Notepad", "Untitled"));
         };
-        assert_eq!(found("NOTEPAD.exe", two), [6, 5]);
-        assert_eq!(found("notepad", |now| now[3].front = true), [4]);
+        assert_eq!(found("NOTEPAD.exe", two), (vec![6], vec![7]));
+        assert_eq!(
+            found("notepad", |now| now[3].front = true),
+            (vec![4], vec![])
+        );
         // New titles: a tab, a page, and a song that has nothing to do with it.
         let titles = |now: &mut Vec<Window>| {
             for w in now {
                 w.title += " 2";
             }
         };
-        assert_eq!(found("explorer", titles), [2]);
-        assert_eq!(found("https://ya.ru/", titles), [1]);
+        assert_eq!(found("explorer", titles), (vec![2], vec![]));
+        assert_eq!(found("https://ya.ru/", titles), (vec![1], vec![5]));
         // A window that was in front or minimized before and still is does not count.
         let mut old = before.to_vec();
         (old[0].front, old[3].minimized) = (true, true);
-        assert!(changed(&old, old.clone(), "notepad").is_empty());
-        assert_eq!(changed(&old, before.to_vec(), "notepad")[0].id, 4);
+        assert_eq!(changed(&old, &old, "notepad"), (vec![], vec![]));
+        assert_eq!(changed(&old, &before, "notepad").0[0].id, 4);
     }
 
     #[test]
@@ -2203,6 +2240,41 @@ mod tests {
         assert!(answer.contains("window 8"), "{answer}");
         for no in ["window 7", "window 1 ", "Secret"] {
             assert!(!answer.contains(no), "{answer}");
+        }
+    }
+
+    /// A message pops up while the app still starts.
+    #[test]
+    fn hands_wait_on_behind_a_foreign_window() {
+        let open = json!({ "target": "winword" });
+        let foreign = win(7, "Telegram", "Anna");
+        let word = win(8, "WINWORD", "Document1");
+        for own in [true, false] {
+            let mut h = hands(true);
+            let mut frames: VecDeque<_> = [vec![], vec![foreign.clone()]].into();
+            if own {
+                frames.extend([vec![foreign.clone()], vec![foreign.clone(), word.clone()]]);
+            }
+            h.desktop.as_mut().unwrap().frames = frames;
+            let mut wait = h.start(&open).ok().unwrap();
+            for _ in 0..2 {
+                wait.since = Instant::now() - SETTLED;
+                assert!(
+                    h.opened(&mut wait).is_none(),
+                    "Telegram does not end the wait"
+                );
+            }
+            if own {
+                assert!(h.opened(&mut wait).is_none());
+                wait.since = Instant::now() - SETTLED;
+            } else {
+                wait.end = Instant::now();
+            }
+            let answer = h.opened(&mut wait).unwrap()["text"].to_string();
+            let (first, others) = answer.split_once("may be unrelated").unwrap();
+            assert_eq!(first.contains("window 8"), own, "{answer}");
+            assert!(!first.contains("window 7") && others.contains("window 7"));
+            assert!(answer.contains("not start it again"), "{answer}");
         }
     }
 
