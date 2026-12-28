@@ -26,19 +26,16 @@ Manox SHALL show a tray icon (Windows notification area, macOS menu bar) whose m
 - **THEN** the panel becomes visible and focused
 
 ### Requirement: Capsule window
-The capsule SHALL be a borderless window at the bottom centre of the primary display's work area. It SHALL always be on top, have no taskbar or Dock entry, and never take keyboard focus when it appears.
+The capsule SHALL be a borderless window at the bottom centre of the primary display's work area. It SHALL be visible only while there is a voice phase other than idle or an active job. It SHALL always be on top, have no taskbar or Dock entry, and never take keyboard focus when it appears.
 
 #### Scenario: Capsule on start
-- **WHEN** Manox starts
+- **WHEN** Manox starts and nobody speaks and no job runs
+- **THEN** the tray icon is present and no capsule is visible
+
+#### Scenario: Capsule appears
+- **WHEN** the user presses the push-to-talk hotkey
 - **THEN** the capsule is visible at the bottom centre of the primary display above other windows
 - **AND** the previously focused application keeps keyboard focus
-
-### Requirement: Idle capsule is click-through
-In the idle phase the capsule SHALL be a collapsed, dimmed pill that passes mouse input to the windows beneath it. Its accessible name SHALL state the phase, for example "Manox: ожидание".
-
-#### Scenario: Click passes through idle capsule
-- **WHEN** the capsule is idle and the user clicks on it
-- **THEN** the click reaches the window under the capsule
 
 ### Requirement: Panel window
 The panel SHALL open from the tray or a second launch. It SHALL hide when the user presses Esc or closes it. Hiding the panel SHALL NOT quit Manox.
@@ -90,8 +87,8 @@ With the panel hidden and nothing running, Manox (all of its processes together)
 While Manox captures speech, the capsule SHALL expand, show a waveform driven by the microphone level, and show the text "Слушаю…" with the hotkey name. Its accessible name SHALL be "Manox: слушаю".
 
 #### Scenario: Holding push-to-talk
-- **WHEN** the user holds the push-to-talk hotkey
-- **THEN** the capsule shows "Слушаю…" and a moving waveform
+- **WHEN** the user holds or taps the push-to-talk hotkey
+- **THEN** the capsule shows "Слушаю…" and a moving waveform until the turn ends
 
 ### Requirement: Capsule speaking phase
 While the talker speaks, the capsule SHALL show a waveform driven by the output level, in a different tint from listening, with the live caption. Its accessible name SHALL be "Manox: говорю".
@@ -135,3 +132,35 @@ A version with the new UI SHALL use the keys and the `settings.json` stored by e
 - **WHEN** a user with a stored Gemini key, a changed hotkey and given consent starts the new version
 - **THEN** Settings shows "Ключ сохранён" and the changed hotkey works
 - **AND** no consent dialog is shown
+
+### Requirement: Capsule worker phase
+While a job runs, the capsule SHALL show a progress ring, the job number and the current step text. This line SHALL stay visible under the talker caption when both are active. Its accessible name SHALL include "задача #n" and the step.
+
+#### Scenario: Job running
+- **WHEN** job #2 runs with the step "Открываю Chrome…"
+- **THEN** the capsule shows "#2" and "Открываю Chrome…"
+
+### Requirement: Capsule waiting-for-confirm phase
+While a job is in `waiting_confirm`, the capsule SHALL show an amber accent, the question and the buttons "Разрешить" and "Нет", and SHALL take clicks. The job's row in the panel SHALL show the same question and buttons.
+
+#### Scenario: Confirm needed
+- **WHEN** the running job enters `waiting_confirm`
+- **THEN** the capsule shows "Нужно ваше разрешение" in amber, the question and both buttons
+
+### Requirement: Jobs tab
+The panel SHALL have a Jobs tab with one row per job: number, task text, state, elapsed time and an expandable step log. The running job's row SHALL have a "Отменить" button.
+
+#### Scenario: Cancel from the panel
+- **WHEN** the user presses "Отменить" on the running job's row
+- **THEN** the job ends `cancelled` and the row shows that state
+
+### Requirement: Tray icon shows the state
+The tray icon SHALL have its own look for idle, listening, speaking, a running job, an open question and an error. It SHALL move only while Manox listens, speaks, runs a job or waits for a confirm, and SHALL stand still when the user turned animations off in the system.
+
+#### Scenario: Job running
+- **WHEN** a job starts and nobody speaks
+- **THEN** the tray icon moves until the job ends, and then stands still
+
+#### Scenario: Listening
+- **WHEN** the user presses the push-to-talk hotkey
+- **THEN** the tray icon turns blue and shows eyes

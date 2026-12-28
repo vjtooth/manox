@@ -1,6 +1,6 @@
 # Tasks: M3 — worker choice
 
-Requires the merged code of `m2-hands`; its change is archived after PR 9, and this one only after that. Each group is its own pull request. Build and verify on Windows. Tests must not need a key, a CLI or the desktop; the runs that do are named. Each group updates the parts of ARCHITECTURE it changes.
+Requires the merged code of `m2-hands`; its change is archived, so this one can be archived after it is done. Each group is its own pull request. Build and verify on Windows. Tests must not need a key, a CLI or the desktop; the runs that do are named. Each group updates the parts of ARCHITECTURE it changes.
 
 ## 1. Common ground
 

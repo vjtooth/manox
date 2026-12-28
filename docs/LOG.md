@@ -537,5 +537,14 @@
   - Who asks about an address stays as in PR 11: the core, right before it opens it, for every worker. So the entry above, "a merge with PR 9 … a yes for a site covers its addresses", no longer holds.
   - Kept from PR 11: the core remembers a no (`may act`), a lost connection is no refusal (`Reply::Lost`), the limits for long lines, and no token.
   - The tests of the core use an address that asks under the new rule, and one checks that an ordinary address opens without a question.
-- Verified on Windows 11: on this merge the full Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. On the merge in the branch of PR 10 only `cargo check` and `cargo test` without `ui-check` (109 passed), because this one contains it.
+  - PR 13 (docs only) was merged after that. The strict check now compares the plan of M3 with the archived specs, so the long requirement about the consent is split in two, with the same meaning.
+- Verified on Windows 11: on this merge the full Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. After the merge of PR 13, which changes no code, only OpenSpec again: 14 of 14. On the merge in the branch of PR 10 only `cargo check` and `cargo test` without `ui-check` (109 passed), because this one contains it.
 - Not run: `diagnose` and `selftest voice`, which expect a machine without keys, macOS, and no new live run: the checks of the entry above were made under the old rule for questions.
+
+## 2026-12-28 — M2 archived (OpenSpec `m2-hands`)
+
+- Requested: archive `m2-hands` after PR 12 was merged (`4befc10`), and keep the live checks that were not done as open risks.
+- Shipped: `m2-hands` moved to `openspec/changes/archive/2026-12-28-m2-hands`. Its delta specs are in `openspec/specs/`: new `claude-worker`, `desktop-hands` and `job-orchestrator`, changed `app-shell`, `audio-io`, `diagnostics` and `voice-talker`. No code changed.
+- Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
+- Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.

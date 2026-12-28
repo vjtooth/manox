@@ -15,7 +15,9 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
   Done 2026-12-22: see design decision 3. No warm process, and `open_app` instead of PowerShell.
 - [ ] 2.2 Implement `workers/claude.rs`: generate `mcp.json` and the work dir, start one process per job, write the task line, read events until the result. Show "Claude Code не найден" when the CLI is missing. Verify with a test that uses a fake `claude` script emitting a recorded stream.
-- [ ] 2.3 Implement the stream-to-steps mapping (design decision 4) as a pure function, with messages in the form of a real run (look, write, open_app, result success and error). Verify that `cargo test claude_stream` passes.
+
+  Built, and used in every live job, for example the 10 self-test runs of 8.5. Open: the test with a fake `claude` script was not written. The tests cover the missing CLI, the arguments and single messages of the stream.
+- [x] 2.3 Implement the stream-to-steps mapping (design decision 4) as a pure function, with messages in the form of a real run (look, write, open_app, result success and error). Verify that `cargo test claude_stream` passes.
 
 ## 3. Orchestrator
 
@@ -29,14 +31,14 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 
 ## 4. Talker integration
 
-- [ ] 4.1 Add the tool declarations, the immediate `toolResponse`, and the milestone injection queued until the talker's `turnComplete`. Update the system instruction (tools, stop words, milestones only, never claim done early). Unit test the tool-call routing and the milestone queueing with fixtures. Verify that `cargo test talker_tools` passes.
+- [x] 4.1 Add the tool declarations, the immediate `toolResponse`, and the milestone injection queued until the talker's `turnComplete`. Update the system instruction (tools, stop words, milestones only, never claim done early). Unit test the tool-call routing and the milestone queueing with fixtures. Verify that `cargo test talker_tools` passes.
 - [ ] 4.2 Verify by voice, manually or with TTS (M1 design decision 11):
   - "Открой Блокнот и напиши hello": a one-phrase confirmation, then the result is voiced after the job is done;
   - "стоп" mid-job: `cancelled`;
   - a new instruction mid-job replaces it;
   - "что ты делаешь?": the current step.
 
-  Checked 2026-12-26: the first two. Open: the replacement and the question.
+  Checked 2026-12-26, still with DeskDive and with TTS instead of a voice through the air: the first two. Open: the replacement and the question.
 
 ## 5. UI
 
@@ -54,13 +56,15 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 5.5 Hide the capsule while there is no voice phase and no job. Verify with `cargo test capsule_` and `cargo test ui_`.
 - [x] 5.6 Tap to talk: a short press keeps listening until silence. Verify with `cargo test voice_tap`.
 - [ ] 5.7 Check 5.5 and 5.6 by hand: no capsule after start; a tap and a hold both get an answer; the tapped turn ends by itself.
+
+  Partly seen 2026-12-26 in the first run by the owner: a tap started a turn, and the capsule appeared and hid. Open: no capsule after start, a hold, and the end of a tapped turn.
 - [x] 5.8 New mark for the exe and the tray, with a look per state. Verify with `cargo test tray_` and by looking at the images.
 - [ ] 5.9 Check the tray icon by hand in every state, and measure the CPU while it moves.
 
 ## 6. Diagnostics and docs
 
 - [x] 6.1 Add the `claude` check to `--diagnose` (ok with version, fail or warn by selection). Verify that `manox --diagnose --json` shows `claude` `ok` on this machine.
-- [ ] 6.2 Update ARCHITECTURE §4–5 (Job Object, process lifecycle, exact flags, event mapping) and resolve the ROADMAP open question on progress voicing (milestones only). Add a LOG entry with the first-action times. Verify that the docs match the code.
+- [x] 6.2 Update ARCHITECTURE §4–5 (Job Object, process lifecycle, exact flags, event mapping) and resolve the ROADMAP open question on progress voicing (milestones only). Add a LOG entry with the first-action times. Verify that the docs match the code.
 
 ## 7. Integration check
 
@@ -78,6 +82,10 @@ Requires `m1-voice` and `ui-rune` to be archived. Build and verify on Windows. U
 - [x] 8.7 Fewer questions: Manox asks only before what is hard to undo. Verify with `cargo test hands_`, which counts the questions of real tasks in three languages. The first version, one yes per site (PR 9), did not help the owner, because every spoken task is a new job.
 - [ ] 8.8 A live run of the new rule by the owner: basket, mail, order up to the last button, Notepad. In Explorer: folders and documents open without a question, a program and a shortcut ask, also with "Open" and with hidden endings.
 
+  Open. The owner started the build of `aecfd2f` and on 2026-12-28 had PR 12 merged, but gave no separate result for the three checks asked for (a folder, an installer, the basket). The last commit of the PR, `e062b59`, is newer than that build.
+
 ## Workflow follow-up
+
+- Archived on 2026-12-28 with 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8 open. They stand in the risks of the design and in ROADMAP.
 
 - Archive `m2-hands` before starting `m3-worker-choice`.
