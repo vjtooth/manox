@@ -481,3 +481,11 @@
 - No longer asks: buttons in folders such as "Быстрый доступ" or "Безопасность", because only the titles of the firewall and BitLocker count in a folder window; a local disk; "Delete from cart" and "Aus dem Warenkorb löschen" on web pages; "Удалить из корзины" on a page whose path names a basket. In the trash of a cloud drive it still asks, also under an address such as `/trash/cart`.
 - Corrected in the risks: if Explorer tells no type, `report.pdf.exe` shown as `report.pdf` opens without a question.
 - Verified on Windows 11: the full local CI on the final code: `cargo test` 104 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M2 archived (OpenSpec `m2-hands`)
+
+- Requested: archive `m2-hands` after PR 12 was merged (`4befc10`), and keep the live checks that were not done as open risks.
+- Shipped: `m2-hands` moved to `openspec/changes/archive/2026-12-28-m2-hands`. Its delta specs are in `openspec/specs/`: new `claude-worker`, `desktop-hands` and `job-orchestrator`, changed `app-shell`, `audio-io`, `diagnostics` and `voice-talker`. No code changed.
+- Closed from the code, the docs and the last test run (`e062b59`, the same files as `4befc10`): 2.3, 4.1 and 6.2.
+- Archived with 6 of 30 tasks open, now in ROADMAP: 2.2, 4.2, 5.3, 5.7, 5.9 and 8.8. For 8.8 the owner started the build of `aecfd2f` and had PR 12 merged, but gave no separate result for the folder, the installer and the basket.
+- Verified: `openspec validate --all --strict` passes. Nothing was built.

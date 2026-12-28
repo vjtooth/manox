@@ -88,6 +88,7 @@ The prototype showed that a Claude Code worker with DeskDive MCP works, but it w
 - [Another program of the same user connects to the question port and blocks it] → Accepted: every answer is then a no.
 - [A minimized window that was read stays open] → Accepted: minimizing it after every look would flicker.
 - [In always-listening mode any speech the microphone hears lifts the task block of decision 10, for example a video on a page the worker opened] → Accepted. The microphone cannot tell who speaks. Push-to-talk, the default, needs a key press.
+- [Live checks that were not done before the archive] → Open, listed in ROADMAP. The new rule for questions has no reported result from real use: folders, installers and the basket (task 8.8). Not seen live either: replacing a job by voice and "что ты делаешь?" (4.2), a real mouse during a job started from the panel or by voice (5.3), a held hotkey, the end of a tapped turn and no capsule after start (5.7), and the tray icon in every state with its CPU use (5.9). A test with a fake `claude` script is missing (2.2).
 
 ## Open Questions
 
