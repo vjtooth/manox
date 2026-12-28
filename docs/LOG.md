@@ -637,8 +637,8 @@
   - Verified with `cargo check` and 98 tests of the changed parts.
 - Requested by the owner after that: in a job with found text, Manox asks before it opens a site that the user did not name. Shipped:
   - The hosts come from the transcript of the user's own words in the turn of the request, also from words that arrive after the call. The wording of the talker, the found text and the sources do not count. A subdomain is another site.
-  - `open_app`, Enter in the address bar, links, bookmarks and other buttons of the browser itself, and one-line fields with an address ask. The question shows the host, or the name of the control if the address cannot be read. No answer is a no.
+  - `open_app`, Enter in the address bar, links, bookmarks and other buttons of the browser itself, and one-line fields with an address ask; outside of web pages such a field already asks before the address is written. The question shows the host, or the name of the control if the address cannot be read. No answer is a no.
   - Jobs without found text, plain searches and writing into Notepad get no new question.
-  - Not covered: a button or script of a page that is no link, a redirect of a named site, "Open" in a file dialog with an address in its name field, text typed into a page that is already open, and a job without `search` whose wording the talker took from an earlier answer.
+  - Not covered: a button or script of a page that is no link, a redirect of a named site, "Open" in a file dialog whose name field already held an address, text typed into a page that is already open, and a job without `search` whose wording the talker took from an earlier answer.
   - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
 - Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 5.1.

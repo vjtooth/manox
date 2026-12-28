@@ -170,6 +170,10 @@ In a job whose worker gets text from the web, Manox SHALL ask before it opens an
 - **WHEN** the worker of such a job presses a link to a site the user did not name, or one whose address cannot be read
 - **THEN** Manox asks
 
+#### Scenario: File dialog
+- **WHEN** the worker of such a job writes an address of a site the user did not name into the file name field of a dialog
+- **THEN** Manox asks before it writes
+
 #### Scenario: No new questions elsewhere
 - **WHEN** a job has no found text, or a job with found text only writes into Notepad
 - **THEN** this rule asks nothing

@@ -773,17 +773,27 @@ fn web_address(text: &str) -> Option<String> {
 
 /// In any program: a file dialog opens an address too.
 fn holds_address(text: &str) -> bool {
-    let text = text.trim();
-    text.contains("://") || text.starts_with("\\\\") || text.starts_with("//")
+    let text = text
+        .replace(invisible, "")
+        .replace('/', "\\")
+        .to_lowercase();
+    let starts = ["\\\\", "http:", "https:", "file:", "ftp:"];
+    text.contains(":\\\\")
+        || text
+            .split(|c: char| c.is_whitespace() || "\"'<>|;,".contains(c))
+            .any(|word| starts.iter().any(|s| word.starts_with(s)))
+}
+
+/// What a field holds after a write.
+fn written(t: &Target, text: &str, replace: bool) -> String {
+    let before = if replace { "" } else { &t.text };
+    format!("{before}{text}")
 }
 
 /// The site an action opens, empty if it cannot be told, and the question about it. `None`: it opens
 /// none, as far as the hands can see: a button of a page can lead anywhere.
 fn opens(t: &Target, action: &Action) -> Option<(String, String)> {
     let enter = matches!(action, Action::Key(Key::Enter));
-    if !enter && !matches!(action, Action::Press) {
-        return None;
-    }
     let (place, name) = (t.place(), quoted(&t.name, 40));
     let site = |text: &str, unknown: String| match web_address(text) {
         Some(url) => {
@@ -793,6 +803,16 @@ fn opens(t: &Target, action: &Action) -> Option<(String, String)> {
         }
         None => (String::new(), unknown),
     };
+    if let Action::Write { text, replace } = action {
+        // A button next to the field can open it, such as "Open" in a file dialog.
+        let value = written(t, text, *replace);
+        let address = !t.in_page() && !t.in_bars() && !t.multiline && holds_address(&value);
+        let unknown = i18n::ask_write(&quoted(&value, 40), &quoted(&t.name, 30), &place);
+        return address.then(|| site(&value, unknown));
+    }
+    if !enter && !matches!(action, Action::Press) {
+        return None;
+    }
     if matches!(t.role, "field" | "combobox") {
         let address = t.in_bars() || !t.multiline && holds_address(&t.text);
         let unknown = i18n::ask_key("Enter", &quoted(&t.text, 40), &place);
@@ -1003,10 +1023,10 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         if types && (target.terminal || mentions(&target.name, i18n::TERMINALS)) {
             return Err("refused: not in a terminal".into());
         }
-        if let Action::Write { text, .. } = action
+        if let Action::Write { text, replace } = action
             && text.contains(|c: char| c.is_control() && c != '\t')
             && !target.multiline
-            && (target.in_bars() || holds_address(text) || holds_address(&target.text))
+            && (target.in_bars() || holds_address(&written(&target, text, *replace)))
         {
             // The line break can act like Enter, and nobody has seen the address yet.
             match (self.site)("") {
@@ -2301,6 +2321,33 @@ mod tests {
             replace: false,
         };
         assert!(host(&note, &write("a\nhttps://evil.example\n")).is_none());
+        // "Open" in the dialog tells no address, so the text asks when it is written.
+        dialog.text = "https:".into();
+        for (text, expected) in [
+            ("//evil.example/a", Some("evil.example")),
+            ("//shop.example/a", Some("shop.example")),
+            ("a.docx", Some("a.docx")),
+        ] {
+            assert_eq!(host(&dialog, &write(text)).as_deref(), expected, "{text}");
+        }
+        dialog.text.clear();
+        for text in [
+            "\\\\evil.example\\a",
+            "/\\evil.example/a",
+            "\"\\\\evil.example\\a\"",
+            "\u{200b}//evil.example/a",
+            "file:/x",
+            "\"a.docx\" \"HTTPS:/evil.example\"",
+        ] {
+            assert_eq!(host(&dialog, &write(text)).as_deref(), Some(""), "{text}");
+        }
+        for text in ["a.docx", "C:\\a b\\c.docx", "D:/a/b.txt", "Re: a/b 12:30"] {
+            assert!(host(&dialog, &write(text)).is_none(), "{text}");
+        }
+        // On a page and in the address bar the text alone opens nothing.
+        for t in [&target("field", "Search"), &bar] {
+            assert!(host(t, &write("https://evil.example")).is_none());
+        }
     }
 
     #[test]
