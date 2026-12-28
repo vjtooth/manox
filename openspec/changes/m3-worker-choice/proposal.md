@@ -8,7 +8,7 @@ PRD goal 4 says the user chooses the worker: Claude Code, Codex or helium. Today
 
 The goal holds without DeskDive. One old argument does not: helium is not shown to be the cheapest or fastest worker. Its lasting advantage is that it needs no external CLI and no subscription, only an OpenRouter key.
 
-This is change 4 of 6. It requires `m2-hands`, which is merged and is archived after PR 9.
+This is change 4 of 6. It requires `m2-hands`, which is merged and not archived yet.
 
 ## What Changes
 

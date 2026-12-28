@@ -451,3 +451,91 @@
 - `exec` of Codex: with the rules of Manox it refused to try, twice. With neutral instructions and otherwise the same command, both calls of `apply_patch` ended with "writing is blocked by read-only sandbox", and there was no tool for a command. No file, no program.
 - After every run no process of the job was left.
 - To know: the first action of Codex took 6.5 to 11.6 s in seven runs, and the owner had accepted 6 to 8 s. Claude Code opened Notepad twice, because the window was not in `windows` yet when it looked. A refused action arrives from Codex as `"status":"failed"` with `"error":null`.
+
+## 2026-12-27 — M2: fewer permission questions
+
+- Requested by the owner after a live try: Manox asked at nearly every step, for example "Нажать «Add to basket»" and "Нажать «No, thank you»" on www.amazon.de in one task. Ask once per site for ordinary actions and every time only for actions with consequences.
+- Cause: `add` was in the list of risky words, and "No, thank you" was a dialog button not named exactly "Cancel". The yes for a site covered typing only. Both rules came from the reviews of PR 4 ("when in doubt, ask").
+- After the first version of PR 9 the owner also met a question for every address, such as "https://www.amazon.de/s?k=…". That, two bot reviews and an automatic security review are worked in here.
+- Shipped:
+  - The word list is split. Words with consequences ask every time. On a web page one yes per site and job covers typing, addresses, switches, refusals and names such as add, open, save, close, next. The question names what it covers.
+  - The host is compared exactly, with its scheme: www.amazon.de and amazon.de are two sites.
+  - An unknown button of a dialog asks once per button and site.
+  - Also on an allowed site an address asks every time (or, on Google, under `/amp/`) if it does something at once (`/delete?id=1`, `?action=logout`), or if a parameter names another host, also after `+` or `@`, behind `\`, several layers of `%` codes or without `https://`. Titles, filters and searches do not count.
+  - To open a menu or settings is no change, but to open an account or access is one and asks.
+  - The lists of words cannot be complete. This class of risk is accepted and stands in the design.
+  - New questions every time: any button on a checkout, payment or sign-in page and in frames of Stripe, Klarna, Adyen, Braintree and PayPal; who gets access (members, keys, tokens, forwarding); changing an e-mail address, phone, card or plan; "Zur Kasse", "absenden", "kündigen", "upgrade", "renew", "reserve" and others. "Zur Kasse gehen" and "Use this payment method" did not ask before.
+  - Fewer false questions, in every app: "Orders", "Bestellungen", "Мои покупки", "Не сейчас", "Placemat", "Verlängerungskabel" and "Open user menu" no longer count as consequences. "Done" is ordinary. Enter in a field named "… durchsuchen" counts as a search.
+  - After the yes the rule is checked again: a page that became a checkout meanwhile gets no press.
+  - Local files, frames without an address, terminals, passwords, question numbers and the time limit work as before.
+  - The capsule shows up to 13 rows of a question instead of 11. New scene `capsule-job-confirm-site`.
+- Changed from the reviews on purpose: "email", "phone", "card" and "plan" ask only together with a change, because "New email" and "Открыть карту" (a map) are harmless. "password" and "security" count only in short parts of an address, and the words of a search do not count, so that a security camera in a shop does not ask at every step.
+- Questions per task in `hands_ask_seldom_in_real_tasks`, the same steps on the old and the new rules, every question answered with yes:
+
+| Task | English | Russian | German |
+|---|---|---|---|
+| Amazon up to the basket | 4 → 2 | 4 → 1 | 3 → 1 |
+| Amazon with the order | 6 → 5 | 7 → 4 | 5 → 4 |
+| Search and read a site | 4 → 1 | 3 → 1 | 4 → 1 |
+| Web mail, written and sent | 3 → 3 | 3 → 3 | 3 → 3 |
+| Document in Notepad, saved | 2 → 2 | 2 → 2 | 2 → 2 |
+
+  The second question of the English basket is the checkbox "This order contains a gift". In the mail "Bold" asks once and "Send" every time. Three products by address into the basket: one question (`hands_ask_once_for_three_products`). The names of the controls are typical ones, not read from the live sites.
+- The risk that grew: after one yes the worker can change a basket, a switch or a saved entry on that site and open its addresses without a question of its own. A checkout is known only by words: one in French, Spanish, Italian or Polish, or on one page without a sign in its address, can be missed. All limits are in the risks of the design.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 111 passed, clippy with and without `ui-check`, build, all 34 scenes rendered and the new one looked at, `openspec validate --all --strict` 12 of 12.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: Manox on the real Amazon or in a real browser, because the owner was using it on this computer, and macOS.
+
+## 2026-12-27 — M2: the owner checked the questions by hand
+
+- Reported by the owner, on the build of main `5ffd05a`: a task spoken over Ctrl+Alt+Space, "Разрешить", "Нет", no answer for 60 s, and typing in another window during the task all passed. This closes task 8.4 of `m2-hands`.
+- Not covered: the rules of PR 9, which are newer than that build.
+
+## 2026-12-27 — M2: ask only before what is hard to undo
+
+- Requested by the owner after trying the build of PR 9 (`8c5eed8`): it still asked all the time, for example to open `www.amazon.de/s?k=tastatur…`. New rule, as in Freefall and Opensky: ordinary actions without a question, a question only before what is hard to undo.
+- Cause, found in the code: a yes for a site lived in the hands process. Every `delegate_task` of the talker starts a new job with a new process and an empty list, so every spoken request asked again.
+- Shipped:
+  - The yes for a site and for a dialog button is gone, with its texts, tests and the scene `capsule-job-confirm-site`. The capsule shows up to 11 rows of a question again.
+  - Silent: sites and pages, presses also with an unknown name, typing, switches, baskets, cookies, dialog buttons, saving, ordinary programs, and going to the checkout.
+  - Every time: buying, ordering, paying; sending and publishing; deleting; terms and subscriptions; signing in, passwords, access, keys, members; downloading, installing and starting files; security in the Windows settings; replacing more than 200 characters; an address that does such a thing by itself.
+  - On a checkout page a button without a name or with an unknown one asks. Delivery, payment method, "Back" and "Next" do not, so a whole order asks once.
+  - The false questions from the review of PR 9 are gone: Google Maps, `/deleteditems`, `vue.js`, `phone-cases`, `mail/u/0`.
+  - Unchanged: terminals, password managers and password fields are refused, the control is checked again after a yes, and after a no the job only looks.
+- `AGENTS.md` said "when in doubt, ask". It now states the new rule.
+- Questions per task in `hands_ask_seldom_in_real_tasks`, the same in English, Russian and German: three products into the basket 0, price filter 0, reading a site 0, video search 0, a Notepad document saved under a new name 0, a mail 1, an order 1. The names of the controls are typical ones, not read from live sites.
+- The risk that grew: a harmful page can mislead the worker to press ordinary buttons and to send text it has read to a site, without a question. Text in an address is not checked, because the hands do not know which sites the user named. All limits are in the risks of the design.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally because GitHub Actions is stopped by billing: `cargo test` 101 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12.
+- Not run: the steps `diagnose` and `selftest voice`, which expect a machine without keys. Not checked: the new rule in a real browser and on macOS. The owner has a build to try (task 8.8).
+
+## 2026-12-27 — M2: findings of the reviews of PR 12
+
+- Requested: fix the findings of the correctness and the security review of PR 12, without new questions on ordinary actions.
+- Now asks:
+  - Explorer: "Firefox Setup 120.0" is no document. The type Explorer tells decides, so `report.pdf.exe` with a hidden ending asks, also through "Open" or Enter on the list. A file named "cancel" is judged like any other.
+  - "Запуск от имени администратора"; "Ich stimme den AGB zu"; granting access in Russian and German; arrow keys in a list that chooses who gets access.
+  - Sign-in pages such as `/login.php`, `/log-in`, `/anmelden`, login.live.com and passport.yandex.ru.
+  - More names that order, publish, delete or upload, such as "Сделать заказ", "Comment", "Repost" and "Move to trash"; "Reply" on web pages except web mail; Enter in a field for a newsletter; "Get" in the Microsoft Store; the firewall in the control panel.
+- No longer asks: cookie choices such as "Confirm my choices"; "Save", pickup, a billing address, "+" and "-" at a checkout; emptying a basket or taking something out of it; folders and documents in Explorer, if it tells the type.
+- Where the two goals met, the question stays: "OK" at a checkout (it can be the last step of a payment), the cookie names at a checkout or a sign-in, "Очистить корзину" (it also empties the trash of a cloud drive), and names such as "Save and place order".
+- Not changed, as requested: long links, long addresses, Enter in a browser field of several lines.
+- Verified on Windows 11: the Windows and OpenSpec steps of the workflows, run locally: `cargo test` 103 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Examples in three languages in `hands_*`.
+- Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M2: last findings of the reviews of PR 12
+
+- Requested: the last corrections before the merge; the reviews found nothing that blocks it.
+- Now asks: a file in Explorer with a type the lists do not know, such as an Excel add-in shown as `report.pdf`; Enter on a file while a program is selected too; "In Papierkorb verschieben"; "Подтвердить выбор" on a page that gives access; the buttons of the dialogs of Explorer for permissions, sharing and BitLocker, except "Cancel" and "Close".
+- No longer asks: buttons in folders such as "Быстрый доступ" or "Безопасность", because only the titles of the firewall and BitLocker count in a folder window; a local disk; "Delete from cart" and "Aus dem Warenkorb löschen" on web pages; "Удалить из корзины" on a page whose path names a basket. In the trash of a cloud drive it still asks, also under an address such as `/trash/cart`.
+- Corrected in the risks: if Explorer tells no type, `report.pdf.exe` shown as `report.pdf` opens without a question.
+- Verified on Windows 11: the full local CI on the final code: `cargo test` 104 passed, clippy with and without `ui-check`, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. Not run: `diagnose` and `selftest voice`. Not checked: a real Explorer, Store and browser, and macOS (task 8.8).
+
+## 2026-12-28 — M3 groups 1 and 2 on the main with PR 12
+
+- Requested: bring `main` with PR 9 and PR 12 into the branches of PR 10 and PR 11. The rules for questions are those of PR 12, the same for Claude Code and Codex.
+- Shipped:
+  - `question` and `question_open` are those of PR 12: no remembered yes, sites open without a question, only an address that does something by itself (`/delete`, `/setup.exe`) asks. The rule of PR 11 for addresses that could carry text away is gone.
+  - Who asks about an address stays as in PR 11: the core, right before it opens it, for every worker. So the entry above, "a merge with PR 9 … a yes for a site covers its addresses", no longer holds.
+  - Kept from PR 11: the core remembers a no (`may act`), a lost connection is no refusal (`Reply::Lost`), the limits for long lines, and no token.
+  - The tests of the core use an address that asks under the new rule, and one checks that an ordinary address opens without a question.
+- Verified on Windows 11: on this merge the full Windows and OpenSpec steps of the workflows, run locally: `cargo test` 124 passed, clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 12 of 12. On the merge in the branch of PR 10 only `cargo check` and `cargo test` without `ui-check` (109 passed), because this one contains it.
+- Not run: `diagnose` and `selftest voice`, which expect a machine without keys, macOS, and no new live run: the checks of the entry above were made under the old rule for questions.

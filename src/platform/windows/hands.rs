@@ -38,7 +38,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, BSTR, GUID, Interface, PCWSTR, PWSTR, w};
 
-use crate::hands::{Control, Desktop, Key, Target, VALUE_MAX, Window};
+use crate::hands::{Control, Desktop, FOLDER, Key, Target, VALUE_MAX, Window};
 
 /// Elements looked at in one read, so that a huge window cannot stall the job.
 const NODES_MAX: usize = 6000;
@@ -420,6 +420,56 @@ impl WinDesktop {
             .ok_or_else(|| "unknown number: look at the window again".into())
     }
 
+    /// Explorer's own names for the types of the files an action is about: first the file itself, then
+    /// what else is selected in the window. An empty one is unknown.
+    fn file_types(&self, found: &Found, kind: UIA_CONTROLTYPE_ID) -> Vec<String> {
+        // The tree at the side holds folders only.
+        if kind == UIA_TreeItemControlTypeId {
+            return vec![FOLDER.into()];
+        }
+        let type_of = |e: &IUIAutomationElement| {
+            // SAFETY: a read on a live element.
+            unsafe { e.CurrentItemType() }.map_or(String::new(), |t| t.to_string())
+        };
+        let mut types = Vec::new();
+        if matches!(role(kind), "row" | "cell") {
+            types.push(type_of(&found.element));
+        }
+        // SAFETY: a search below the window of this thread's client; errors mean "unknown".
+        let selected = unsafe {
+            self.uia
+                .CreatePropertyCondition(
+                    UIA_SelectionItemIsSelectedPropertyId,
+                    &VARIANT::from(true),
+                )
+                .and_then(|c| {
+                    let window = self.uia.ElementFromHandle(hwnd(found.window))?;
+                    window.FindAll(TreeScope_Descendants, &c)
+                })
+        };
+        let Ok(selected) = selected else {
+            types.push(String::new());
+            return types;
+        };
+        // SAFETY: reads on the found elements.
+        let others = unsafe {
+            (0..selected.Length().unwrap_or(0))
+                .filter_map(|i| selected.GetElement(i).ok())
+                .filter(|e| {
+                    e.CurrentControlType().is_ok_and(|k| {
+                        k == UIA_ListItemControlTypeId || k == UIA_DataItemControlTypeId
+                    })
+                })
+                .filter(|e| {
+                    let same = self.uia.CompareElements(&found.element, e);
+                    !same.is_ok_and(|same| same.as_bool())
+                })
+                .map(|e| type_of(&e))
+        };
+        types.extend(others);
+        types
+    }
+
     fn scroll_now(&self, number: u32, down: bool) -> Result<(), String> {
         let mut e = self.get(number)?.element.clone();
         let amount = if down {
@@ -686,8 +736,14 @@ impl Desktop for WinDesktop {
         let class = class_of(hwnd(found.window));
         let role = role(kind);
         let field = matches!(role, "field" | "combobox" | "document");
+        let file_types = if window.app.eq_ignore_ascii_case("explorer") {
+            self.file_types(found, kind)
+        } else {
+            Vec::new()
+        };
         Ok(Target {
             window,
+            file_types,
             role,
             name: found.name.clone(),
             dialog: around.dialog,

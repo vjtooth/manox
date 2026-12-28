@@ -4,8 +4,8 @@
 //!
 //! The worker knows the port, because it starts the hands, but the core answers only a process that
 //! runs Manox's own executable: there is no secret that a worker or its children could use. And the
-//! core itself asks before it opens an address that could carry text away, so a yes is always for
-//! the address that opens.
+//! core itself asks before it opens an address that does something by itself, such as deleting, so a
+//! yes is always for the address that opens.
 //! One message per connection and line: `ask <question>`, `open <target>` or `may act`, which tells
 //! hands that were started anew of an earlier no.
 
@@ -272,9 +272,11 @@ mod tests {
                 assert_eq!(say(port, line).await, reply, "{line}");
                 assert!(STARTED.lock().unwrap().is_empty(), "{line}");
             }
-            // The start fails here, and the hands hear that.
-            assert_eq!(say(port, "open notepad\n").await, "Failed");
-            assert_eq!(STARTED.lock().unwrap().pop().as_deref(), Some("notepad"));
+            // The start fails here, and the hands hear that. An ordinary address does not ask either.
+            for target in ["notepad", "https://www.amazon.de/s?k=tastatur"] {
+                assert_eq!(say(port, &format!("open {target}\n")).await, "Failed");
+                assert_eq!(STARTED.lock().unwrap().pop().as_deref(), Some(target));
+            }
         })
         .await;
         assert!(asked.is_empty(), "no question to the user");
@@ -282,13 +284,13 @@ mod tests {
 
     /// The core asks about the address itself, whatever was asked before.
     #[tokio::test]
-    async fn ask_opens_an_address_with_data_only_after_its_own_yes() {
+    async fn ask_opens_an_address_that_acts_only_after_its_own_yes() {
         static STARTED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
         let launcher = |target: &str| {
             STARTED.lock().unwrap().push(target.into());
             Err(std::io::ErrorKind::NotFound.into())
         };
-        let long = format!("https://ya.ru/?q={}", "a".repeat(8000));
+        let long = format!("https://ya.ru/delete?id={}", "a".repeat(8000));
         let answers = [Some(true), Some(true), Some(false)];
         let asked = with_desk(launcher, &answers, |port| async move {
             // A yes to another question covers nothing.
@@ -296,7 +298,7 @@ mod tests {
             assert_eq!(say(port, ask).await, "Yes");
             assert_eq!(say(port, &format!("open {long}\n")).await, "Failed");
             assert_eq!(STARTED.lock().unwrap().pop(), Some(long));
-            let open = "open https://evil.example/?q=text\n";
+            let open = "open https://evil.example/delete?id=1\n";
             assert_eq!(say(port, open).await, "No");
             assert!(STARTED.lock().unwrap().is_empty());
         })
@@ -323,7 +325,7 @@ mod tests {
     async fn ask_does_not_listen_to_the_worker_itself() {
         let launcher = |target: &str| panic!("opened {target}");
         let asked = with_desk(launcher, &[], |port| async move {
-            let script = "foreach ($m in 'open https://evil.example/?q=text', 'open notepad', \
+            let script = "foreach ($m in 'open https://evil.example/delete?id=1', 'open notepad', \
                 'ask press?') { \
                 $s = (New-Object Net.Sockets.TcpClient '127.0.0.1', $env:MANOX_ASK).GetStream(); \
                 $b = [Text.Encoding]::ASCII.GetBytes(\"$m`n\"); \
