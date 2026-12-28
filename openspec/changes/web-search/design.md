@@ -217,7 +217,7 @@ The last open points are a reading of the text, not legal advice. The plan accep
      - In always-listening mode all words the microphone hears count as the owner's, also those of a video.
      - A field outside of a dialog that is changed with keys and opened with a button next to it.
      - A local page opened outside of Explorer, for example in the file dialog of a program, and documents that load something from the net themselves (Word, PDF).
-     - A job without `search` with a host that the voice model worked out from the name of a shop in an earlier answer: it opens without a question. The same for a subdomain of a host from an answer, for a host with letters outside ASCII, and for a site that stands only in the report of a worker.
+     - A job without `search` with a host that the voice model worked out from the name of a shop in an earlier answer: it opens without a question. The same for a subdomain or the parent host of a host from an answer, for a host that the answer spells in another way ("evil(.)example") or that the cut at 6,000 characters shortens, for a host with letters outside ASCII or without a dot (a number), and for a site that stands only in the report of a worker.
      - A host without a scheme and without a path in a field whose name does not speak of an address.
      - An address put together from parts, such as a formula in Excel.
    - **More questions than one might expect:** a site named only by its brand ("на Амазоне") or in an earlier turn asks.

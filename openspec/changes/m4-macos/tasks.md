@@ -12,7 +12,7 @@ Requires `m3-worker-choice` to be archived. Groups 1 and 3.1 run on Windows (cod
 - [ ] 2.1 **[Mac]** Run `deskdive doctor --json` and `self-check` on macOS, and decide the permission source (design decision 2). Find out which app TCC attributes DeskDive's capture to when it is spawned through the worker. Record both in ARCHITECTURE.
 - [ ] 2.2 Fill in `platform/macos.rs`: process-group kill (verified by the M2 `process_tree` test on CI macOS), `open -a` launch, the microphone status through AVFoundation, `animations_enabled` ("Reduce motion"; until then the menu bar icon stands still), and the DeskDive permission check. Verify that `cargo test` is green on the macOS CI job.
 - [ ] 2.3 Add `Info.plist` (`NSMicrophoneUsageDescription` with the Russian text, `LSUIElement`), `ActivationPolicy::Accessory`, and the capsule collection behaviour and level. **[Mac]** Verify: there is no Dock icon, the menu bar icon works, and the capsule is visible over a full-screen app and on another Space.
-- [ ] 2.4 Set the per-OS worker details: Claude `Bash(open:*)`, Codex and helium launching through `open`, and the self-test task using TextEdit. **[Mac]** Verify that `manox --selftest worker --worker <each> --json` passes for each worker installed on the Mac.
+- [ ] 2.4 Set the per-OS worker details: Claude `Bash(open:*)`, and the self-test task using TextEdit. **[Mac]** Verify that `manox --selftest worker --json` passes on the Mac.
 
 ## 3. Diagnostics and permissions UX
 
@@ -25,7 +25,7 @@ Requires `m3-worker-choice` to be archived. Groups 1 and 3.1 run on Windows (cod
 
 ## 4. Parity check and docs
 
-- [ ] 4.1 **[Mac]** Run the M0–M3 integration walkthroughs on macOS (shell, keys in Keychain, voice push-to-talk and always-listening, the jobs and cancel with no orphans, worker switch) with `agent-desktop` on macOS. Measure idle RAM and CPU. Record the results in LOG.
+- [ ] 4.1 **[Mac]** Run the M0–M3 integration walkthroughs on macOS (shell, keys in Keychain, voice push-to-talk and always-listening, the jobs and cancel with no orphans) with `agent-desktop` on macOS. Measure idle RAM and CPU. Record the results in LOG.
 - [ ] 4.2 Update ARCHITECTURE (macOS notes: TCC attribution, the permission source, the signing choice for dev builds) and add a LOG entry. Verify that the docs match the code.
 
 ## Workflow follow-up

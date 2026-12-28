@@ -11,7 +11,7 @@ use super::panel::{self, Panel, Tab};
 use crate::i18n;
 use crate::jobs::{Job, JobState, Question, Step};
 use crate::search::{Found, Source};
-use crate::settings::{ListenMode, Settings, WorkerKind};
+use crate::settings::{self, ListenMode, Settings};
 use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo, Prompt, SearchLine, SettingsView, Turn};
 
 #[allow(clippy::large_enum_variant)] // a few scenes, made once
@@ -172,7 +172,7 @@ fn settings_scene(change: impl FnOnce(&mut SettingsView), more: impl FnOnce(&mut
     let mut view = SettingsView {
         settings: Settings {
             voice_consent: true,
-            worker_consents: vec![WorkerKind::Claude],
+            worker_consents: vec![settings::CLAUDE.into()],
             ..Default::default()
         },
         damaged: false,

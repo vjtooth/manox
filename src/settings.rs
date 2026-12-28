@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_MODEL: &str = "gemini-live-1";
-/// OpenRouter id.
-pub const DEFAULT_HELIUM_MODEL: &str = "google/gemini-helium";
+/// Claude Code in `worker_consents`.
+pub const CLAUDE: &str = "claude";
 /// Ctrl+Option+Space on macOS: the plugin maps Alt to Option.
 pub const DEFAULT_HOTKEY: &str = "Ctrl+Alt+Space";
 
@@ -16,16 +16,6 @@ pub enum ListenMode {
     #[default]
     PushToTalk,
     Always,
-}
-
-/// Who does the jobs. The next job uses the current choice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "snake_case")]
-pub enum WorkerKind {
-    #[default]
-    Claude,
-    Codex,
-    Helium,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,11 +29,10 @@ pub struct Settings {
     pub headphones: bool,
     /// The user accepted that microphone audio goes to Google.
     pub voice_consent: bool,
-    pub worker: WorkerKind,
-    pub helium_model: String,
-    /// The workers whose receiver of window contents the user accepted. The flag `worker_consent` of
-    /// older versions is not read: Manox asks once more.
-    pub worker_consents: Vec<WorkerKind>,
+    /// The workers whose receiver of window contents the user accepted. Strings, because a file can
+    /// name a worker that is gone. The flag `worker_consent` of older versions is not read: Manox asks
+    /// once more.
+    pub worker_consents: Vec<String>,
 }
 
 impl Default for Settings {
@@ -55,10 +44,15 @@ impl Default for Settings {
             listen_mode: ListenMode::default(),
             headphones: false,
             voice_consent: false,
-            worker: WorkerKind::default(),
-            helium_model: DEFAULT_HELIUM_MODEL.into(),
             worker_consents: Vec::new(),
         }
+    }
+}
+
+impl Settings {
+    /// The user accepted that window contents go to Anthropic.
+    pub fn worker_consent(&self) -> bool {
+        self.worker_consents.iter().any(|w| w == CLAUDE)
     }
 }
 
@@ -131,8 +125,6 @@ mod tests {
         assert_eq!(s.hotkey, "Ctrl+Alt+Space");
         assert_eq!(s.listen_mode, ListenMode::PushToTalk);
         assert!(s.voice.is_empty() && !s.headphones && !s.voice_consent);
-        assert_eq!(s.worker, WorkerKind::Claude);
-        assert_eq!(s.helium_model, "google/gemini-helium");
         assert!(s.worker_consents.is_empty());
         // Missing fields fall back to defaults.
         let partial: Settings = serde_json::from_str(r#"{"headphones":true}"#).unwrap();
@@ -177,6 +169,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_of_a_removed_worker_load() {
+        let dir = temp_dir("removed-worker");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        for (consents, given) in [(r#"["claude","codex"]"#, true), (r#"["codex"]"#, false)] {
+            let old = format!(
+                r#"{{"voice":"Puck","hotkey":"Ctrl+Alt+K","worker":"codex",
+                "helium_model":"x","worker_consents":{consents}}}"#
+            );
+            std::fs::write(&path, old).unwrap();
+            let (s, issue) = load(&path);
+            assert_eq!(issue, LoadIssue::None);
+            assert_eq!(
+                (s.voice.as_str(), s.hotkey.as_str()),
+                ("Puck", "Ctrl+Alt+K")
+            );
+            assert_eq!(s.worker_consent(), given);
+            save(&path, &s).unwrap();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert!(!text.contains("\"worker\"") && !text.contains("helium_model"));
+        }
+        assert!(!path.with_extension("json.bak").exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn settings_round_trip() {
         let dir = temp_dir("roundtrip");
         let path = dir.join("settings.json");
@@ -184,8 +202,7 @@ mod tests {
             listen_mode: ListenMode::Always,
             voice: "Puck".into(),
             voice_consent: true,
-            worker: WorkerKind::Helium,
-            worker_consents: vec![WorkerKind::Claude, WorkerKind::Codex],
+            worker_consents: vec![CLAUDE.into()],
             ..Settings::default()
         };
         save(&path, &s).unwrap();
@@ -193,7 +210,6 @@ mod tests {
         assert!(!path.with_extension("json.tmp").exists());
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"listen_mode\": \"always\""));
-        assert!(text.contains("\"worker\": \"helium\""));
         let _ = std::fs::remove_dir_all(dir);
     }
 

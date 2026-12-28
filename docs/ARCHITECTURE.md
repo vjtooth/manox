@@ -30,11 +30,9 @@ flowchart LR
   subgraph CORE[Rust core]
     T[Talker<br/>Gemini Live session] <--> O[Orchestrator<br/>job state, cancel, progress]
     O --> S[Search<br/>gemini-helium + Google]
-    O --> W1[Claude Code adapter]
-    O --> W2[Codex adapter]
-    O --> W3[helium loop<br/>OpenRouter + MCP]
+    O --> W[Claude Code adapter]
   end
-  W1 & W2 & W3 --> D[Hands, MCP<br/>look / press / write]
+  W --> D[Hands, MCP<br/>look / press / write]
   D -- may I? --> O
   T --> SPK[Speaker]
   O -- events --> UI[Capsule + panel]
@@ -53,7 +51,7 @@ src/
                    session.rs (connect, pump, reconnect with resumption handle, backoff), selftest.rs
   jobs.rs          orchestrator: one job at a time, states, steps, cancel, timeout; one web search beside it
   search.rs        one web search: request, answer, errors, addresses that may be opened
-  workers/         mod.rs (trait Worker, rules, step texts), claude.rs and codex.rs (process, flags, stream to steps), ask.rs (questions and app starts from the hands), selftest.rs
+  workers/         mod.rs (trait Worker, rules, step texts), claude.rs (process, flags, stream to steps), ask.rs (questions and app starts from the hands), selftest.rs
   hands.rs         the worker's MCP server (`--mcp-hands`): tools, rules for questions, trait Desktop
   launcher.rs      what `open_app` may start (`--launch`)
   voice.rs         controller on its own actor thread: listening on/off, push-to-talk, consent and key checks,
@@ -70,8 +68,6 @@ src/
 licenses/          notices of adapted code (Freefall, MIT); an installer must ship them
 scripts/           render-scenes.sh
 ```
-
-Planned for M3: `workers/helium.rs`.
 
 Surfaces:
 
@@ -118,13 +114,12 @@ Planned: `open_app(name)` for the fast path (§6).
 `jobs.rs` runs one job at a time, because the desktop is a single shared resource.
 
 - A new `delegate_task` cancels the running job. States: `queued → running → done | failed | cancelled`, plus `waiting_confirm` while the hands wait for the user's permission.
-- `Jobs::set_worker` replaces the worker for the next job; a running job keeps its own. Until the choice in Settings exists, every job runs on Claude Code.
 - Each job has its own thread, which runs the worker's future on the tokio runtime. Cancel, replace, the 600 s timeout and app quit drop that future, which kills the worker's process tree and waits for it. The wait blocks only the job's thread, not the runtime threads that carry audio and the WebSocket. A "desktop" lock is held until the tree is dead, so two workers never overlap.
 - **Process tree** (`platform/`): on Windows a Job Object with kill-on-close, so the tree also dies if Manox crashes; the process is started suspended and joined to the job before it runs. No process can leave the job; the core starts the apps of `open_app`, so they are never in it. On macOS a process group: `SIGTERM`, then `SIGKILL` after 1.5 s; the leader is reaped while waiting, because a zombie keeps the group alive.
 - **Events**: every change goes to the voice actor. It passes the whole job to the panel only (`UiSink::job`), adds `job {n, step, confirm}` to `phase(info)` for the capsule, and queues milestones for the talker. "Отменить" calls `Jobs::cancel_job(n)` on the runtime with the number of its row; it does nothing when that job is no longer active.
 - **Quit**: Rune ends the process without returning from `run`, so `ui/mod.rs` registers `Jobs::stop` as its `fast_exit` callback.
 - **Talker** (`voice.rs`): `delegate_task`, `cancel_task` and `task_status` are answered at once. Milestones (waiting for confirm, done, failed, cancelled) are sent as `[WORKER #n] …` text turns, queued while the user or the talker is speaking. A job cancelled or replaced by voice is not reported again. With listening off, nothing is voiced. Worker text can repeat text from the screen, so it is sent as one short quoted line, and after worker text (a report or a `task_status` answer) the core refuses `delegate_task` until the user speaks again. A hotkey press during that turn counts only once the turn has ended (`turnComplete`; `interrupted` is not enough). A report that cannot be sent stays in the queue. Accepted limit: in always-listening mode any speech the microphone hears counts as the user, for example a video on a page the worker opened.
-- **Consent**: the first task waits for the worker disclosure in the panel (`worker_consents` in settings, a list of workers; the flag `worker_consent` of older versions is ignored, so Manox asks once more). It starts only if the user accepts within 2 minutes, and the talker is told either way. A later task replaces the waiting one; "Отмена" or Esc drops it. "Отозвать согласие на содержимое окон" in Settings withdraws the consent and stops the running job.
+- **Consent**: the first task waits for the worker disclosure in the panel (`worker_consents` in settings, a list of names, of which only `claude` counts; the flag `worker_consent` of older versions is ignored, so Manox asks once more). It starts only if the user accepts within 2 minutes, and the talker is told either way. A later task replaces the waiting one; "Отмена" or Esc drops it. "Отозвать согласие на содержимое окон" in Settings withdraws the consent and stops the running job.
 - **Web search** (`search.rs`): the talker calls `web_search`, or `delegate_task` with `search` for a job that needs something from the internet first. The search that is built into the voice model stays off.
   - One request to `gemini-helium` with Google Search as its only tool, thinking `medium`, `store: false`. It carries the request (at most 500 characters) and a fixed instruction with today's date, never the conversation. No retry, no redirects, 60 s.
   - A search of its own runs beside the job, with a number from the same counter. A new one replaces it. `cancel_task` stops both, or one of them with `only`; `search` also stops a job whose search has not ended, and drops answers that are not spoken yet. The result goes to the talker as `[SEARCH #n] …` through the queue of the milestones, at most 6,000 characters, and to the panel as a whole. The talker and the worker are told when they get only the beginning. An answer whose `status` is not `completed` is marked as incomplete for the panel, the talker and the worker.
@@ -142,14 +137,11 @@ Planned: `open_app(name)` for the fast path (§6).
 | Worker | Process | Notes |
 |---|---|---|
 | Claude Code | one `claude -p` per job, flags below, run in `<app data>/work` | Start to first tool call: about 1.5 s. No warm process: it would cost about 150 MB all the time and save 0.6 s |
-| Codex | one `codex exec --json` per job, flags below, run in `<app data>/work` | Start to first tool call: 6 to 8 s. Uses the user's subscription. Until the choice in Settings exists it runs only through `--selftest worker --worker codex` |
-| helium | built-in agent loop in Rust: OpenRouter chat completions, tools = the list of the hands | M3. No external CLI; cheapest and fastest per step |
 
 Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-json --output-format stream-json --tools "" --allowedTools mcp__manox --permission-mode dontAsk --mcp-config mcp.json --strict-mcp-config --setting-sources "" --disable-slash-commands --no-session-persistence --append-system-prompt <rules>`.
 
 - The worker has no shell and no file tools. Its only tools are the hands (below). `open_app` (`launcher.rs`) takes an app name or an http(s) page with a plain ASCII host (other alphabets as `xn--`, because their letters can look the same), never a path, arguments, a shell, a system tool or any console program. The hands only check the target; the core checks it again, asks where a question is needed and starts the app (`--launch`), so the app is outside the job's process tree and survives it. The start may take 60 s; after that the worker is told that the app may still appear and must not be opened again. `--launch` works in the system directory (`/` on macOS), or not at all: Windows also looks for a bare name in the current directory, and in the one Manox was started from or in `<app data>/work` a download or a process of the job could have put a program of that name.
 - `--setting-sources ""` keeps the user's hooks, plugins and skills out. The worker uses the user's own sign-in and gets no keys from Manox.
-- Codex flags (0.180.0): see `workers/codex.rs` and design decision 2 of `m3-worker-choice`. Codex has no switch for "no tools": each one is switched off by name (a name it does not know stops the start), the sandbox is read-only, and an event, item or tool that `codex.rs` does not know, or a line that is no JSON, ends the job. A message marked `commentary`, or one before a later call of the hands, is a step and not the result. What cannot be switched off: `exec`, a script without files and network that calls the other tools, `wait`, and `send_message_to_user_async`. A call inside `exec` that Codex itself refuses, such as a file change, leaves no event.
 - Stream mapping (`workers/claude.rs`, with the step texts of `workers/mod.rs`): tool calls and assistant text become Russian step lines of at most 80 characters; typed text is not repeated. The `result` message ends the job. A line of more than 32 MB ends it too.
 
 **Hands** (`hands.rs`, `platform/windows/hands.rs`). `manox --mcp-hands` is an MCP server on stdio that the worker starts, so it is in the job's process tree and dies with it. Tools: `open_app`, `windows`, `look` (texts and numbered controls of one window), `picture` (one window as a JPEG), `press`, `write`, `key`, `scroll`.
@@ -179,7 +171,7 @@ Claude Code flags (2.1.356): `-p --verbose --model sonnet --input-format stream-
   - in always-listening mode all words the microphone hears count as the user's, also those of a video;
   - a field outside of a dialog that is changed with keys and opened with a button next to it;
   - a local page opened outside of Explorer, for example in the file dialog of a program, and documents that load something from the net themselves (Word, PDF);
-  - a job without `search` with a host that the talker worked out from the name of a shop in an earlier answer, with a subdomain of a host from an answer, with a host outside ASCII, or with a site that stands only in the report of a worker;
+  - a job without `search` with a host that the talker worked out from the name of a shop in an earlier answer, with a subdomain or the parent host of a host from an answer, with a host that the answer spells in another way ("evil(.)example") or that the cut at 6,000 characters shortens, with a host outside ASCII or without a dot (a number), or with a site that stands only in the report of a worker;
   - a host without a scheme and without a path in a field whose name does not speak of an address;
   - an address put together from parts, such as a formula in Excel.
 

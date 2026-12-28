@@ -20,7 +20,7 @@ use crate::i18n;
 use crate::jobs::{HISTORY, Job, JobState, Jobs};
 use crate::search::{self, Found};
 use crate::secrets::{SecretStatus, Secrets};
-use crate::settings::{ListenMode, Settings, WorkerKind};
+use crate::settings::{ListenMode, Settings};
 use crate::voice::{Phase, PhaseInfo, Prompt, SettingsView, Turn, Voice};
 
 const TURNS_MAX: usize = 500;
@@ -866,7 +866,7 @@ fn settings(s: &Panel, k: &Kit, layer: &mut Vec<El>) -> El {
             k,
         ));
     }
-    let given = s.saved.worker_consents.contains(&WorkerKind::Claude);
+    let given = s.saved.worker_consent();
     let worker = if given {
         i18n::WORKER_CONSENT_GIVEN
     } else {

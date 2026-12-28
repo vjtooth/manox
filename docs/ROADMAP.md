@@ -7,7 +7,7 @@
 | M0 | Skeleton | The app starts with a tray and a capsule, stores keys in the keychain, and `manox --diagnose` reports mic, keys and the hands |
 | M1 | Voice | A Gemini Live talk loop in Rust works with mic, speaker and push-to-talk, and the transcript appears in the panel |
 | M2 | Hands | The orchestrator and the Claude Code worker run `delegate_task` / `cancel_task` / `task_status`, with progress in the capsule |
-| M3 | Choice | The Codex adapter, the helium loop and the worker picker work |
+| M3 | One safe worker | The core starts apps and asks about addresses itself, Claude Code is the only worker, and a job log without content shows where a job failed |
 | M4 | macOS | The macOS build runs with mic and accessibility permissions, and with the hands on macOS |
 | M5 | Polish | Fast path `open_app`, themes, and installers for both platforms are done |
 
@@ -15,7 +15,7 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
 
 ## Open questions
 
-- Does Codex have a long-lived streaming mode comparable to Claude Code `stream-json`?
+- Postponed 2026-12-28 by the owner: helium as a worker. Its speed and accuracy are not measured, each task costs money, and Claude Code does the job. The plan is in git (`5b8c34e`, `m3-worker-choice`).
 - Settled 2026-12-27: Manox has its own hands and does not use DeskDive. The plan of M3 is revised (2026-12-27). The plans of M4 and M5 were written for DeskDive; revise each before it starts.
 - Hands, open: keyboard shortcuts and clicks by position (both need the pointer or the focus), apps that offer nothing to UI Automation, and real apps beyond Notepad and Edge.
 - Rune (`ui-rune`, between M1 and M2) replaced the Tauri WebView UI and settled the idle RAM question. Open: it changes daily and has no stable release, so the build uses one pinned commit from our fork (`github.com/vjtooth/rune`). It has not run on macOS yet; M4 measures RAM and the capsule over full-screen apps first.

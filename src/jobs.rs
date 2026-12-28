@@ -89,8 +89,6 @@ struct State {
     search_first: bool,
     /// The running search. Dropping the sender cancels it.
     search: Option<(Job, oneshot::Sender<()>)>,
-    /// Does the next job. A running job keeps its own.
-    worker: Arc<dyn Worker>,
 }
 
 struct Ask {
@@ -101,6 +99,7 @@ struct Ask {
 
 struct Inner {
     search: Search,
+    worker: Box<dyn Worker>,
     limit: Duration,
     state: Mutex<State>,
     /// Held while a worker's process tree exists: only one worker acts at a time.
@@ -133,10 +132,10 @@ impl Jobs {
             sites: None,
             search_first: false,
             search: None,
-            worker: worker.into(),
         };
         let inner = Inner {
             search,
+            worker,
             limit,
             state: Mutex::new(state),
             desktop: tokio::sync::Mutex::new(()),
@@ -146,12 +145,6 @@ impl Jobs {
             inner: Arc::new(inner),
             rt,
         }
-    }
-
-    /// The worker from the next job on.
-    #[cfg_attr(not(test), expect(dead_code))] // called by the choice in Settings, group 4 of M3
-    pub fn set_worker(&self, worker: Box<dyn Worker>) {
-        self.inner.lock().worker = worker.into();
     }
 
     #[cfg(test)]
@@ -187,13 +180,12 @@ impl Jobs {
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
-        let worker = state.worker.clone();
         std::thread::spawn(move || {
             rt.block_on(async {
                 tokio::select! {
                     biased;
                     _ = cancelled => {}
-                    () = inner.run(n, query, task, sites, worker) => {}
+                    () = inner.run(n, query, task, sites) => {}
                 }
             });
         });
@@ -364,14 +356,7 @@ impl Inner {
         true
     }
 
-    async fn run(
-        self: Arc<Self>,
-        n: u32,
-        query: Option<String>,
-        task: String,
-        sites: ask::Sites,
-        worker: Arc<dyn Worker>,
-    ) {
+    async fn run(self: Arc<Self>, n: u32, query: Option<String>, task: String, sites: ask::Sites) {
         // Taken first, so on cancel it is released after the worker's processes are dead.
         let _desktop = self.desktop.lock().await;
         if !self.update(n, |j| j.state = JobState::Running) {
@@ -388,7 +373,7 @@ impl Inner {
                 }
                 None => task,
             };
-            worker.run(task, sites, tx).await
+            self.worker.run(task, sites, tx).await
         });
         let log = async {
             while let Some(progress) = rx.recv().await {
@@ -694,36 +679,6 @@ mod tests {
         assert!(jobs.inner.lock().ask.is_some());
         jobs.answer(new, true);
         assert_eq!(until(&mut rx, n, JobState::Done).await.result, "yes");
-    }
-
-    #[tokio::test]
-    async fn jobs_switch_of_the_worker_counts_from_the_next_job() {
-        struct Other;
-        impl Worker for Other {
-            fn run(
-                &self,
-                _: String,
-                _: Sites,
-                _: UnboundedSender<Progress>,
-            ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
-                Box::pin(async { Ok("other".into()) })
-            }
-        }
-        let (jobs, mut rx, _) = jobs(LIMIT);
-        jobs.delegate("confirm".into());
-        let id = question(&mut rx).await;
-        jobs.set_worker(Box::new(Other));
-        jobs.answer(id, false);
-        // It went on to its own end.
-        assert_eq!(until(&mut rx, 1, JobState::Done).await.result, "no");
-        jobs.delegate("confirm".into());
-        loop {
-            let job = rx.recv().await.unwrap();
-            if job.state == JobState::Done {
-                assert_eq!((job.n, job.result.as_str()), (2, "other"));
-                break;
-            }
-        }
     }
 
     #[tokio::test]

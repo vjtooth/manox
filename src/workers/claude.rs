@@ -15,9 +15,6 @@ use super::{Outcome, Progress, RULES, Sites, Worker, clip, next_line, tool_step,
 use crate::diagnostics::resolve_program;
 use crate::{i18n, platform};
 
-/// The name in the texts for the user.
-const NAME: &str = "Claude Code";
-
 pub struct Claude {
     program: String,
 }
@@ -47,22 +44,30 @@ async fn run(
     sites: Sites,
     progress: UnboundedSender<Progress>,
 ) -> Outcome {
-    let program = resolve_program(&program).ok_or_else(|| i18n::worker_missing(NAME))?;
+    let program = resolve_program(&program).ok_or(i18n::WORKER_MISSING)?;
     let work = prepare_work_dir().map_err(|_| i18n::WORKER_WORK_DIR)?;
-    let desk = Desk::open(sites)
-        .await
-        .map_err(|_| i18n::worker_start(NAME))?;
-    let env = desk.env().map_err(|_| i18n::worker_start(NAME))?;
+    run_in(&work, &program, task, sites, progress).await
+}
+
+async fn run_in(
+    work: &Path,
+    program: &Path,
+    task: String,
+    sites: Sites,
+    progress: UnboundedSender<Progress>,
+) -> Outcome {
+    let desk = Desk::open(sites).await.map_err(|_| i18n::WORKER_START)?;
+    let env = desk.env().map_err(|_| i18n::WORKER_START)?;
     let mut tree =
-        platform::spawn_tree(command(&program, &work).env(ask::ENV, env)).map_err(|e| {
+        platform::spawn_tree(command(program, work).env(ask::ENV, env)).map_err(|e| {
             match e.kind() {
-                std::io::ErrorKind::NotFound => i18n::worker_missing(NAME),
-                _ => i18n::worker_start(NAME),
+                std::io::ErrorKind::NotFound => i18n::WORKER_MISSING,
+                _ => i18n::WORKER_START,
             }
         })?;
     let (Some(mut stdin), Some(stdout)) = (tree.child.stdin.take(), tree.child.stdout.take())
     else {
-        return Err(i18n::worker_start(NAME));
+        return Err(i18n::WORKER_START.into());
     };
     let line = json!({ "type": "user", "message": {
         "role": "user", "content": [{ "type": "text", "text": task }],
@@ -70,12 +75,12 @@ async fn run(
     stdin
         .write_all(format!("{line}\n").as_bytes())
         .await
-        .map_err(|_| i18n::worker_crashed(NAME))?;
+        .map_err(|_| i18n::WORKER_CRASHED)?;
     drop(stdin); // one task per process
 
     tokio::select! {
         outcome = read(stdout, &progress) => outcome,
-        () = desk.serve(&progress) => Err(i18n::worker_crashed(NAME)),
+        () = desk.serve(&progress) => Err(i18n::WORKER_CRASHED.into()),
     }
 }
 
@@ -83,7 +88,7 @@ async fn read(stdout: ChildStdout, progress: &UnboundedSender<Progress>) -> Outc
     let mut stdout = BufReader::new(stdout);
     while let Some(line) = next_line(&mut stdout)
         .await
-        .map_err(|_| i18n::worker_long_line(NAME))?
+        .map_err(|_| i18n::WORKER_LONG_LINE)?
     {
         let Ok(msg) = serde_json::from_slice::<Value>(&line) else {
             continue;
@@ -96,7 +101,7 @@ async fn read(stdout: ChildStdout, progress: &UnboundedSender<Progress>) -> Outc
             return outcome;
         }
     }
-    Err(i18n::worker_crashed(NAME))
+    Err(i18n::WORKER_CRASHED.into())
 }
 
 /// `program` can be npm's `claude.cmd`: `Command` then quotes the arguments for `cmd.exe`, which
@@ -263,6 +268,46 @@ mod tests {
         assert!(line.contains(RULES), "{line}");
     }
 
+    /// A cancel drops the future in the middle of the task; nothing of the job may remain.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn claude_cancel_kills_the_job() {
+        let dir = std::env::temp_dir().join(format!("manox-claude-cancel-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let event = json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t", "name": "mcp__manox__look", "input": {}}]}});
+        std::fs::write(dir.join("event"), event.to_string()).unwrap();
+        let shim = dir.join("claude.cmd");
+        // `node` in the real one: a child of the batch file that goes on working.
+        let script = "Set-Content '%~dp0pid' $PID; Get-Content '%~dp0event'; Start-Sleep 60";
+        std::fs::write(
+            &shim,
+            format!("@echo off\r\npowershell -NoProfile -Command \"{script}\"\r\n"),
+        )
+        .unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        // Not `run`: it would write the `mcp.json` of an installed Manox.
+        let job = run_in(&dir, &shim, "x".into(), None, tx);
+        let step = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+            tokio::select! {
+                outcome = job => panic!("ended by itself: {outcome:?}"),
+                step = rx.recv() => step,
+            }
+        })
+        .await
+        .unwrap();
+        assert!(matches!(step, Some(Progress::Step { action: true, .. })));
+        // `select!` has dropped the job. `taskkill` fails if the process is gone.
+        let pid = std::fs::read_to_string(dir.join("pid")).unwrap();
+        let kill = Command::new("taskkill")
+            .args(["/F", "/PID", pid.trim()])
+            .output()
+            .await
+            .unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(!kill.status.success(), "the worker outlived the cancel");
+    }
+
     #[test]
     fn claude_stream_failures() {
         let result = |subtype: &str, is_error: bool, text: &str| {
@@ -288,7 +333,7 @@ mod tests {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         assert_eq!(
             run("manox-no-such-claude".into(), "x".into(), None, tx).await,
-            Err(i18n::worker_missing(NAME))
+            Err(i18n::WORKER_MISSING.into())
         );
     }
 }

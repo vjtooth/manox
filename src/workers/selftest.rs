@@ -1,27 +1,28 @@
-//! `manox --selftest worker [--worker claude|codex] [--json]`: one real desktop job, in the background.
+//! `manox --selftest worker [--json]`: one real desktop job, in the background.
 
 use std::time::{Duration, Instant};
 
 use serde_json::json;
 
 use super::claude::Claude;
-use super::codex::Codex;
 use super::{Progress, Worker};
 use crate::i18n;
 
 const LIMIT: Duration = Duration::from_secs(120);
 
+/// Whether to print JSON. `None`: an argument it does not know, so no job may start.
+fn parse(args: &[String]) -> Option<bool> {
+    let known = ["--selftest", "worker", "--json"];
+    args.iter()
+        .all(|a| known.contains(&a.as_str()))
+        .then(|| args.iter().any(|a| a == "--json"))
+}
+
 /// Returns the process exit code.
 pub fn run(args: &[String]) -> i32 {
-    let as_json = args.iter().any(|a| a == "--json");
-    let name = args.iter().position(|a| a == "--worker");
-    let worker: Box<dyn Worker> = match name.map(|i| args.get(i + 1).map(String::as_str)) {
-        None | Some(Some("claude")) => Box::new(Claude::default()),
-        Some(Some("codex")) => Box::new(Codex::default()),
-        _ => {
-            eprintln!("usage: --selftest worker [--worker claude|codex] [--json]");
-            return 2;
-        }
+    let Some(as_json) = parse(args) else {
+        eprintln!("usage: --selftest worker [--json]");
+        return 2;
     };
     let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
     let start = Instant::now();
@@ -30,7 +31,7 @@ pub fn run(args: &[String]) -> i32 {
     let mut asked = None;
     let outcome = rt.block_on(async {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let job = worker.run(i18n::SELFTEST_WORKER_TASK.into(), None, tx);
+        let job = Claude::default().run(i18n::SELFTEST_WORKER_TASK.into(), None, tx);
         let log = async {
             while let Some(p) = rx.recv().await {
                 match p {
@@ -68,4 +69,24 @@ pub fn run(args: &[String]) -> i32 {
         );
     }
     i32::from(!ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selftest_worker_refuses_unknown_arguments() {
+        let args = |line: &str| line.split(' ').map(String::from).collect::<Vec<_>>();
+        assert_eq!(parse(&args("--selftest worker")), Some(false));
+        assert_eq!(parse(&args("--selftest worker --json")), Some(true));
+        for line in [
+            "--selftest worker --worker codex",
+            "--selftest worker --jsno",
+        ] {
+            // First, so that a mistake in `parse` does not start a real job here.
+            assert_eq!(parse(&args(line)), None);
+            assert_eq!(run(&args(line)), 2);
+        }
+    }
 }

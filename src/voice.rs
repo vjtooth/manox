@@ -17,7 +17,7 @@ use crate::audio::{self, Capture, Playback, Resampler, Shared};
 use crate::jobs::{self, Job, JobState, Jobs};
 use crate::search::{self, Found};
 use crate::secrets::Secrets;
-use crate::settings::{self, ListenMode, LoadIssue, Settings, WorkerKind};
+use crate::settings::{self, ListenMode, LoadIssue, Settings};
 use crate::talker::protocol::{ENDPOINT, ServerEvent};
 use crate::talker::session::{self, Cmd, Event};
 use crate::workers::ask;
@@ -785,8 +785,8 @@ impl Actor {
 
     fn worker_consent_accept(&mut self) -> Outcome {
         let mut next = self.settings.clone();
-        if !next.worker_consents.contains(&WorkerKind::Claude) {
-            next.worker_consents.push(WorkerKind::Claude);
+        if !next.worker_consent() {
+            next.worker_consents.push(settings::CLAUDE.into());
         }
         self.save_settings(&next)?;
         self.settings = next;
@@ -924,9 +924,7 @@ impl Actor {
                 let query = query(&args["search"]);
                 self.words = self.user_text.clone();
                 (self.words_open, self.words_job) = (true, None);
-                // Until group 4 of m3-worker-choice the jobs run on Claude Code and the disclosure names
-                // Anthropic, whatever `settings.worker` says.
-                if !self.settings.worker_consents.contains(&WorkerKind::Claude) {
+                if !self.settings.worker_consent() {
                     self.pending_task = Some((task.into(), Instant::now(), query));
                     self.ui.prompt(Prompt::WorkerConsent);
                     return json!({ "status": "needs_consent" });
@@ -1789,7 +1787,20 @@ mod tests {
         assert_eq!(a.jobs.status()["task"], "open notes");
         assert_eq!(
             settings::load(&a.path).0.worker_consents,
-            [WorkerKind::Claude]
+            [settings::CLAUDE]
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn voice_consent_for_a_removed_worker_does_not_count() {
+        let ui = Recorder::default();
+        let (mut a, _rt, dir) = actor("removed-worker", &ui);
+        a.settings.worker_consents = vec!["codex".into()];
+        let task = serde_json::json!({ "task": "x" });
+        assert_eq!(
+            a.tool_call("delegate_task", &task)["status"],
+            "needs_consent"
         );
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -1831,7 +1842,7 @@ mod tests {
     fn voice_known_cancels_are_not_reported() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("quiet", &ui);
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec![settings::CLAUDE.into()];
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
         // Two replaced and one stopped before the first news of any of them arrives.
@@ -1885,7 +1896,7 @@ mod tests {
     fn voice_worker_text_cannot_start_tasks() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("report", &ui);
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec![settings::CLAUDE.into()];
         a.settings.listen_mode = ListenMode::PushToTalk;
         let _sent = fake_session(&mut a);
         let task = serde_json::json!({ "task": "x" });
@@ -2021,7 +2032,7 @@ mod tests {
             a.tool_call("web_search", &serde_json::json!({}))["status"],
             "error"
         );
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec!["claude".into()];
         let task = serde_json::json!({ "task": "x" });
         a.tool_call("delegate_task", &task);
         // Only the search, only the task, both.
@@ -2062,7 +2073,7 @@ mod tests {
         a.tool_call("delegate_task", &task);
         assert_eq!(a.tool_call("cancel_task", &only)["status"], "cancelled");
         assert!(a.pending_task.is_none());
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec!["claude".into()];
         a.tool_call("delegate_task", &task);
         // A search of its own is meant first.
         a.tool_call("web_search", &serde_json::json!({ "query": "x" }));
@@ -2111,7 +2122,7 @@ mod tests {
     fn voice_site_from_an_earlier_answer_asks() {
         let ui = Recorder::default();
         let (mut a, _rt, dir) = actor("earlier", &ui);
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec!["claude".into()];
         let mut sent = fake_session(&mut a);
         let mut asks = |a: &mut Actor, words: &str, task: &str| {
             a.on_event(Event::Server(ServerEvent::TurnComplete));
@@ -2213,7 +2224,7 @@ mod tests {
     fn voice_text_from_the_web_cannot_start_anything() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("web", &ui);
-        a.settings.worker_consents = vec![WorkerKind::Claude];
+        a.settings.worker_consents = vec!["claude".into()];
         a.settings.listen_mode = ListenMode::PushToTalk;
         let mut sent = fake_session(&mut a);
         a.on_job(&search_job(1, JobState::Running));
