@@ -555,3 +555,14 @@
 - Shipped: the change `openspec/changes/open-app-wait` with proposal, design, delta specs for `desktop-hands` and `claude-worker`, and tasks. The code starts after `vjtooth/m3-codex` is merged.
 - Left out: paths to folders in `open_app`. A safe check needs more than a few lines (design decision 7).
 - Verified: `openspec validate --all --strict` passes. Nothing was built.
+
+## 2026-12-28 — `open_app` waits for its window (OpenSpec `open-app-wait`)
+
+- Requested: build the plan above, first in line, because the owner complains about folders and apps that open twice. Without folder paths.
+- Shipped:
+  - `open_app` compares the windows for up to 3 s after a start and names the new or changed ones, also an app that came to the front and a new tab. Without one it lists the open windows and says not to start again.
+  - The hands read their requests in a thread, so other calls are answered during the wait. A second start comes after the first one.
+  - The worker rules, common to Claude Code and Codex, say not to open the same thing again.
+- Verified on Windows 11, locally on `2b6d5c4`: `cargo test` 127 passed with and without `ui-check`, and the launch test; clippy with and without `ui-check`, rustfmt, the Cyrillic check, build, all 33 scenes rendered, `openspec validate --all --strict` 15 of 15. The tests use made-up windows.
+- Not run: `diagnose` and `selftest voice`, which expect a machine without keys. The workflows on GitHub did not start because of the billing of the account, so macOS is not compiled either (tasks 3.1 and 3.2 stay open).
+- Not checked on a real desktop: Notepad closed and already open, Explorer with a new window and with a tab, a page in an open browser, an app with a splash screen, and a cancel during the wait.

@@ -16,4 +16,4 @@ One pull request from `main`, after `vjtooth/m3-codex` is merged and the coordin
 
 - [ ] 3.1 `cargo fmt --check`, clippy and `cargo test` once at the end, and CI for Windows and macOS.
 - [ ] 3.2 With the owner's consent, one live run each: Notepad, Explorer, a page in a browser that is already open, and an app with a splash screen. Verify in the log that each was started once, and that a cancel during the wait leaves no process of the job. If it is not run, write "not verified" in LOG and leave this task open.
-- [ ] 3.3 `docs/ARCHITECTURE.md` (hands and worker rules) and `docs/LOG.md`.
+- [x] 3.3 `docs/ARCHITECTURE.md` (hands and worker rules) and `docs/LOG.md`.
