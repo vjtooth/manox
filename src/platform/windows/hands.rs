@@ -174,6 +174,10 @@ fn role(kind: UIA_CONTROLTYPE_ID) -> &'static str {
     }
 }
 
+/// Stands for the text of a field that cannot be read. It counts as an address, so that a job with text
+/// from the web asks.
+const UNREADABLE: &str = "\\\\";
+
 struct Found {
     element: IUIAutomationElement,
     window: isize,
@@ -197,6 +201,8 @@ struct Around {
     page: Option<String>,
     /// Where the link leads that the control is or lies in.
     link: Option<String>,
+    /// The outermost dialog.
+    root: Option<IUIAutomationElement>,
     /// Addresses of the documents inside it, from the control outwards.
     frames: Vec<String>,
 }
@@ -385,6 +391,7 @@ impl WinDesktop {
             terminal: false,
             page: None,
             link: None,
+            root: None,
             frames: Vec::new(),
         };
         let mut e = found.element.clone();
@@ -397,9 +404,13 @@ impl WinDesktop {
                     value.is_ok_and(|v| bool::try_from(&v).unwrap_or(false))
                 };
                 let class = e.CurrentClassName()?.to_string().to_lowercase();
-                around.dialog |= is(UIA_IsDialogPropertyId)
+                if is(UIA_IsDialogPropertyId)
                     || is(UIA_WindowIsModalPropertyId)
-                    || class == "#32770";
+                    || class == "#32770"
+                {
+                    around.dialog = true;
+                    around.root = Some(e.clone());
+                }
                 // `xterm` draws the terminal of VS Code and most others in web apps.
                 around.terminal |= ["xterm", "terminal", "termcontrol", "console"]
                     .iter()
@@ -436,6 +447,41 @@ impl WinDesktop {
         self.found
             .get(&number)
             .ok_or_else(|| "unknown number: look at the window again".into())
+    }
+
+    /// Names and texts of the fields in a dialog, without passwords.
+    fn fields(
+        &self,
+        dialog: &IUIAutomationElement,
+    ) -> windows::core::Result<Vec<(String, String)>> {
+        // SAFETY: a search below a live element and reads on what it finds.
+        unsafe {
+            let kind = |id: UIA_CONTROLTYPE_ID| {
+                self.uia
+                    .CreatePropertyCondition(UIA_ControlTypePropertyId, &VARIANT::from(id.0))
+            };
+            let any = self.uia.CreateOrCondition(
+                &kind(UIA_EditControlTypeId)?,
+                &kind(UIA_ComboBoxControlTypeId)?,
+            )?;
+            let found = dialog.FindAll(TreeScope_Subtree, &any)?;
+            (0..found.Length()?)
+                .map(|i| found.GetElement(i))
+                .filter(|e| {
+                    let secret = |e: &IUIAutomationElement| e.CurrentIsPassword();
+                    // Unknown: a secret.
+                    e.as_ref()
+                        .map_or(true, |e| secret(e).is_ok_and(|b| !b.as_bool()))
+                })
+                .map(|e| {
+                    let e = e?;
+                    // A list can be without a text of its own, a field cannot.
+                    let field = e.CurrentControlType()? == UIA_EditControlTypeId;
+                    let text = text_of(&e).unwrap_or(if field { UNREADABLE } else { "" }.into());
+                    Ok((e.CurrentName()?.to_string(), text))
+                })
+                .collect()
+        }
     }
 
     /// Explorer's own names for the types of the files an action is about: first the file itself, then
@@ -758,7 +804,14 @@ impl Desktop for WinDesktop {
         } else {
             Vec::new()
         };
+        let fields = match &around.root {
+            Some(root) if around.page.is_none() => self
+                .fields(root)
+                .unwrap_or_else(|_| vec![(String::new(), UNREADABLE.into())]),
+            _ => Vec::new(),
+        };
         Ok(Target {
+            fields,
             browser: window.browser,
             window,
             file_types,

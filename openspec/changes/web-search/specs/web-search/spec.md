@@ -156,7 +156,7 @@ Text from the web is data. The searching model SHALL have no tool except Google 
 - **THEN** the job starts as usual
 
 ### Requirement: Sites in a job with found text
-In a job whose worker gets text from the web, Manox SHALL ask before it opens an address whose host the user did not name: through `open_app`, with Enter in the address bar, or through a link. The question SHALL show the real host, or name the control if the hands cannot tell where it leads. No answer SHALL mean no.
+In a job whose worker gets text from the web, Manox SHALL ask before it opens an address whose host the user did not name: through `open_app`, with Enter in the address bar, through a link or through a field of a dialog. The question SHALL show the real host without its port. If no host can be read, it SHALL say that the site could not be checked. No answer SHALL mean no.
 
 #### Scenario: Other site
 - **WHEN** the worker of such a job opens a site that the user did not name
@@ -174,9 +174,53 @@ In a job whose worker gets text from the web, Manox SHALL ask before it opens an
 - **WHEN** the worker of such a job writes an address of a site the user did not name into the file name field of a dialog
 - **THEN** Manox asks before it writes
 
+#### Scenario: Field changed with keys
+- **WHEN** the worker turns the text of a dialog field into an address with Delete or Backspace, and then presses a button of the dialog or Enter
+- **THEN** Manox reads the field again and asks
+
+#### Scenario: Long port
+- **WHEN** the address is "https://shop.example.<many characters>.evil.example:000…000443/"
+- **THEN** the question shows the end evil.example, not the port
+
 #### Scenario: No new questions elsewhere
 - **WHEN** a job has no found text, or a job with found text only writes into Notepad
 - **THEN** this rule asks nothing
+
+### Requirement: Addresses that are refused or asked once
+In such a job the hands SHALL refuse Enter on an address that `open_app` refuses too: with a user name, with letters outside ASCII or with "%" in its host. After a yes to a site, the same whole host SHALL NOT ask again in that job.
+
+#### Scenario: Unusual host
+- **WHEN** the address bar holds "https://shop.example@evil.example" and the worker presses Enter
+- **THEN** the hands refuse it and tell the worker to write a plain address
+
+#### Scenario: Second page of a site
+- **WHEN** the user has allowed other.example, and the worker opens another page of other.example in the same job
+- **THEN** Manox asks nothing about the site, but asks for login.other.example
+
+### Requirement: Local web pages in a job with found text
+In such a job Manox SHALL ask before Explorer opens a file that a browser shows as a page (html, htm, xhtml, mht, mhtml, svg, xml and the like), because it can lead to any site. Shortcuts to web pages (url, website) ask in every job.
+
+#### Scenario: Page the worker has written
+- **WHEN** the worker of such a job saves page.html and opens it in Explorer
+- **THEN** Manox asks
+
+### Requirement: Address from an earlier answer
+If the voice model has got an answer from the web in this session, a job without a search of its own SHALL follow the same rule when its task holds a host that is not in the user's own words. All other jobs after a search SHALL get no new questions.
+
+#### Scenario: Host from the answer
+- **WHEN** after a search the user says "Открой первый магазин" and the voice model puts other.example into the task
+- **THEN** Manox asks before it opens other.example
+
+#### Scenario: Host the user said, or none
+- **WHEN** after a search the user says "Открой shop.example" or "Открой Блокнот"
+- **THEN** this rule asks nothing in that job
+
+### Requirement: Shortened answers
+An answer of which the worker or the voice model gets only the first 6,000 characters SHALL be marked as shortened for them.
+
+#### Scenario: Long answer
+- **WHEN** an answer has 9,000 characters
+- **THEN** the worker and the voice model are told that they have only the beginning
 
 ### Requirement: Sites the user has named
 Only the transcript of the user's own words in the request SHALL name a site, not the task as the voice model worded it, the found text or its sources. The host SHALL match as a whole; only "www." in front makes no difference.

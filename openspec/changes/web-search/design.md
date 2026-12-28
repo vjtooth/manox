@@ -184,13 +184,24 @@ The last open points are a reading of the text, not legal advice. The plan accep
 
 10. **A job with found text asks before a site the owner did not name.** Decided by the owner on 2026-12-28. Without it a misled worker could carry text away in an address.
    - **Mark.** `jobs.rs` hands the worker a list of sites together with the found text; a job without found text has none, and nothing changes for it. The worker passes the list to `Desk`, not to its process.
-   - **Named** is a host in the transcript of the owner's own words in the turn of the request. Words of that turn that arrive after the call still count; they are read when the worker starts, after the search. Neither the `task` of the voice model, nor the found text, nor the sources count: the sources are redirects of Google anyway.
+   - **Named** is a host in the transcript of the owner's own words in the turn of the request. Words of that turn that arrive after the call still count; the list grows until the turn ends. Neither the `task` of the voice model, nor the found text, nor the sources count: the sources are redirects of Google anyway.
    - **Match**: the whole host, without case, port and a leading "www.". A subdomain is another site: on many hosts anybody can have one.
    - **`open_app`**: the core asks in `Desk::start`, in one question together with the rule for addresses that act.
    - **The hands** ask the core about a host (`site <host>`). It answers "yes" or "ask", so the list stays in the core. They do so before Enter in the address bar, before a press or Enter on a link or anything inside one, before other buttons and entries of the browser itself (bookmarks, suggestions, "Home"), and before Enter in a one-line field of any program that holds an address. Outside of web pages they also ask before such an address is written, because "Open" in a file dialog does not tell it. An unreadable destination counts as not named. A line break instead of Enter is refused there.
-   - Every such opening asks; there is no remembered yes, as in `m2-hands`.
-   - **Not covered:** a button or script of a page that leads elsewhere without being a link, a redirect of a named site, the "Open" button of a file dialog whose name field already held an address, and text typed into a page that is already open. A site named only by its brand ("на Амазоне") or in an earlier turn asks.
-   - **Also not covered:** a job without `search` whose wording the voice model took from an earlier answer. The core cannot see that.
+   - **Refused** in the address bar and in address fields is what `launcher::allowed` refuses: a user name, letters outside ASCII, "%" in the host. The worker is told to write a plain address. The question shows the host without its port, because a long port would push the host out of sight. Without a readable host it says that the site could not be checked and shows no text of the field.
+   - **Dialogs.** Keys can change a field after the check. So before a button of a dialog or Enter the hands read all fields of the dialog again. Several addresses at once count as unreadable. A host without a scheme counts as an address with "www." in front, with a path behind it, or in a field whose name speaks of an address; "a.docx" in a file name field does not.
+   - **Local pages.** A page the worker has written can lead anywhere. Explorer tells the type of a file, so such files ask there, by type and by ending. Shortcuts to pages already ask in every job.
+   - **A job without `search`** gets the rule if this session has got an answer from the web and the task holds a host the owner did not say in this turn. The voice model can only have it from an answer or from its own memory. Nothing else changes for such jobs.
+   - One yes per site, as the owner decided: `Desk` remembers the whole host until the job ends. Questions about actions that are hard to undo stay without a memory.
+   - **Known gaps:**
+     - A button or script of a page that leads elsewhere, also a link with the role button, tab or menuitem: for UI Automation it is no link.
+     - A redirect of a named or allowed site, and text typed into a page that is already open.
+     - Browsers whose windows have another class than Chromium and Firefox, such as Arc: their address bar is not recognised.
+     - In always-listening mode all words the microphone hears count as the owner's, also those of a video.
+     - A field outside of a dialog that is changed with keys and opened with a button next to it.
+     - A local page opened outside of Explorer, for example in the file dialog of a program, and documents that load something from the net themselves (Word, PDF).
+     - A job without `search` whose task names a site of an earlier answer only by its brand, or with letters outside ASCII.
+   - **More questions than one might expect:** a site named only by its brand ("на Амазоне") or in an earlier turn asks.
    - Alternative: allow the sources too. Rejected: a source is exactly what a harmful page can be.
 
 ### Cost

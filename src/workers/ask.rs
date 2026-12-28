@@ -6,12 +6,13 @@
 //! runs Manox's own executable: there is no secret that a worker or its children could use. And the
 //! core itself asks before it opens an address that does something by itself, such as deleting, so a
 //! yes is always for the address that opens.
-//! One message per connection and line: `ask <question>`, `open <target>`, `site <host>`, which tells
-//! whether to ask before that site, or `may act`, which tells hands that were started anew of an
-//! earlier no.
+//! One message per connection and line: `ask <question>`, `visit <host> <question>`, whose yes counts
+//! for that site until the job ends, `open <target>`, `site <host>`, which tells whether to ask before
+//! that site, or `may act`, which tells hands that were started anew of an earlier no.
 
 use std::io::{BufRead, Write};
 use std::process::Stdio;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -30,25 +31,45 @@ const LIMIT: Duration = Duration::from_secs(60);
 /// Longer than any command line of Windows, so it limits no web address that can be opened.
 const LINE_MAX: u64 = 32 * 1024;
 
-/// The sites a job may open without a question, because the user named them. `None`: any site, the
-/// worker has no text from the web.
-pub type Sites = Option<Vec<String>>;
+/// The sites a job may open without a question, because the user named them. `None`: any site, nothing
+/// in the job comes from the web. The list grows while the user's words still arrive.
+pub type Sites = Option<Arc<Mutex<Vec<String>>>>;
+
+pub fn lock(sites: &Mutex<Vec<String>>) -> MutexGuard<'_, Vec<String>> {
+    sites.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn tokens(words: &str) -> impl Iterator<Item = &str> {
+    words.split(|c: char| c.is_whitespace() || ",;()[]{}<>«»\"“”„'`*".contains(c))
+}
+
+/// The site in one word of a text.
+fn site_in(word: &str) -> Option<String> {
+    let word = word.split_once("://").map_or(word, |(_, rest)| rest);
+    let host = word.split(['/', '?', '#']).next()?;
+    site(host.trim_end_matches(['.', ':', '!', '…']))
+}
 
 /// The sites named in the user's own words.
 pub fn named(words: &str) -> Vec<String> {
-    words
-        .split(|c: char| c.is_whitespace() || ",;()<>«»\"“”„'".contains(c))
-        .filter_map(|word| {
-            let word = word.split_once("://").map_or(word, |(_, rest)| rest);
-            let host = word.split(['/', '?', '#']).next()?;
-            site(host.trim_end_matches(['.', ':', '!', '…']))
-        })
-        .collect()
+    tokens(words).filter_map(site_in).collect()
+}
+
+/// Whether the task holds a site that is not in the user's own words.
+pub fn names_other(task: &str, words: &str) -> bool {
+    let named = named(words);
+    tokens(task).any(|word| match site_in(word) {
+        Some(site) => !named.contains(&site),
+        None => {
+            let ip = |host: &str| host.parse::<std::net::Ipv4Addr>().is_ok();
+            word.contains("://") || word.split(['/', ':']).next().is_some_and(ip)
+        }
+    })
 }
 
 /// A host to compare: lower case, without port and "www.". `None`: not the name of a site. No other
 /// subdomain is left out: on many sites anybody can have one.
-fn site(host: &str) -> Option<String> {
+pub fn site(host: &str) -> Option<String> {
     let (host, port) = host.split_once(':').unwrap_or((host, ""));
     let host = host.to_ascii_lowercase();
     let host = host.strip_suffix('.').unwrap_or(&host);
@@ -84,6 +105,8 @@ pub struct Desk {
     launcher: fn(&str) -> std::io::Result<Command>,
     limit: Duration,
     sites: Sites,
+    /// The user has said yes to these in this job.
+    allowed: Mutex<Vec<String>>,
 }
 
 impl Desk {
@@ -93,6 +116,7 @@ impl Desk {
             launcher: platform::launcher,
             limit: LIMIT,
             sites,
+            allowed: Mutex::default(),
         })
     }
 
@@ -131,6 +155,10 @@ impl Desk {
         let message = line.strip_suffix('\n').and_then(|m| m.split_once(' '));
         let reply = match message {
             Some(("ask", question)) => self.ask(question.into(), progress, declined).await,
+            Some(("visit", visit)) => {
+                let (host, question) = visit.split_once(' ').unwrap_or_default();
+                self.visit(host, question.into(), progress, declined).await
+            }
             Some(("open", target)) => self.start(target, progress, declined).await,
             Some(("site", host)) if self.asks(host) => Reply::Ask,
             Some(("site", _)) => Reply::Yes,
@@ -143,8 +171,26 @@ impl Desk {
 
     /// Whether the user must be asked before a site. An empty host is an unknown one.
     fn asks(&self, host: &str) -> bool {
-        let named = |sites: &Vec<String>| site(host).is_some_and(|host| sites.contains(&host));
-        self.sites.as_ref().is_some_and(|sites| !named(sites))
+        let Some(named) = &self.sites else {
+            return false;
+        };
+        let known = |host| lock(named).contains(&host) || lock(&self.allowed).contains(&host);
+        !site(host).is_some_and(known)
+    }
+
+    /// Asks before a site. A yes counts for the same whole host until the job ends.
+    async fn visit(
+        &self,
+        host: &str,
+        question: String,
+        progress: &UnboundedSender<Progress>,
+        declined: &mut bool,
+    ) -> Reply {
+        let reply = self.ask(question, progress, declined).await;
+        if reply == Reply::Yes {
+            lock(&self.allowed).extend(site(host));
+        }
+        reply
     }
 
     async fn ask(
@@ -175,8 +221,9 @@ impl Desk {
         if !launcher::allowed(target) {
             return Reply::Failed;
         }
+        let host = target.split(['/', '?', '#']).nth(2).unwrap_or_default();
         if let Some(question) = hands::question_open(target, |host| self.asks(host))
-            && self.ask(question, progress, declined).await != Reply::Yes
+            && self.visit(host, question, progress, declined).await != Reply::Yes
         {
             return Reply::No;
         }
@@ -197,9 +244,14 @@ impl Desk {
     }
 }
 
-/// Asks the user from the hands' process and waits. Only `Yes` is a yes.
-pub fn ask(question: &str) -> Reply {
-    send(&format!("ask {question}"))
+/// Asks the user from the hands' process and waits. Only `Yes` is a yes, also for `host` until the job
+/// ends. An empty host: the question is about something else.
+pub fn ask(host: &str, question: &str) -> Reply {
+    if host.is_empty() {
+        send(&format!("ask {question}"))
+    } else {
+        send(&format!("visit {host} {question}"))
+    }
 }
 
 /// Whether the user has said no to nothing in this job so far.
@@ -388,6 +440,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ask_knows_a_site_the_user_did_not_say() {
+        for (task, other) in [
+            ("open shop.example", false),
+            (
+                "open https://www.shop.example/a and write to me@evil.example",
+                false,
+            ),
+            ("open Notepad and write 3.5", false),
+            ("open the first shop", false),
+            ("open evil.example", true),
+            ("open `evil.example`", true),
+            ("open [the shop](evil.example/a)", true),
+            ("open 192.0.2.1:80/a", true),
+            ("open login.shop.example", true),
+            ("open https://shop.example@evil.example/", true),
+        ] {
+            assert_eq!(
+                names_other(task, "please open shop.example"),
+                other,
+                "{task}"
+            );
+        }
+    }
+
     /// In a job with text from the web only the sites the user named open without a question.
     #[tokio::test]
     async fn ask_opens_a_site_that_was_not_named_only_after_a_yes() {
@@ -396,31 +473,50 @@ mod tests {
             STARTED.lock().unwrap().push(target.into());
             Err(std::io::ErrorKind::NotFound.into())
         };
-        let sites = || Some(named("open shop.example"));
-        let asked = with_sites(sites(), launcher, &[Some(true)], |port| async move {
-            for free in [
-                "notepad",
-                "https://shop.example/a?b=c",
-                "https://WWW.Shop.example:443",
-            ] {
-                assert_eq!(say(port, &format!("open {free}\n")).await, "Failed");
-                assert_eq!(STARTED.lock().unwrap().pop().as_deref(), Some(free));
-            }
-            for (host, reply) in [
-                ("shop.example", "Yes"),
-                ("www.shop.example", "Yes"),
-                ("shop.example:x", "Ask"),
-                ("other.example", "Ask"),
-                ("", "Ask"),
-            ] {
-                assert_eq!(say(port, &format!("site {host}\n")).await, reply, "{host}");
-            }
-            let open = "open https://other.example/x\n";
-            assert_eq!(say(port, open).await, "Failed", "a yes opens it");
-            assert_eq!(STARTED.lock().unwrap().len(), 1);
-        })
+        let sites = || Some(Arc::new(Mutex::new(named("open shop.example"))));
+        let asked = with_sites(
+            sites(),
+            launcher,
+            &[Some(true), Some(true), Some(false)],
+            |port| async move {
+                for free in [
+                    "notepad",
+                    "https://shop.example/a?b=c",
+                    "https://WWW.Shop.example:443",
+                ] {
+                    assert_eq!(say(port, &format!("open {free}\n")).await, "Failed");
+                    assert_eq!(STARTED.lock().unwrap().pop().as_deref(), Some(free));
+                }
+                for (host, reply) in [
+                    ("shop.example", "Yes"),
+                    ("www.shop.example", "Yes"),
+                    ("shop.example:x", "Ask"),
+                    ("other.example", "Ask"),
+                    ("", "Ask"),
+                ] {
+                    assert_eq!(say(port, &format!("site {host}\n")).await, reply, "{host}");
+                }
+                let open = "open https://other.example/x\n";
+                assert_eq!(say(port, open).await, "Failed", "a yes opens it");
+                assert_eq!(STARTED.lock().unwrap().len(), 1);
+                // The yes counts for the whole host until the job ends, also in the hands.
+                let again = "open https://www.other.example/y\n";
+                assert_eq!(say(port, again).await, "Failed");
+                assert_eq!(say(port, "site other.example\n").await, "Yes");
+                assert_eq!(say(port, "site login.other.example\n").await, "Ask");
+                let visit = "visit third.example Open third.example?\n";
+                assert_eq!(say(port, visit).await, "Yes");
+                assert_eq!(say(port, "site third.example\n").await, "Yes");
+                // An action that is hard to undo still asks, and a no is remembered as a no only.
+                let delete = "open https://other.example/delete\n";
+                assert_eq!(say(port, delete).await, "No");
+                assert_eq!(say(port, "visit fourth.example ?\n").await, "No");
+                assert_eq!(say(port, "site fourth.example\n").await, "Ask");
+            },
+        )
         .await;
-        assert_eq!(asked.len(), 1);
+        assert_eq!(asked.len(), 3);
+        assert_eq!(asked[1], "Open third.example?");
         STARTED.lock().unwrap().clear();
         // Look-alikes, and a source as Google gives it. `None`: the user does not answer.
         for (host, answer) in [

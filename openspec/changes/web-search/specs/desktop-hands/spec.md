@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Ordinary actions without a question
-Manox SHALL NOT ask before ordinary actions: opening a site or a page, a press with an ordinary or unknown name, typing, switches, a basket, cookies, a dialog button, saving a document, starting an ordinary program. In a job with text from the web, opening a site that the user did not name is not ordinary (see `web-search`, "Sites in a job with found text").
+Manox SHALL NOT ask before ordinary actions: opening a site or a page, a press with an ordinary or unknown name, typing, switches, a basket, cookies, a dialog button, saving a document, starting an ordinary program. In a job with text from the web, opening a site that the user did not name or a local web page is not ordinary (see `web-search`, "Sites in a job with found text").
 
 #### Scenario: Three products
 - **WHEN** the worker searches a shop for three products, sets a price filter and puts each product into the basket

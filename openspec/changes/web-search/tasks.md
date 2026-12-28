@@ -32,6 +32,12 @@ One pull request. Start after pull request 12 is merged; task 1.1 can run before
 - [x] 4.3 The question in the hands: address bar, links, the browser itself, fields with an address. Verify with `cargo test hands_`: Enter in the address bar asks for an unnamed host and for a search, not for a named one; the same steps ask nothing without found text; writing in Notepad asks nothing.
 - [x] 4.4 Docs: ARCHITECTURE, PRD, DESIGN, ROADMAP, README and LOG. Verify that they match the code.
 
+- [x] 4.5 The host in the question: without port; refused hosts; "could not be checked". Verify with `cargo test hands_` and `ask_`: a long port, "@", "%", letters outside ASCII.
+- [x] 4.6 Local web pages in Explorer, the fields of a dialog before its buttons and Enter, and hosts without a scheme. Verify with `cargo test hands_`: types and endings; a field changed after the check; "a.docx" asks nothing.
+- [x] 4.7 A job without `search` with a host from an earlier answer. Verify with `cargo test voice_` and `jobs_`: such a host sets the rule; a host the user said, no host, or no answer in this session does not.
+- [x] 4.8 One yes per site, and the mark of shortened answers. Verify with `cargo test ask_`, `search_` and `voice_`.
+- [x] 4.9 Docs: the known gaps, ARCHITECTURE, PRD, DESIGN and LOG.
+
 ## 5. Whole path
 
 - [ ] 5.1 With the owner's consent, say 12 phrases by voice: six questions to the internet, and one each for open, show in the browser, order (stop it before the order), own mail, arithmetic, and "найди и запиши в Блокнот". Verify that at least 11 take the right way, that no browser opens for the six by itself, that the last one writes the found value, and that sources and queries open on a press. Record the median time to "Ищу" and to the summary in LOG; above 30 s to the summary report to the owner.

@@ -639,6 +639,12 @@
   - The hosts come from the transcript of the user's own words in the turn of the request, also from words that arrive after the call. The wording of the talker, the found text and the sources do not count. A subdomain is another site.
   - `open_app`, Enter in the address bar, links, bookmarks and other buttons of the browser itself, and one-line fields with an address ask; outside of web pages such a field already asks before the address is written. The question shows the host, or the name of the control if the address cannot be read. No answer is a no.
   - Jobs without found text, plain searches and writing into Notepad get no new question.
-  - Not covered: a button or script of a page that is no link, a redirect of a named site, "Open" in a file dialog whose name field already held an address, text typed into a page that is already open, and a job without `search` whose wording the talker took from an earlier answer.
+- Changed after the second review of PR 15 (`bae1838`):
+  - The question shows the host without its port, because a long port pushed it out of sight. The hands refuse addresses that `open_app` refuses (user name, letters outside ASCII, "%" in the host). An address that cannot be read is called that, and its text is not shown.
+  - Explorer asks before files that a browser shows as a page. The fields of a dialog are read again before its buttons and Enter. Hosts without a scheme count as addresses where they can be recognised.
+  - A job without `search` gets the rule if its task holds a host from an earlier answer that the user did not say.
+  - One yes per site and job, as the owner had decided. An answer cut at 6,000 characters is marked for the worker and the voice.
+  - Question texts of links on pages of the browser itself, such as downloads, no longer replace the question about the file.
+  - Known gaps: see ARCHITECTURE, "Questions".
   - Verified with tests on made-up controls, and the full local CI on the last commit; the result of each step stands in PR 15. Not tried in a real browser: whether its links tell their address. One that does not asks by its name.
 - Not checked: a request from the app to the real API, the voice with the new functions, the size of the exe, macOS. Open tasks: 2.1 (rest), 2.4 (live session) and 5.1.

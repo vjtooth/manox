@@ -972,6 +972,31 @@ pub const QUIET_TYPES: &[&str] = &[
     "tabelle",
     "textdatei",
 ];
+/// Explorer's names for files that a browser shows as a page, such as "Chrome HTML Document". "XML" is
+/// in `hands::is_page`.
+pub const PAGE_TYPES: &[&str] = &[
+    "htm",
+    "mht",
+    "shtml",
+    "svg",
+    "web$",
+    "webdokument",
+    "webseite",
+    "xht",
+    "веб",
+];
+/// Names of fields that take the address of a site.
+pub const ADDRESS_FIELDS: &[&str] = &[
+    "address",
+    "link",
+    "url",
+    "website",
+    "адрес",
+    "сайт",
+    "ссылк",
+    "adress",
+    "webseite",
+];
 /// Fields for the data of a card or an account.
 pub const RISKY_FIELDS: &[&str] = &[
     "card$",
@@ -1061,6 +1086,16 @@ pub fn ask_link(name: &str, place: &str) -> String {
     } else {
         format!("Открыть ссылку «{name}» {place}? Куда она ведёт, неизвестно.")
     }
+}
+
+/// An address that cannot be read. Its text is not shown: it can look like another site.
+pub fn ask_unchecked(place: &str) -> String {
+    format!("Открыть введённый адрес {place}? Какой это сайт, проверить не удалось.")
+}
+
+/// A file that a browser shows as a page.
+pub fn ask_page(name: &str, place: &str) -> String {
+    format!("Открыть веб-страницу с компьютера: «{name}» {place}? Она может вести на любой сайт.")
 }
 
 pub fn ask_replace(text: &str, place: &str) -> String {

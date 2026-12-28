@@ -83,6 +83,10 @@ struct State {
     last_ask: u32,
     /// What the user said when they asked for the last job, as far as it is known.
     words: String,
+    #[cfg(test)]
+    ask_sites: bool,
+    /// The sites in it. The job has the same list.
+    sites: Arc<Mutex<Vec<String>>>,
     /// The last job begins with a search.
     search_first: bool,
     /// The running search. Dropping the sender cancels it.
@@ -128,6 +132,9 @@ impl Jobs {
             ask: None,
             last_ask: 0,
             words: String::new(),
+            #[cfg(test)]
+            ask_sites: false,
+            sites: Arc::default(),
             search_first: false,
             search: None,
             worker: worker.into(),
@@ -153,12 +160,13 @@ impl Jobs {
 
     #[cfg(test)]
     pub fn delegate(&self, task: String) -> u32 {
-        self.delegate_after(None, task)
+        self.delegate_after(None, task, false)
     }
 
     /// Starts a job at once and returns its number. A running job is cancelled first. The worker
-    /// starts after the search `query` and gets what it found.
-    pub fn delegate_after(&self, query: Option<String>, task: String) -> u32 {
+    /// starts after the search `query` and gets what it found. Such a job, or one with `ask_sites`, asks
+    /// before sites that the user has not named.
+    pub fn delegate_after(&self, query: Option<String>, task: String, ask_sites: bool) -> u32 {
         let mut state = self.inner.lock();
         self.inner.cancel(&mut state);
         state.last += 1;
@@ -171,6 +179,12 @@ impl Jobs {
         state.jobs.push_back(job);
         state.search_first = query.is_some();
         state.words.clear();
+        state.sites = Arc::default();
+        let sites = (ask_sites || query.is_some()).then(|| state.sites.clone());
+        #[cfg(test)]
+        {
+            state.ask_sites = sites.is_some();
+        }
         let (cancel, cancelled) = oneshot::channel::<()>();
         state.running = Some(cancel);
         let (inner, rt) = (self.inner.clone(), self.rt.clone());
@@ -180,7 +194,7 @@ impl Jobs {
                 tokio::select! {
                     biased;
                     _ = cancelled => {}
-                    () = inner.run(n, query, task, worker) => {}
+                    () = inner.run(n, query, task, sites, worker) => {}
                 }
             });
         });
@@ -233,12 +247,19 @@ impl Jobs {
     }
 
     /// The user's own words in the request for job `n`; the transcript can come in pieces. They count
-    /// until the worker starts.
+    /// also after the worker has started.
     pub fn hear(&self, n: u32, words: &str) {
         let mut state = self.inner.lock();
-        if state.last_job() == Some(n) {
+        if state.jobs.back().is_some_and(|j| j.n == n) {
             state.words.push_str(words);
+            *ask::lock(&state.sites) = ask::named(&state.words);
         }
+    }
+
+    /// The last job asks before sites that the user has not named.
+    #[cfg(test)]
+    pub fn asks_sites(&self) -> bool {
+        self.inner.lock().ask_sites
     }
 
     #[cfg(test)]
@@ -292,17 +313,17 @@ impl Jobs {
         status
     }
 
+    /// The last job has an answer from the web.
+    pub fn has_web_answer(&self) -> bool {
+        let state = self.inner.lock();
+        state.jobs.back().is_some_and(|j| j.found.is_some())
+    }
+
     /// Cancels and waits until the worker's processes are gone (app quit).
     pub async fn stop(&self) {
         self.cancel_search();
         self.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(3), self.inner.desktop.lock()).await;
-    }
-}
-
-impl State {
-    fn last_job(&self) -> Option<u32> {
-        self.jobs.back().map(|j| j.n)
     }
 }
 
@@ -347,6 +368,7 @@ impl Inner {
         n: u32,
         query: Option<String>,
         task: String,
+        sites: ask::Sites,
         worker: Arc<dyn Worker>,
     ) {
         // Taken first, so on cancel it is released after the worker's processes are dead.
@@ -356,24 +378,14 @@ impl Inner {
         }
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let work = tokio::time::timeout(self.limit, async {
-            let (task, sites) = match query {
+            let task = match query {
                 Some(query) => {
                     self.update(n, |j| j.step(i18n::search_step(&query)));
                     let found = (self.search)(query).await?;
                     self.update(n, |j| j.found = Some(found.clone()));
-                    let sites = {
-                        let state = self.lock();
-                        // Cancelled and replaced: these are the words for another job.
-                        let words = if state.last_job() == Some(n) {
-                            &*state.words
-                        } else {
-                            ""
-                        };
-                        ask::named(words)
-                    };
-                    (search::for_worker(&task, &found), Some(sites))
+                    search::for_worker(&task, &found)
                 }
-                None => (task, None),
+                None => task,
             };
             worker.run(task, sites, tx).await
         });
@@ -846,13 +858,13 @@ mod tests {
     async fn jobs_cancel_in_search_leaves_a_working_job_alone() {
         let (jobs, mut rx, _) = jobs(LIMIT);
         assert_eq!(jobs.cancel_in_search(), None);
-        jobs.delegate_after(Some("hang".into()), "write it".into());
+        jobs.delegate_after(Some("hang".into()), "write it".into(), false);
         until(&mut rx, 1, JobState::Running).await;
         assert_eq!(jobs.cancel_in_search(), Some(1));
         until(&mut rx, 1, JobState::Cancelled).await;
         assert_eq!(jobs.cancel_in_search(), None, "ended");
         // The worker has begun: with the answer of the search, or without a search.
-        jobs.delegate_after(Some("x".into()), "hang".into());
+        jobs.delegate_after(Some("x".into()), "hang".into(), false);
         while until(&mut rx, 2, JobState::Running).await.steps.len() < 2 {}
         assert_eq!(jobs.cancel_in_search(), None);
         jobs.delegate("hang".into());
@@ -862,7 +874,8 @@ mod tests {
     }
 
     /// Keeps the tasks it gets.
-    struct Keeps(Arc<Mutex<Vec<(String, Sites)>>>);
+    type Kept = (String, Option<Vec<String>>);
+    struct Keeps(Arc<Mutex<Vec<Kept>>>);
     impl Worker for Keeps {
         fn run(
             &self,
@@ -870,6 +883,7 @@ mod tests {
             sites: Sites,
             _: UnboundedSender<Progress>,
         ) -> Pin<Box<dyn Future<Output = Outcome> + Send>> {
+            let sites = sites.map(|s| ask::lock(&s).clone());
             self.0.lock().unwrap().push((task, sites));
             Box::pin(async { Ok("written".into()) })
         }
@@ -884,7 +898,7 @@ mod tests {
         });
         let worker = Box::new(Keeps(tasks.clone()));
         let jobs = Jobs::new(Handle::current(), worker, fake_search(), LIMIT, sink);
-        jobs.delegate_after(Some("rate".into()), "write it".into());
+        jobs.delegate_after(Some("rate".into()), "write it".into(), false);
         let done = until(&mut rx, 1, JobState::Done).await;
         assert!(!done.search && done.task == "write it" && done.result == "written");
         assert_eq!(done.steps[0].text, i18n::search_step("rate"));
@@ -894,9 +908,9 @@ mod tests {
             [(search::for_worker("write it", &found), Some(Vec::new()))]
         );
         // Without an answer, or cancelled before it, the worker never starts.
-        jobs.delegate_after(Some("fail".into()), "write it".into());
+        jobs.delegate_after(Some("fail".into()), "write it".into(), false);
         assert_eq!(until(&mut rx, 2, JobState::Failed).await.result, "nothing");
-        jobs.delegate_after(Some("hang".into()), "write it".into());
+        jobs.delegate_after(Some("hang".into()), "write it".into(), false);
         until(&mut rx, 3, JobState::Running).await;
         jobs.cancel();
         until(&mut rx, 3, JobState::Cancelled).await;
@@ -924,20 +938,24 @@ mod tests {
         let jobs = Jobs::new(Handle::current(), worker, search, LIMIT, sink);
         // Neither the task nor the found text names a site.
         let task = "open wording.example";
-        let n = jobs.delegate_after(Some("source.example".into()), task.into());
+        let n = jobs.delegate_after(Some("source.example".into()), task.into(), false);
         jobs.hear(n, "find it and open shop.");
         jobs.hear(n, "example");
         jobs.hear(n + 1, " evil.example");
         go.notify_one();
         until(&mut rx, n, JobState::Done).await;
         // The next job starts without these words, and without a search every site is open.
-        let n = jobs.delegate_after(Some("x".into()), task.into());
+        let n = jobs.delegate_after(Some("x".into()), task.into(), false);
         go.notify_one();
         until(&mut rx, n, JobState::Done).await;
         jobs.delegate(task.into());
         until(&mut rx, n + 1, JobState::Done).await;
-        let sites: Vec<Sites> = tasks.lock().unwrap().iter().map(|t| t.1.clone()).collect();
+        // With an address from an earlier answer.
+        jobs.delegate_after(None, task.into(), true);
+        until(&mut rx, n + 2, JobState::Done).await;
+        let sites: Vec<_> = tasks.lock().unwrap().iter().map(|t| t.1.clone()).collect();
         let named = vec!["shop.example".to_string()];
-        assert_eq!(sites, [Some(named), Some(Vec::new()), None]);
+        let none = Some(Vec::new());
+        assert_eq!(sites, [Some(named), none.clone(), None, none]);
     }
 }

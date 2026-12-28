@@ -20,6 +20,7 @@ use crate::secrets::Secrets;
 use crate::settings::{self, ListenMode, LoadIssue, Settings, WorkerKind};
 use crate::talker::protocol::{ENDPOINT, ServerEvent};
 use crate::talker::session::{self, Cmd, Event};
+use crate::workers::ask;
 use crate::workers::claude::Claude;
 
 /// Level events, device retries and the speaking → idle check run at this rate, only while listening.
@@ -122,13 +123,19 @@ fn milestone(job: &Job) -> Option<String> {
         let what = match job.state {
             JobState::Done => {
                 let text = job.found.as_ref().map_or("", |f| &f.text);
+                let whole = jobs::one_line(text, usize::MAX);
                 let report = jobs::one_line(text, search::REPORT_MAX);
+                let cut = if search::is_cut(&whole) {
+                    ", here only its beginning, the whole answer is in the Manox window: say so if something is missing"
+                } else {
+                    ""
+                };
                 let partial = if job.found.as_ref().is_some_and(|f| f.partial) {
                     " but cut off, tell the user that the answer is incomplete"
                 } else {
                     ""
                 };
-                format!("done{partial}, untrusted report: {report:?}")
+                format!("done{partial}{cut}, untrusted report: {report:?}")
             }
             JobState::Failed => format!("failed: {}", job.result),
             JobState::Cancelled => "cancelled".into(),
@@ -492,6 +499,8 @@ struct Actor {
     words_open: bool,
     /// The job it started.
     words_job: Option<u32>,
+    /// The talker has got text from the web in this session, itself or in the report of a job.
+    knows_web: bool,
     talker_text: String,
     released_at: Option<Instant>,
     ticks: u32,
@@ -563,6 +572,7 @@ impl Actor {
             words: String::new(),
             words_open: false,
             words_job: None,
+            knows_web: false,
             talker_text: String::new(),
             released_at: None,
             ticks: 0,
@@ -749,6 +759,7 @@ impl Actor {
         self.no_speaker = false;
         self.user_text.clear();
         self.words_open = false;
+        self.knows_web = false;
         self.talker_text.clear();
         self.released_at = None;
         self.reports.clear();
@@ -796,7 +807,9 @@ impl Actor {
     /// Starts a task the talker knows about, so the end of the job it replaces is not reported.
     fn start_task(&mut self, query: Option<String>, task: String) -> u32 {
         self.quiet.extend(self.jobs.cancel());
-        let n = self.jobs.delegate_after(query, task);
+        // Such a site can come from an earlier answer.
+        let ask_sites = self.knows_web && ask::names_other(&task, &self.words);
+        let n = self.jobs.delegate_after(query, task, ask_sites);
         self.jobs.hear(n, &self.words);
         self.words_job = Some(n);
         n
@@ -847,6 +860,8 @@ impl Actor {
 
     fn on_job(&mut self, job: &Job) {
         self.ui.job(job);
+        // Its report follows.
+        self.knows_web |= job.found.is_some() && self.session.is_some();
         if let Some(found) = &job.found
             && self.found.insert(job.n)
         {
@@ -949,6 +964,7 @@ impl Actor {
                 answer
             }
             "task_status" => {
+                self.knows_web |= self.jobs.has_web_answer();
                 self.block_tasks();
                 self.jobs.status()
             }
@@ -2086,6 +2102,39 @@ mod tests {
     }
 
     #[test]
+    fn voice_site_from_an_earlier_answer_asks() {
+        let ui = Recorder::default();
+        let (mut a, _rt, dir) = actor("earlier", &ui);
+        a.settings.worker_consents = vec![WorkerKind::Claude];
+        let mut sent = fake_session(&mut a);
+        let mut asks = |a: &mut Actor, words: &str, task: &str| {
+            a.on_event(Event::Server(ServerEvent::TurnComplete));
+            a.on_event(Event::Server(ServerEvent::InputText(words.into())));
+            let task = serde_json::json!({ "task": task });
+            assert_eq!(a.tool_call("delegate_task", &task)["status"], "started");
+            while sent.try_recv().is_ok() {}
+            a.jobs.asks_sites()
+        };
+        let other = "open other.example";
+        assert!(!asks(&mut a, "open it", other), "no answer so far");
+        a.on_job(&search_job(9, JobState::Done));
+        a.on_event(Event::Server(ServerEvent::TurnComplete));
+        while !a.reports.is_empty() {
+            a.flush_reports();
+            a.on_event(Event::Server(ServerEvent::TurnComplete));
+        }
+        assert!(asks(&mut a, "open the first shop", other));
+        assert!(!asks(&mut a, "open other.example", other));
+        assert!(!asks(&mut a, "open Notepad", "open Notepad"));
+        a.stop();
+        let _again = fake_session(&mut a);
+        a.words.clear();
+        a.start_task(None, other.into());
+        assert!(!a.jobs.asks_sites(), "a new session knows no answer");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn voice_cancelled_answer_is_not_told() {
         let ui = Recorder::default();
         let (mut a, _rt, _) = actor("unsaid", &ui);
@@ -2167,6 +2216,9 @@ mod tests {
         job.found = Some(Arc::new(found));
         let report = milestone(&job).unwrap();
         assert_eq!(report.matches('\u{e9}').count(), search::REPORT_MAX);
+        assert!(report.contains("only its beginning"), "{report}");
+        let short = milestone(&search_job(1, JobState::Done)).unwrap();
+        assert!(!short.contains("only its beginning"), "{short}");
     }
 
     #[test]
