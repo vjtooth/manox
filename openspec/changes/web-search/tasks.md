@@ -9,11 +9,11 @@ One pull request. Start after pull request 12 is merged; task 1.1 can run before
 ## 2. Search
 
 - [ ] 2.1 Add `reqwest` 0.13 with `default-features = false` and the features `json` and `rustls-no-provider`; `ring` is installed as the process default first. Verify that a debug and a release build connect without a rustls provider panic, that the talker still connects, and record the size of the exe before and after.
-  - Open: the dependency is in, and the debug build makes the client without a panic (tests against a local server without TLS). Not done yet: a request to the real API from the app, the talker next to it, the release build and the size of the exe.
+  - Open: the dependency is in, and the debug build makes the client without a panic (tests against a local server without TLS). The live session of 2.4 made real requests next to the talker with the debug build. Not done yet: the release build and the size of the exe.
 - [x] 2.2 `search.rs`: request, parser, errors, limit. Verify with `cargo test search_` against a local mock server: the key only in the header; `store` is `false`; the body has only the query, the instruction with the date, `medium` and one tool; several `google_search_call` steps in one answer; answers with several queries, repeated sources, none, no search, empty text; 400, 403, 429, a broken body, a timeout, a cancel during the request.
 - [x] 2.3 `jobs.rs`: one search beside a job, with number, step, time, cancel and replacement. Verify with `cargo test jobs_`: a job goes on during a search and the reverse; a second search replaces the first; no late answer after a cancel.
 - [x] 2.4 `web_search`, `search` in `delegate_task`, `only` in `cancel_task`, and the instructions of probe 3. Try one more sentence against the second phrase after the confirmation in one live text session, with the consent of the owner; keep the old text if it does not help. Verify with `cargo test talker_`.
-  - Open: the functions and the instructions of probe 3 are in and `cargo test talker_` passes. The live session with one more sentence waits for the consent of the owner; until then the old text stays.
+  - Live session on 2026-12-28 (design, "Live session with the code of the app"): the sentence did not help, the old text stays.
 - [x] 2.5 `voice.rs`: the call, the report with up to 6,000 characters, and the block for both functions. Verify with `cargo test voice_`: `started` at once; the report waits until nobody speaks; both functions refused after a report and allowed again after the turn and a new press; "стоп" stops both, `only` one.
 
 ## 3. Search inside a job, and the window
