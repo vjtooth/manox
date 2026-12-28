@@ -82,6 +82,19 @@ pub fn refused(name: &str) -> bool {
     })
 }
 
+/// The name of an app as the hands see it: lower case, no extension.
+pub fn app_name(target: &str) -> String {
+    // Windows ignores case and trailing dots and spaces in file names.
+    let name = target
+        .trim_matches(|c: char| c == '.' || c.is_whitespace())
+        .to_lowercase();
+    name.strip_suffix(".exe")
+        .or_else(|| name.strip_suffix(".app"))
+        .unwrap_or(&name)
+        .trim_end()
+        .into()
+}
+
 /// An app name or a web page. Paths, other URL schemes, arguments and `REFUSED` are refused.
 pub fn allowed(target: &str) -> bool {
     if target.starts_with("https://") || target.starts_with("http://") {
@@ -98,15 +111,7 @@ pub fn allowed(target: &str) -> bool {
     if target.contains(|c: char| c.is_control() || "/\\:\"%".contains(c)) {
         return false;
     }
-    // Windows ignores case and trailing dots and spaces in file names.
-    let name = target
-        .trim_matches(|c: char| c == '.' || c.is_whitespace())
-        .to_lowercase();
-    let name = name
-        .strip_suffix(".exe")
-        .or_else(|| name.strip_suffix(".app"))
-        .unwrap_or(&name)
-        .trim_end();
+    let name = &*app_name(target);
     !name.is_empty()
         && !name.starts_with('-')
         // Any other extension could be a script or a console (.bat, .msc).

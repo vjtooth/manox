@@ -5,7 +5,10 @@
 //! of the control. It asks the core (`workers/ask.rs`); no answer means no. The question before an
 //! address is opened comes from the core itself, with the rule from here.
 
+use std::collections::VecDeque;
 use std::io::{BufRead, Write};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::time::{Duration, Instant};
 
 use base64::Engine;
 use serde_json::{Value, json};
@@ -103,6 +106,11 @@ const PROGRAMS: &[&str] = &[
     "xll",
     "xlsm",
 ];
+/// How long `open_app` waits for a window, and how often it looks.
+const WAIT: Duration = Duration::from_secs(3);
+const POLL: Duration = Duration::from_millis(100);
+/// The found windows have not changed for this long: a splash screen would have closed.
+const SETTLED: Duration = Duration::from_millis(500);
 /// What Explorer calls a folder.
 pub const FOLDER: &str = "File folder";
 /// Replacing more text than this asks: it can be somebody's draft.
@@ -118,13 +126,17 @@ const SHELL_APPS: &[&str] = &[
 ];
 
 #[cfg_attr(not(windows), allow(dead_code))] // made by the desktop backends only
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Window {
     pub id: isize,
     /// Executable name without its extension.
     pub app: String,
     pub title: String,
     pub minimized: bool,
+    /// The user works in it.
+    pub front: bool,
+    /// Of a browser, or of an app built on one.
+    pub browser: bool,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))] // made by the desktop backends only
@@ -803,6 +815,42 @@ fn describe(controls: &[Control]) -> String {
     out
 }
 
+/// The windows that a start of `target` has opened or changed, those of the started app first.
+fn changed(before: &[Window], now: Vec<Window>, target: &str) -> Vec<Window> {
+    let page = target.contains("://");
+    let app = launcher::app_name(target);
+    let own = |w: &Window| {
+        if page {
+            w.browser
+        } else {
+            w.app.to_lowercase() == app
+        }
+    };
+    let mut found = now;
+    found.retain(|w| match before.iter().find(|b| b.id == w.id) {
+        None => true,
+        Some(b) => {
+            w.front && !b.front
+                || b.minimized && !w.minimized
+                // A new tab. Other apps change their titles all the time.
+                || w.title != b.title && own(w)
+        }
+    });
+    found.sort_by_key(|w| !own(w));
+    found
+}
+
+/// A start whose window is still awaited.
+struct Wait {
+    target: String,
+    /// The windows before the start. `None`: they cannot be listed here.
+    before: Option<Vec<Window>>,
+    found: Vec<Window>,
+    /// When `found` last changed.
+    since: Instant,
+    end: Instant,
+}
+
 struct Hands<D, A, O> {
     desktop: Result<D, String>,
     ask: A,
@@ -884,7 +932,7 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
             Action::Write { text, replace } => desktop.write(number, text, *replace)?,
             Action::Key(key) => desktop.key(number, *key)?,
         }
-        std::thread::sleep(std::time::Duration::from_millis(250));
+        std::thread::sleep(Duration::from_millis(250));
         let after = self.windows()?;
         let opened: Vec<Window> = after
             .iter()
@@ -901,33 +949,77 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         Ok(text(done))
     }
 
+    /// After a no the job may only look.
+    fn may_act(&mut self) -> Result<(), String> {
+        let reply = if self.declined {
+            Reply::No
+        } else {
+            (self.may_act)()
+        };
+        self.allowed(reply)
+    }
+
+    /// `open_app`: starts the target. `opened` has the answer once its window is there.
+    fn start(&mut self, args: &Value) -> Result<Wait, String> {
+        self.may_act()?;
+        let target = args["target"].as_str().unwrap_or_default();
+        if !launcher::allowed(target) {
+            return Err("refused: only an ordinary app name or an http(s) address \
+                 (its host in ASCII, as xn--)"
+                .into());
+        }
+        let before = self.windows().ok();
+        match (self.open)(target) {
+            Reply::Late => return Err(LATE.into()),
+            Reply::Failed => return Err("not found".into()),
+            reply => self.allowed(reply)?,
+        }
+        let now = Instant::now();
+        Ok(Wait {
+            target: target.into(),
+            before,
+            found: Vec::new(),
+            since: now,
+            end: now + WAIT,
+        })
+    }
+
+    /// The answer to a start, or `None` while its window is awaited.
+    fn opened(&mut self, wait: &mut Wait) -> Option<Value> {
+        let windows = self.windows().ok();
+        let (Some(before), Some(now)) = (&wait.before, windows) else {
+            return Some(text("started. Do not start it again"));
+        };
+        let found = changed(before, now.clone(), &wait.target);
+        if found != wait.found {
+            wait.found = found;
+            wait.since = Instant::now();
+        }
+        let settled = !wait.found.is_empty() && wait.since.elapsed() >= SETTLED;
+        if !settled && Instant::now() < wait.end {
+            return None;
+        }
+        Some(text(if wait.found.is_empty() {
+            format!(
+                "started, but no window has appeared or changed yet. Do not start it again: \
+                 check windows. Open now:\n{}",
+                list(&now)
+            )
+        } else {
+            format!(
+                "started. New or changed:\n{}\nThis can be a splash screen: if it closes, call \
+                 windows. Do not start it again",
+                list(&wait.found)
+            )
+        }))
+    }
+
     fn call(&mut self, name: &str, args: &Value) -> Answer {
         let looks = matches!(name, "windows" | "look" | "picture" | "scroll");
         if !looks {
-            let reply = if self.declined {
-                Reply::No
-            } else {
-                (self.may_act)()
-            };
-            self.allowed(reply)?;
+            self.may_act()?;
         }
         match name {
-            "open_app" => {
-                let target = args["target"].as_str().unwrap_or_default();
-                if !launcher::allowed(target) {
-                    return Err("refused: only an ordinary app name or an http(s) address \
-                         (its host in ASCII, as xn--)"
-                        .into());
-                }
-                match (self.open)(target) {
-                    Reply::Late => Err(LATE.into()),
-                    Reply::Failed => Err("not found".into()),
-                    reply => {
-                        self.allowed(reply)?;
-                        Ok(text("started; call windows"))
-                    }
-                }
-            }
             "windows" => Ok(text(list(&self.windows()?))),
             "look" => {
                 let id = self.window(args)?;
@@ -977,10 +1069,7 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
             "tools/list" => json!({ "tools": tools() }),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or_default();
-                match self.call(name, &params["arguments"]) {
-                    Ok(content) => json!({ "content": [content], "isError": false }),
-                    Err(e) => json!({ "content": [text(e)], "isError": true }),
-                }
+                return Some(tool_result(id, self.call(name, &params["arguments"])));
             }
             _ => {
                 return Some(json!({
@@ -991,6 +1080,14 @@ impl<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply> Hands<D, A, O
         };
         Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
     }
+}
+
+fn tool_result(id: &Value, answer: Answer) -> Value {
+    let result = match answer {
+        Ok(content) => json!({ "content": [content], "isError": false }),
+        Err(e) => json!({ "content": [text(e)], "isError": true }),
+    };
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
 const DECLINED: &str =
@@ -1023,7 +1120,7 @@ fn tools() -> Value {
     json!([
         tool(
             "open_app",
-            "Start an app by its executable name (notepad, chrome, calc) or open an http(s) page in the default browser. No paths, no arguments, no shells or system tools.",
+            "Start an app by its executable name (notepad, chrome, calc) or open an http(s) page in the default browser. Waits up to 3 s and names the window. No paths, no arguments, no shells or system tools.",
             json!({ "target": { "type": "string" } })
         ),
         tool(
@@ -1072,17 +1169,64 @@ pub fn serve() {
         may_act: ask::may_act,
         declined: false,
     };
+    let (tx, lines) = channel();
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lock().lines() {
+            if line.is_err() || line.is_ok_and(|l| tx.send(l).is_err()) {
+                return;
+            }
+        }
+    });
     let mut stdout = std::io::stdout().lock();
-    for line in std::io::stdin().lock().lines() {
-        let Ok(line) = line else { return };
-        let Ok(request) = serde_json::from_str::<Value>(&line) else {
-            continue;
+    run(&mut hands, &lines, |reply| {
+        writeln!(stdout, "{reply}")
+            .and_then(|()| stdout.flush())
+            .is_ok()
+    });
+}
+
+/// Answers requests until they end or `send` fails. While a start waits for its window, other
+/// requests go on; the next start comes after it, or its window would count for the first one.
+fn run<D: Desktop, A: FnMut(&str) -> Reply, O: FnMut(&str) -> Reply>(
+    hands: &mut Hands<D, A, O>,
+    lines: &Receiver<String>,
+    mut send: impl FnMut(Value) -> bool,
+) {
+    let mut waiting: Option<(Value, Wait)> = None;
+    let mut starts: VecDeque<Value> = VecDeque::new();
+    loop {
+        let next = if waiting.is_some() {
+            lines.recv_timeout(POLL)
+        } else if let Some(start) = starts.pop_front() {
+            Ok(start.to_string())
+        } else {
+            lines.recv().map_err(|_| RecvTimeoutError::Disconnected)
         };
-        if let Some(reply) = hands.answer(&request)
-            && writeln!(stdout, "{reply}")
-                .and_then(|()| stdout.flush())
-                .is_err()
+        let request = match next {
+            Ok(line) => serde_json::from_str::<Value>(&line).ok(),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
+        let mut replies = Vec::new();
+        if let Some(request) = request {
+            let params = &request["params"];
+            let starts_app = request["method"] == "tools/call" && params["name"] == "open_app";
+            match request.get("id") {
+                Some(_) if starts_app && waiting.is_some() => starts.push_back(request),
+                Some(id) if starts_app => match hands.start(&params["arguments"]) {
+                    Ok(wait) => waiting = Some((id.clone(), wait)),
+                    Err(e) => replies.push(tool_result(id, Err(e))),
+                },
+                _ => replies.extend(hands.answer(&request)),
+            }
+        }
+        if let Some((id, wait)) = &mut waiting
+            && let Some(opened) = hands.opened(wait)
         {
+            replies.push(tool_result(id, Ok(opened)));
+            waiting = None;
+        }
+        if !replies.into_iter().all(&mut send) {
             return;
         }
     }
@@ -1099,6 +1243,8 @@ mod tests {
                 app: "chrome".into(),
                 title: "Page".into(),
                 minimized: false,
+                front: false,
+                browser: true,
             },
             role,
             name: name.into(),
@@ -1632,12 +1778,12 @@ mod tests {
         assert!(q.contains(".evil.example?"), "{q}");
         let mut h = hands(false);
         let open = json!({ "target": "https://shop.example/delete?id=1" });
-        assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
+        assert_eq!(h.start(&open).err().unwrap(), DECLINED);
         assert!(h.declined);
         // The core has asked by then; a slow start is no reason to try again.
         let mut h = hands(true);
         let slow = json!({ "target": "slow" });
-        assert_eq!(h.call("open_app", &slow).unwrap_err(), LATE);
+        assert_eq!(h.start(&slow).err().unwrap(), LATE);
         assert!(!h.declined);
     }
 
@@ -1804,11 +1950,24 @@ mod tests {
         assert!(t.place().contains("chrome"), "the program is named");
     }
 
+    fn win(id: isize, app: &str, title: &str) -> Window {
+        Window {
+            id,
+            app: app.into(),
+            title: title.into(),
+            minimized: false,
+            front: false,
+            browser: app == "chrome",
+        }
+    }
+
     /// One window per app; control 1 is a "Delete" button, 2 a password, 3 a field.
     #[derive(Default)]
     struct Fake {
         log: Vec<String>,
         renamed: bool,
+        /// What `windows` gives, one after the other; the last stays. Empty: the usual ones.
+        frames: VecDeque<Vec<Window>>,
         other_role: bool,
         /// Name of control 3, and whether it is a terminal.
         field: (&'static str, bool),
@@ -1816,15 +1975,15 @@ mod tests {
 
     impl Desktop for Fake {
         fn windows(&mut self) -> Vec<Window> {
+            if self.frames.len() > 1 {
+                return self.frames.pop_front().unwrap();
+            } else if let Some(last) = self.frames.front() {
+                return last.clone();
+            }
             ["chrome", "manox", "WindowsTerminal", "KeePassXC", "cmd"]
                 .iter()
                 .zip(1..)
-                .map(|(app, id)| Window {
-                    id,
-                    app: (*app).into(),
-                    title: "t".into(),
-                    minimized: false,
-                })
+                .map(|(app, id)| win(id, app, "t"))
                 .collect()
         }
         fn look(&mut self, _: isize) -> Result<Vec<Control>, String> {
@@ -1912,7 +2071,7 @@ mod tests {
         // After a no the job may only look.
         assert_eq!(h.call("write", &write).unwrap_err(), DECLINED);
         let open = json!({ "target": "notepad" });
-        assert_eq!(h.call("open_app", &open).unwrap_err(), DECLINED);
+        assert_eq!(h.start(&open).err().unwrap(), DECLINED);
         assert!(h.call("look", &json!({ "window": 1 })).is_ok());
         assert_eq!(h.desktop.as_ref().unwrap().log, ["write 3 a"]);
     }
@@ -1930,7 +2089,7 @@ mod tests {
             let mut h = hands(true);
             h.may_act = may_act;
             assert_eq!(h.call("write", &write).unwrap_err(), error);
-            assert_eq!(h.call("open_app", &open).unwrap_err(), error);
+            assert_eq!(h.start(&open).err().unwrap(), error);
             assert_eq!(h.declined, declined);
             assert!(h.call("look", &json!({ "window": 1 })).is_ok());
             assert!(h.desktop.as_ref().unwrap().log.is_empty());
@@ -1944,7 +2103,7 @@ mod tests {
             declined: false,
         };
         assert_eq!(h.call("press", &json!({ "control": 1 })).unwrap_err(), LOST);
-        assert_eq!(h.call("open_app", &open).unwrap_err(), LOST);
+        assert_eq!(h.start(&open).err().unwrap(), LOST);
         assert!(!h.declined && h.desktop.as_ref().unwrap().log.is_empty());
     }
 
@@ -1973,15 +2132,139 @@ mod tests {
         );
         let list = h.answer(&json!({"id": 1, "method": "tools/list"})).unwrap();
         assert_eq!(list["result"]["tools"][0]["name"], "open_app");
-        let mut open = |target: &str| {
-            h.answer(&json!({"id": 2, "method": "tools/call", "params":
-                {"name": "open_app", "arguments": {"target": target}}}))
-                .unwrap()["result"]
-                .clone()
-        };
-        assert_eq!(open("notepad")["isError"], false);
-        assert_eq!(open("nothere")["content"][0]["text"], "not found");
-        assert_eq!(open("C:\\x.exe")["isError"], true);
         assert!(h.answer(&json!({"id": 3, "method": "nope"})).unwrap()["error"].is_object());
+    }
+
+    #[test]
+    fn hands_name_the_windows_a_start_changed() {
+        let before = [
+            win(1, "chrome", "News"),
+            win(2, "explorer", "Downloads"),
+            win(3, "player", "Song 1"),
+            win(4, "Notepad", "a.txt"),
+        ];
+        let found = |target: &str, change: fn(&mut Vec<Window>)| {
+            let mut now = before.to_vec();
+            change(&mut now);
+            let found = changed(&before, now, target);
+            found.iter().map(|w| w.id).collect::<Vec<_>>()
+        };
+        assert!(found("notepad", |_| {}).is_empty());
+        // The own window comes first, also under another spelling of its name.
+        let two = |now: &mut Vec<Window>| {
+            now.insert(0, win(5, "mail", "New mail"));
+            now.push(win(6, "Notepad", "Untitled"));
+        };
+        assert_eq!(found("NOTEPAD.exe", two), [6, 5]);
+        assert_eq!(found("notepad", |now| now[3].front = true), [4]);
+        // New titles: a tab, a page, and a song that has nothing to do with it.
+        let titles = |now: &mut Vec<Window>| {
+            for w in now {
+                w.title += " 2";
+            }
+        };
+        assert_eq!(found("explorer", titles), [2]);
+        assert_eq!(found("https://ya.ru/", titles), [1]);
+        // A window that was in front or minimized before and still is does not count.
+        let mut old = before.to_vec();
+        (old[0].front, old[3].minimized) = (true, true);
+        assert!(changed(&old, old.clone(), "notepad").is_empty());
+        assert_eq!(changed(&old, before.to_vec(), "notepad")[0].id, 4);
+    }
+
+    #[test]
+    fn hands_wait_until_the_windows_settle() {
+        let open = json!({ "target": "notepad" });
+        let mut h = hands(true);
+        let old = win(1, "chrome", "News");
+        let splash = vec![win(7, "Notepad", "Loading"), old.clone()];
+        let main = vec![
+            win(8, "Notepad", "Untitled"),
+            old.clone(),
+            win(9, "KeePassXC", "Secret"),
+        ];
+        h.desktop.as_mut().unwrap().frames = [
+            vec![old.clone()],
+            vec![old.clone()],
+            splash,
+            vec![old],
+            main,
+        ]
+        .into();
+        let mut wait = h.start(&open).ok().unwrap();
+        for found in [0, 1, 0, 1] {
+            // Even after a long time a change starts the rest anew.
+            wait.since = Instant::now() - SETTLED + POLL;
+            assert!(h.opened(&mut wait).is_none());
+            assert_eq!(wait.found.len(), found);
+        }
+        wait.since = Instant::now() - SETTLED;
+        let answer = h.opened(&mut wait).unwrap().to_string();
+        assert!(answer.contains("window 8"), "{answer}");
+        for no in ["window 7", "window 1 ", "Secret"] {
+            assert!(!answer.contains(no), "{answer}");
+        }
+    }
+
+    #[test]
+    fn hands_say_not_to_start_again() {
+        let open = json!({ "target": "notepad" });
+        let mut h = hands(true);
+        let mut wait = h.start(&open).ok().unwrap();
+        assert!(h.opened(&mut wait).is_none());
+        wait.end = Instant::now();
+        let answer = h.opened(&mut wait).unwrap().to_string();
+        assert!(answer.contains("no window has appeared") && answer.contains("window 1 "));
+        // Without a list of windows there is nothing to wait for.
+        h.desktop = Err("no hands".into());
+        let mut wait = h.start(&open).ok().unwrap();
+        let answer = h.opened(&mut wait).unwrap().to_string();
+        assert!(answer.contains("Do not start it again"), "{answer}");
+    }
+
+    #[test]
+    fn hands_answer_others_while_a_start_waits() {
+        let call = |id: u32, name: &str, target: &str| {
+            json!({"id": id, "method": "tools/call", "params":
+                {"name": name, "arguments": {"target": target}}})
+            .to_string()
+        };
+        let mut h = hands(true);
+        let now = vec![win(8, "Notepad", "Untitled")];
+        h.desktop.as_mut().unwrap().frames = [vec![], now].into();
+        let (tx, lines) = channel();
+        for line in [
+            call(1, "open_app", "notepad"),
+            call(2, "open_app", "nothere"),
+            call(3, "open_app", "C:\\x.exe"),
+            call(4, "windows", ""),
+        ] {
+            tx.send(line).unwrap();
+        }
+        let mut replies = Vec::new();
+        run(&mut h, &lines, |reply| {
+            replies.push(reply);
+            replies.len() < 4
+        });
+        let ids: Vec<_> = replies.iter().map(|r| r["id"].as_u64().unwrap()).collect();
+        assert_eq!(ids, [4, 1, 2, 3]);
+        let result = |n: usize| &replies[n]["result"];
+        assert_eq!(result(1)["isError"], false);
+        assert!(
+            result(1)["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("window 8")
+        );
+        assert_eq!(result(2)["content"][0]["text"], "not found");
+        assert_eq!(result(3)["isError"], true);
+
+        // The end of the requests ends the wait, and a start in the queue does not happen.
+        tx.send(call(5, "open_app", "notepad")).unwrap();
+        tx.send(call(6, "open_app", "notepad")).unwrap();
+        drop(tx);
+        let begin = Instant::now();
+        run(&mut h, &lines, |reply| panic!("{reply}"));
+        assert!(begin.elapsed() < SETTLED);
     }
 }

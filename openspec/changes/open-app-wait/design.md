@@ -28,6 +28,8 @@ Rejected: waiting in the core. It does not know which windows the hands may show
 ## Risks / Trade-offs
 
 - A window that the user opens or brings to the front in these 3 s is named too, also one that changed during a question about the address. The answer names app and title, so the worker can tell them apart.
+- Apps built on a browser have the same window class. If one of them changes its title while a page opens, it is named too.
+- A press during the wait can ask the user. The answer to the start then comes only after that question.
 - The same page opened as a second tab changes nothing visible. The worker then gets the list and the words not to start again.
 - A start takes at least 0.5 s longer, and 3 s if nothing is found. It saves a call to `windows`.
 - A worker can still ignore the rule. The answer repeats it where it matters.
