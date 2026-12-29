@@ -1008,6 +1008,10 @@ fn said(name: &str) -> String {
 mod tests {
     use super::*;
 
+    /// macOS counts whole blocks on the disk, Windows the length. Files of whole blocks are the same
+    /// on both.
+    const BLOCK: u64 = 4096;
+
     /// A folder of its own, gone at the end.
     struct Temp(PathBuf);
 
@@ -1030,6 +1034,10 @@ mod tests {
             let path = self.at(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, vec![1; size]).unwrap();
+        }
+
+        fn blocks(&self, path: &str, blocks: u64) {
+            self.file(path, (blocks * BLOCK) as usize);
         }
 
         fn dir(&self, path: &str) -> PathBuf {
@@ -1097,17 +1105,18 @@ mod tests {
     #[test]
     fn files_sizes_of_nested_folders() {
         let t = Temp::new("nested");
-        t.file("home/Loads/a/b/c/deep.bin", 5000);
-        t.file("home/Loads/a/small.txt", 10);
-        t.file("home/Loads/top.txt", 300);
+        // No sum of some of them is the sum of others.
+        t.blocks("home/Loads/a/b/c/deep.bin", 4);
+        t.blocks("home/Loads/a/small.txt", 1);
+        t.blocks("home/Loads/top.txt", 2);
         t.dir("home/Loads/empty");
         let a = answer("sizes", "downloads", &t.places()).unwrap();
         let s = sizes(&a);
         assert!(!a.partial && !a.at_least());
-        assert_eq!((s.total, s.files, s.folders, s.more), (5310, 3, 4, 0));
+        assert_eq!((s.total, s.files, s.folders, s.more), (7 * BLOCK, 3, 4, 0));
         assert_eq!(
             names(&s.entries),
-            [("a", 5010), ("top.txt", 300), ("empty", 0)]
+            [("a", 5 * BLOCK), ("top.txt", 2 * BLOCK), ("empty", 0)]
         );
         assert!(s.entries.iter().all(|e| !e.part));
         let deep: PathBuf = ["a", "b", "c", "deep.bin"].iter().collect();
@@ -1127,15 +1136,15 @@ mod tests {
     fn files_links_are_not_followed() {
         let t = Temp::new("links");
         let places = t.places();
-        t.file("outside/big.bin", 9000);
-        t.file("home/Loads/a/x.bin", 100);
+        t.blocks("outside/big.bin", 3);
+        t.blocks("home/Loads/a/x.bin", 1);
         t.link("home/Loads/a/parent", &t.at("home/Loads"));
         t.link("home/Loads/out", &t.at("outside"));
         let a = answer("sizes", "downloads", &places).unwrap();
-        assert_eq!((sizes(&a).total, sizes(&a).folders), (100, 1));
+        assert_eq!((sizes(&a).total, sizes(&a).folders), (BLOCK, 1));
         // The named folder may be a link.
         let a = answer("sizes", "downloads/out", &places).unwrap();
-        assert_eq!(sizes(&a).total, 9000);
+        assert_eq!(sizes(&a).total, 3 * BLOCK);
         assert_eq!(a.path, t.at("outside").to_string_lossy());
         // Two links that lead to each other.
         let (one, two) = (t.at("home/Loads/one"), t.at("home/Loads/two"));
@@ -1150,7 +1159,7 @@ mod tests {
         for i in 0..30 {
             t.file(&format!("home/Loads/large/{i}/{i}/x"), 10);
         }
-        t.file("home/Loads/small/x", 7);
+        t.blocks("home/Loads/small/x", 1);
         let places = t.places();
         let shared = Shared::new();
         let root = t.at("home/Loads");
@@ -1168,7 +1177,7 @@ mod tests {
         let check = |part: bool| {
             shared.sizes(|s| {
                 let small = s.entries.iter().find(|e| e.name == "small").unwrap();
-                assert_eq!((small.size, small.part), (7, false));
+                assert_eq!((small.size, small.part), (BLOCK, false));
                 let large = s.entries.iter().find(|e| e.name == "large").unwrap();
                 assert_eq!(large.part, part);
             });
@@ -1502,8 +1511,8 @@ mod tests {
     #[test]
     fn files_way_does_not_name_the_user() {
         let t = Temp::new("user");
-        t.file("home/Loads/film.mkv", 900);
-        t.file("other/x.bin", 100);
+        t.blocks("home/Loads/film.mkv", 2);
+        t.blocks("other/x.bin", 1);
         let mut places = t.places();
         places.disks.clear();
         let a = answer("sizes", &t.0.to_string_lossy(), &places).unwrap();
@@ -1511,8 +1520,8 @@ mod tests {
         assert_eq!(
             names(&sizes(&a).largest),
             [
-                ("downloads/film.mkv", 900),
-                (&*other.to_string_lossy(), 100)
+                ("downloads/film.mkv", 2 * BLOCK),
+                (&*other.to_string_lossy(), BLOCK)
             ]
         );
     }

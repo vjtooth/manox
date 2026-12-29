@@ -28,6 +28,11 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - The tray icon in every state, and the CPU use while it moves (5.9).
   - `--diagnose` and `--selftest voice` were not run on the final code. The hands were not tried in Chrome, Firefox or the Microsoft Store.
   - A test of the Claude Code worker with a fake `claude` script that emits a recorded stream (2.2).
+- `confirm-gaps` (PR 19), open: at the real app, a checkbox on a checkout page is switched without a question; no order is placed.
+- Programs from the desktop shell, a change of its own, not planned in detail yet:
+  - The Start menu and the Windows search lack the check that Explorer has. A list of installed apps (`shell:AppsFolder`) can tell those apart. Needed first: a standard Windows, to see how entries tell documents and settings. A replacement of the Start menu can look different.
+  - The Run dialog of Windows: its button should ask like Enter in its field.
+  - Spotlight on macOS, when M4 plans the hands there.
 - `open-app-wait` follow-ups, open after archiving. The owner had PR 14 merged but gave no result for the build of `bf5cd7a`.
   - At the real desktop (task 3.2), with one start each in the log: Notepad closed and already open; Explorer with a new window and with a tab; a page in a browser that is already open; an app with a splash screen; a cancel during the wait.
   - Whether folders and apps still open twice, and how fast Claude Code feels after M3.

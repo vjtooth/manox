@@ -131,6 +131,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// The windows of the app have not changed for this long: a splash screen would have closed.
 const SETTLED: Duration = Duration::from_millis(500);
 /// What Explorer calls a folder.
+#[cfg_attr(not(windows), allow(dead_code))] // told by the Windows backend only
 pub const FOLDER: &str = "File folder";
 /// Replacing more text than this asks: it can be somebody's draft.
 const REPLACE_MAX: usize = 200;
@@ -548,7 +549,10 @@ fn question(t: &Target, action: &Action) -> Option<String> {
             ))
         && !is_one_of(&t.name, i18n::QUIET)
         && (mentions(&t.name, i18n::SECURITY) || secure_title);
-    // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
+    let last_page = !own && t.addresses().any(|url| pays(url) || signs(url));
+    let access_page = t.addresses().any(gives_access);
+    // Enter sends a message or a subscription, and at a checkout, a sign-in or on a page that gives
+    // access the whole form.
     let sends = || {
         let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
         shell
@@ -556,7 +560,12 @@ fn question(t: &Target, action: &Action) -> Option<String> {
             || t.browser
                 && !searches
                 && (t.multiline || t.role == "document" || mentions(&t.name, i18n::SENSITIVE))
-            || !own && t.addresses().any(|url| pays(url) || signs(url))
+            || last_page
+            // "Search or invite by email" is more than a search.
+            || access_page
+                && (!searches
+                    || mentions(&t.name, i18n::RISKY)
+                    || mentions(&t.name, i18n::CHANGES))
             || own && opens_with_consequences(&t.text)
     };
     let ask_key = |name: &str| {
@@ -587,7 +596,11 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         // On a button it is a press, on a file it opens all that are selected.
         Action::Key(Key::Enter) if !field => {
             let others = t.file_types.iter().skip(1).any(|kind| file_runs(kind, ""));
-            (security || others || press_asks(t, shell, own, web)).then(|| ask_key("Enter"))
+            // A press only switches these, but Enter can submit the form around them.
+            let submits = (last_page || access_page)
+                && (t.toggle || matches!(t.role, "checkbox" | "radio" | "slider"));
+            (security || others || submits || press_asks(t, shell, own, web))
+                .then(|| ask_key("Enter"))
         }
         Action::Key(Key::Enter) => sends().then(|| ask_key("Enter")),
         Action::Key(key) => {
@@ -598,7 +611,7 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                 && ([&t.name, &t.text]
                     .iter()
                     .any(|n| mentions(n, i18n::SENSITIVE))
-                    || t.addresses().any(gives_access));
+                    || access_page);
             let asks = (security || access) && !matches!(key, Key::Tab | Key::Escape)
                 || *key == Key::Delete && !field;
             let name = KEYS.iter().find(|(_, k)| k == key).map_or("", |(n, _)| n);
@@ -1757,6 +1770,80 @@ mod tests {
         ] {
             let t = on(&format!("{shop}{page}"), "button", name);
             assert_eq!(asks(&t, Action::Press), asked, "{page} {name}");
+        }
+    }
+
+    /// The controls that a press only switches.
+    fn choices(page: &str, name: &str) -> [Target; 4] {
+        ["checkbox", "radio", "slider", "button"].map(|role| {
+            let mut t = on(page, role, name);
+            t.toggle = matches!(role, "checkbox" | "button");
+            t
+        })
+    }
+
+    #[test]
+    fn hands_ask_before_enter_on_a_choice_that_submits() {
+        let enter = || Action::Key(Key::Enter);
+        for name in ["Gift", "Delivery", "No thanks", ""] {
+            for page in ["checkout/step-2", "payment", "login.php"] {
+                for t in choices(&format!("https://shop.example/{page}"), name) {
+                    assert!(asks(&t, enter()), "{page} {} {name}", t.role);
+                }
+            }
+            for mut t in choices("https://shop.example/", name) {
+                t.frames = vec!["https://js.stripe.com/v3/elements-inner.html".into()];
+                assert!(asks(&t, enter()), "frame {} {name}", t.role);
+            }
+        }
+        // So it does on a page that gives access.
+        for page in ["settings/members", "settings/tokens"] {
+            let page = format!("https://shop.example/{page}");
+            for t in choices(&page, "Weekly") {
+                assert!(asks(&t, enter()), "{page} {}", t.role);
+            }
+            // Also from a text field, but a search only searches.
+            let line = || Action::Write {
+                text: "a\n",
+                replace: false,
+            };
+            for (role, name, asked) in [
+                ("field", "Name", true),
+                ("combobox", "Level", true),
+                ("field", "Search", false),
+                ("field", "Search members", false),
+                ("field", "Search or invite by email", true),
+                ("field", "Find people to add", true),
+            ] {
+                let t = on(&page, role, name);
+                assert_eq!(asks(&t, enter()), asked, "{page} {name}");
+                assert_eq!(asks(&t, line()), asked, "{page} {name}");
+            }
+        }
+    }
+
+    #[test]
+    fn hands_let_a_choice_pass_without_a_question() {
+        for page in ["checkout/step-2", "payment", "login.php"] {
+            let page = format!("https://shop.example/{page}");
+            for name in ["Gift", "Express", "Remember me"] {
+                for t in choices(&page, name) {
+                    assert!(t.role == "slider" || !asks(&t, Action::Press), "{name}");
+                }
+            }
+            let t = on(&page, "radio", "Express");
+            for key in [Key::Tab, Key::Up, Key::Down, Key::Left, Key::Right] {
+                assert!(!asks(&t, Action::Key(key)), "{page} {key:?}");
+            }
+        }
+        for page in ["settings/members", "settings/tokens"] {
+            let t = on(&format!("https://shop.example/{page}"), "radio", "Weekly");
+            assert!(!asks(&t, Action::Press), "{page}");
+        }
+        for page in ["cart", "s?k=usb+cable", "news", ""] {
+            for t in choices(&format!("https://shop.example/{page}"), "Gift") {
+                assert!(!asks(&t, Action::Key(Key::Enter)), "{page} {}", t.role);
+            }
         }
     }
 

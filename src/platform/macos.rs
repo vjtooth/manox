@@ -253,11 +253,19 @@ mod tests {
         drop(tree);
         // Well under the 1.5 s limit: the reaped leader does not hold the group.
         assert!(start.elapsed() < Duration::from_secs(1));
-        // SAFETY: signal 0 only checks that the process exists.
-        assert_ne!(
-            unsafe { libc::kill(pid, 0) },
-            0,
-            "grandchild {pid} survived"
+        // An ended grandchild stays listed as a zombie until the system collects it.
+        // SAFETY: signal 0 only checks that the process is listed.
+        while unsafe { libc::kill(pid, 0) } == 0 && start.elapsed() < Duration::from_secs(2) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let ps = std::process::Command::new("ps")
+            .args(["-o", "stat=", "-p", &pid.to_string()])
+            .output()
+            .unwrap();
+        let state = String::from_utf8_lossy(&ps.stdout).trim().to_string();
+        assert!(
+            state.is_empty() || state.starts_with('Z'),
+            "grandchild {pid} still runs, state {state}"
         );
     }
 }
