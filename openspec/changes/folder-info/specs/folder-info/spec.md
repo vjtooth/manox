@@ -67,6 +67,10 @@ A lookup SHALL end after 30 s at the latest and give what it has measured. An in
 - **WHEN** drive C cannot be measured within 30 s
 - **THEN** the voice names the largest folders so far and says that not everything was measured
 
+#### Scenario: Disk pulled out
+- **WHEN** the disk disappears while a folder on it is being measured
+- **THEN** the answer is marked as incomplete, and the sum is given as "не меньше"
+
 ### Requirement: Cancelling a lookup
 The user SHALL be able to cancel a lookup by voice or with "Отменить" in its row. A cancelled lookup SHALL NOT be answered. A new lookup SHALL replace a running one.
 
@@ -75,14 +79,14 @@ The user SHALL be able to cancel a lookup by voice or with "Отменить" in
 - **THEN** reading the disk ends, and no result is spoken
 
 ### Requirement: Low load
-A lookup SHALL read with one thread at low priority, and SHALL leave no index, watcher or background work behind. The voice and a running job SHALL go on during it.
+A lookup SHALL read with one thread at low priority, and SHALL leave no index or watcher behind. After the answer or a cancel it SHALL read nothing more. Only a call that waits for a disk SHALL be allowed to stay until the disk answers. The voice and a running job SHALL go on during it.
 
 #### Scenario: Lookup during a job
 - **WHEN** a job is running and the user asks what takes up space
 - **THEN** the job goes on, and the user can talk while the folder is measured
 
 ### Requirement: Links are not followed
-Links and junctions inside a folder SHALL NOT be followed and SHALL NOT add to its size.
+Links and junctions inside a folder SHALL NOT be followed and SHALL NOT add to its size. They SHALL be named as links and SHALL NOT be counted as files or folders.
 
 #### Scenario: Circle
 - **WHEN** a folder contains a junction to its own parent

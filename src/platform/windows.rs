@@ -344,10 +344,37 @@ pub fn is_hidden(_name: &OsStr, meta: &Metadata) -> bool {
     meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
 }
 
-/// To look into it could fetch it.
+/// To look into it could fetch it. `meta` comes from reading the folder around it.
 pub fn is_cloud_folder(meta: &Metadata) -> bool {
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_RECALL_ON_OPEN;
-    meta.is_dir() && meta.file_attributes() & FILE_ATTRIBUTE_RECALL_ON_OPEN != 0
+    meta.is_dir() && recalled(meta.file_attributes())
+}
+
+/// The same for a folder that was not found by reading: Windows shows "recall on open" only in the
+/// entry of the folder around it.
+pub fn is_cloud_place(folder: &Path, meta: &Metadata) -> bool {
+    is_cloud_folder(meta) || listed(folder).is_some_and(recalled)
+}
+
+fn recalled(attributes: u32) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::*;
+    attributes & (FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) != 0
+}
+
+/// The attributes in the entry of a file or folder. The root of a disk has none.
+fn listed(path: &Path) -> Option<u32> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let path = wide(&long(path));
+    let mut entry = WIN32_FIND_DATAW::default();
+    // SAFETY: `path` is NUL-terminated, `entry` is valid for the call, and the handle is closed once.
+    unsafe {
+        let find = FindFirstFileW(path.as_ptr(), &mut entry);
+        if find == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        FindClose(find);
+    }
+    Some(entry.dwFileAttributes)
 }
 
 /// Whether the walk goes into a folder. Other disks are behind links here.
@@ -447,6 +474,29 @@ mod tests {
             assert_eq!(space(cloud, Some(30)), (30, 70));
             assert_eq!(space(cloud, None), (0, 100));
         }
+    }
+
+    /// Not tried with a real cloud folder: only the system can set these attributes.
+    #[test]
+    fn cloud_folders_by_their_attributes() {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        assert!(recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_RECALL_ON_OPEN
+        ));
+        assert!(recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        ));
+        assert!(!recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT
+        ));
+        let dir = std::env::temp_dir().join(format!("manox-listed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (entry, own) = (listed(&dir), std::fs::symlink_metadata(&dir).unwrap());
+        assert_eq!(entry, Some(own.file_attributes()));
+        assert!(!is_cloud_place(&dir, &own));
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(listed(&dir), None);
+        assert_eq!(listed(Path::new("C:\\")), None);
     }
 
     /// A grandchild whose parent is already gone still dies with the tree.

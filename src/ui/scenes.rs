@@ -129,6 +129,7 @@ fn files_turn(what: &str, partial: bool, found: files::Found) -> Turn {
                 ask,
                 path: path.into(),
                 place: "downloads".into(),
+                home: None,
                 partial,
                 found,
             }),
@@ -143,6 +144,7 @@ fn sizes(part: bool) -> Sizes {
         dir: i < 3,
         size: 48_000_000_000 >> i,
         part: part && i < 3,
+        ..Default::default()
     };
     let names = i18n::sample::FILES;
     Sizes {
@@ -431,6 +433,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 let item = |(i, name): (usize, &&str)| Item {
                     name: (*name).into(),
                     dir: i < 3,
+                    link: i == 5,
                     size: 48_000_000 >> i,
                     changed: AT - 86_400_000 * i as u64,
                 };
@@ -438,6 +441,7 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 let list = List {
                     files: 340,
                     folders: 3,
+                    links: 1,
                     hidden: 2,
                     items,
                     newest: Vec::new(),
@@ -469,6 +473,18 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 let found = files::Found::Several(places.into());
                 p.add_turn(Turn {
                     text: i18n::sample::NAME.into(),
+                    ..files_turn("sizes", false, found)
+                });
+            }),
+        ),
+        (
+            "panel-files-several-many",
+            panel_scene(|p| {
+                let name = i18n::sample::NAME;
+                let places = (1..=23).map(|i| (String::new(), format!("D:\\{name} {i}")));
+                let found = files::Found::Several(places.collect());
+                p.add_turn(Turn {
+                    text: name.into(),
                     ..files_turn("sizes", false, found)
                 });
             }),
@@ -834,6 +850,18 @@ mod tests {
             });
             assert_eq!(rt.take_url_requests(), expected.as_slice(), "{label}");
         }
+    }
+
+    #[test]
+    fn ui_list_of_same_names_has_an_end() {
+        let (_, scene) = scenes()
+            .into_iter()
+            .find(|(name, _)| *name == "panel-files-several-many")
+            .unwrap();
+        let Scene::Panel(panel) = scene else { panic!() };
+        let (_, tree) = check(panel_app(*panel), true);
+        assert_eq!(tree.matches("D:").count(), files::SEVERAL);
+        assert!(tree.contains(&i18n::search_more(3)));
     }
 
     /// From the capsule the panel shows the beginning of the answer, wherever it was.

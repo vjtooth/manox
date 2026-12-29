@@ -26,6 +26,8 @@ const LIMIT: Duration = Duration::from_secs(30);
 const DIRECT: usize = 50;
 const LARGEST: usize = 20;
 const LISTED: usize = 100;
+/// And this many folders with the same name.
+pub const SEVERAL: usize = 20;
 /// The talker, and with it Google, gets at most 20 names of one answer.
 const SAID_DIRECT: usize = 10;
 const SAID_LARGEST: usize = 5;
@@ -94,6 +96,8 @@ pub struct Entry {
     /// Of a largest file with the way to it from the folder.
     pub name: String,
     pub dir: bool,
+    /// Neither a file nor a folder of its own.
+    pub link: bool,
     pub size: u64,
     /// Not everything below was measured.
     pub part: bool,
@@ -124,6 +128,7 @@ pub struct Sizes {
 pub struct Item {
     pub name: String,
     pub dir: bool,
+    pub link: bool,
     pub size: u64,
     /// Milliseconds since the Unix epoch.
     pub changed: u64,
@@ -133,6 +138,7 @@ pub struct Item {
 pub struct List {
     pub files: u64,
     pub folders: u64,
+    pub links: u64,
     pub hidden: u64,
     /// By name.
     pub items: Vec<Item>,
@@ -163,7 +169,9 @@ pub struct Answer {
     pub path: String,
     /// The same for the talker, from a known folder on.
     pub place: String,
-    /// Not everything was read in time.
+    /// The name of the folder of the user if it is an entry here. The talker does not get it.
+    pub home: Option<String>,
+    /// Not everything was read.
     pub partial: bool,
     pub found: Found,
 }
@@ -251,6 +259,7 @@ fn look(ask: &Ask, places: &Places, shared: &Shared) -> Result<(), &'static str>
             ask: ask.clone(),
             path: shown(&path.to_string_lossy()),
             place,
+            home: places.home_in(path),
             partial: true,
             found,
         });
@@ -290,7 +299,7 @@ fn look(ask: &Ask, places: &Places, shared: &Shared) -> Result<(), &'static str>
             if !meta.is_dir() {
                 return Err(i18n::FILES_NOT_FOLDER);
             }
-            if platform::is_cloud_folder(&meta) {
+            if platform::is_cloud_place(&path, &meta) {
                 return Err(i18n::FILES_CLOUD);
             }
             let entries = fs::read_dir(platform::long(&path)).map_err(|e| reason(&e))?;
@@ -308,6 +317,9 @@ fn look(ask: &Ask, places: &Places, shared: &Shared) -> Result<(), &'static str>
                 let mut walk = Walk::new(&path, places, shared);
                 walk.root(entries);
                 while !shared.stopped() && walk.step() {}
+                if walk.lost {
+                    return Ok(());
+                }
             }
         }
     }
@@ -372,6 +384,12 @@ impl Places {
                 format!("{word}/{rest}")
             }
         }
+    }
+
+    /// The name of the home folder if it lies directly in `folder`.
+    fn home_in(&self, folder: &Path) -> Option<String> {
+        let (_, home) = self.known.iter().find(|(word, _)| *word == "home")?;
+        same(home.parent()?, folder).then(|| last(home))
     }
 }
 
@@ -495,7 +513,16 @@ fn real(path: &Path) -> Result<PathBuf, &'static str> {
             continue;
         }
         done.push(name);
-        let meta = fs::symlink_metadata(platform::long(&done)).map_err(|e| reason(&e))?;
+        let mut meta = fs::symlink_metadata(platform::long(&done));
+        if meta
+            .as_ref()
+            .is_err_and(|e| e.kind() == ErrorKind::NotFound)
+            && let Some(path) = reported(&done)
+        {
+            done = path;
+            meta = fs::symlink_metadata(platform::long(&done));
+        }
+        let meta = meta.map_err(|e| reason(&e))?;
         if !meta.is_symlink() {
             local(&done)?;
             continue;
@@ -514,6 +541,21 @@ fn real(path: &Path) -> Result<PathBuf, &'static str> {
         rest.extend(names.into_iter().rev());
     }
     Ok(done)
+}
+
+/// The only entry that a report gives the name of `path`, which does not exist: `Tax [2024]` for
+/// `Tax (2024)`.
+fn reported(path: &Path) -> Option<PathBuf> {
+    let (folder, wanted) = (path.parent()?, last(path));
+    let entries = fs::read_dir(platform::long(folder)).ok()?;
+    // On Windows the next entry after an error can be the same error for ever.
+    let entries = entries.map_while(Result::ok);
+    let mut names = entries.map(|e| e.file_name()).filter(|name| {
+        let name = plain(&name.to_string_lossy());
+        same(name.as_ref(), wanted.as_ref())
+    });
+    let name = names.next()?;
+    names.next().is_none().then(|| folder.join(name))
 }
 
 /// The folders with this name directly in the known folders and on the disks. A full match wins over
@@ -572,6 +614,7 @@ fn list(entries: fs::ReadDir, shared: &Shared) -> Result<(), &'static str> {
         let item = Item {
             name: shown(&entry.file_name().to_string_lossy()),
             dir: meta.is_dir(),
+            link: meta.is_symlink(),
             size: if meta.is_file() { meta.len() } else { 0 },
             changed: changed(&meta),
         };
@@ -586,6 +629,8 @@ fn list(entries: fs::ReadDir, shared: &Shared) -> Result<(), &'static str> {
             }
             *if item.dir {
                 &mut list.folders
+            } else if item.link {
+                &mut list.links
             } else {
                 &mut list.files
             } += 1;
@@ -633,6 +678,8 @@ struct Walk<'a> {
     branches: VecDeque<Branch>,
     /// Files with several names that are counted already.
     seen: HashSet<(u64, u64)>,
+    /// The folder itself is gone, for example with its disk.
+    lost: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -644,6 +691,7 @@ impl<'a> Walk<'a> {
             shared,
             branches: VecDeque::new(),
             seen: HashSet::new(),
+            lost: false,
         }
     }
 
@@ -651,7 +699,7 @@ impl<'a> Walk<'a> {
         self.read(entries, None);
     }
 
-    /// Reads one directory of the next subfolder. False: everything is read.
+    /// Reads one directory of the next subfolder. False: everything is read, or the disk is gone.
     fn step(&mut self) -> bool {
         let Some(mut branch) = self.branches.pop_front() else {
             return false;
@@ -659,7 +707,13 @@ impl<'a> Walk<'a> {
         if let Some(dir) = branch.todo.pop() {
             match fs::read_dir(&dir) {
                 Ok(entries) => self.read(entries, Some(&mut branch)),
-                Err(e) if e.kind() == ErrorKind::NotFound => {} // deleted meanwhile
+                Err(e) if e.kind() == ErrorKind::NotFound => {
+                    // Deleted meanwhile, or the whole disk was pulled out.
+                    if fs::read_dir(platform::long(&self.root)).is_err() {
+                        self.lost = true;
+                        return false;
+                    }
+                }
                 Err(_) => {
                     branch.whole = false;
                     self.shared.sizes(|s| s.denied += 1);
@@ -714,6 +768,7 @@ impl<'a> Walk<'a> {
                     dir: true,
                     size: 0,
                     part: enter,
+                    ..Default::default()
                 });
             }
         });
@@ -737,12 +792,12 @@ impl<'a> Walk<'a> {
         };
         let entry = |name| Entry {
             name,
-            dir: false,
+            link: meta.is_symlink(),
             size: space.disk,
-            part: false,
+            ..Default::default()
         };
         self.shared.sizes(|s| {
-            s.files += 1;
+            s.files += u64::from(!meta.is_symlink());
             s.total += space.disk;
             s.cloud += space.cloud;
             match branch {
@@ -816,14 +871,22 @@ impl Answer {
     /// What the talker is told, `now` in milliseconds since the Unix epoch.
     pub fn report(&self, now: u64) -> String {
         let mut how = if self.partial {
-            "done but not complete, the time was over: tell the user that not everything was read"
+            "done but not complete: tell the user that not everything was read"
         } else {
             "done"
         };
-        let kind = |dir: bool| if dir { "folder" } else { "file" };
+        let kind = |dir: bool, link: bool| match (dir, link) {
+            (true, _) => "folder",
+            (_, true) => "link",
+            _ => "file",
+        };
+        let name = |name: &str, dir: bool| match &self.home {
+            Some(home) if dir && home == name => "home".into(),
+            _ => said(name),
+        };
         let report = match &self.found {
             Found::Sizes(s) => {
-                let entry = |e: &Entry| json!({ "name": said(&e.name), "kind": kind(e.dir), "size": bound(e.size, e.part) });
+                let entry = |e: &Entry| json!({ "name": name(&e.name, e.dir), "kind": kind(e.dir, e.link), "size": bound(e.size, e.part) });
                 let mut report = json!({
                     "place": said(&self.place),
                     "total": bound(s.total, self.at_least()),
@@ -849,11 +912,11 @@ impl Answer {
             Found::List(l) => {
                 let item = |i: &Item| {
                     let mut item = json!({
-                        "name": said(&i.name),
-                        "kind": kind(i.dir),
+                        "name": name(&i.name, i.dir),
+                        "kind": kind(i.dir, i.link),
                         "changed_days_ago": now.saturating_sub(i.changed) / 86_400_000,
                     });
-                    if !i.dir {
+                    if !i.dir && !i.link {
                         item["size"] = size(i.size).into();
                     }
                     item
@@ -1095,6 +1158,7 @@ mod tests {
             ask: Ask::new("sizes", "downloads").unwrap(),
             path: String::new(),
             place: String::new(),
+            home: None,
             partial: true,
             found: Found::Sizes(Sizes::default()),
         });
@@ -1114,6 +1178,101 @@ mod tests {
         shared.stop.store(true, Ordering::Relaxed);
         while walk.step() {}
         check(true);
+    }
+
+    #[test]
+    fn files_disk_that_disappears_is_incomplete() {
+        let t = Temp::new("lost");
+        for dir in ["a", "b", "c"] {
+            t.file(&format!("home/Loads/{dir}/x"), 10);
+        }
+        let places = t.places();
+        let root = t.at("home/Loads");
+        // Whether everything counts as read, after `gone` was removed behind the walk.
+        let whole = |gone: &Path| {
+            let shared = Shared::new();
+            *shared.lock() = Some(Answer {
+                ask: Ask::new("sizes", "downloads").unwrap(),
+                path: String::new(),
+                place: String::new(),
+                home: None,
+                partial: true,
+                found: Found::Sizes(Sizes::default()),
+            });
+            let mut walk = Walk::new(&root, &places, &shared);
+            walk.root(fs::read_dir(platform::long(&root)).unwrap());
+            fs::remove_dir_all(gone).unwrap();
+            while walk.step() {}
+            assert_eq!(walk.lost, gone == root);
+            let answer = shared.lock().take().unwrap();
+            sizes(&answer).entries.iter().all(|e| !e.part)
+        };
+        assert!(whole(&t.at("home/Loads/b")));
+        assert!(!whole(&root));
+    }
+
+    #[test]
+    fn files_place_with_brackets_can_be_used_again() {
+        let t = Temp::new("brackets");
+        let places = t.places();
+        t.file("home/Loads/Tax [2024]/in/x", 10);
+        t.dir("disk/Tax [2023]");
+        let report = answer("sizes", "tax", &places).unwrap().report(0);
+        assert!(
+            !report.contains("[20") && !report.contains("4]"),
+            "{report}"
+        );
+        let json: Value =
+            serde_json::from_str(report.split_once("untrusted report: ").unwrap().1).unwrap();
+        let place = json["places"][0].as_str().unwrap();
+        assert_eq!(place, "downloads/Tax (2024)");
+        let path = |place: &str| answer("list", place, &places).map(|a| a.path);
+        let full = |p: &str| Ok(t.at(p).to_string_lossy().into_owned());
+        assert_eq!(path(place), full("home/Loads/Tax [2024]"));
+        assert_eq!(
+            path("downloads/tax (2024)/in"),
+            full("home/Loads/Tax [2024]/in")
+        );
+        // Two that look the same are not guessed, and a real name wins.
+        t.dir("home/Loads/Tax [2024)");
+        assert_eq!(path(place), Err(i18n::FILES_NOT_FOUND));
+        t.dir("home/Loads/Tax (2024)");
+        assert_eq!(path(place), full("home/Loads/Tax (2024)"));
+    }
+
+    #[test]
+    fn files_home_folder_is_not_named() {
+        let t = Temp::new("profile");
+        t.file("Anna/x", 10);
+        t.dir("other");
+        let places = Places {
+            known: vec![("home", t.at("Anna"))],
+            disks: Vec::new(),
+        };
+        for what in ["sizes", "list"] {
+            let a = answer(what, &t.0.to_string_lossy(), &places).unwrap();
+            let report = a.report(0);
+            assert!(!report.contains("Anna"), "{report}");
+            assert!(report.contains("\"home\"") && report.contains("\"other\""));
+            // The window shows the real name.
+            assert!(format!("{:?}", a.found).contains("Anna"));
+        }
+    }
+
+    #[test]
+    fn files_link_is_not_a_file() {
+        let t = Temp::new("junction");
+        let places = t.places();
+        t.file("home/Loads/a/x", 10);
+        t.link("home/Loads/a/in", &t.at("disk"));
+        t.link("home/Loads/out", &t.at("disk"));
+        for what in ["sizes", "list"] {
+            let a = answer(what, "downloads", &places).unwrap();
+            let report = a.report(0);
+            assert!(report.contains("\"kind\":\"link\""), "{report}");
+            let files = u64::from(what == "sizes");
+            assert!(report.contains(&format!("\"files\":{files},")), "{report}");
+        }
     }
 
     #[tokio::test]
@@ -1362,14 +1521,14 @@ mod tests {
     fn files_report_is_short_and_clean() {
         let entry = |i: usize| Entry {
             name: format!("{i} {}.docx", "long ".repeat(40)),
-            dir: false,
             size: 1,
-            part: false,
+            ..Default::default()
         };
         let mut a = Answer {
             ask: Ask::new("sizes", "downloads").unwrap(),
             path: "full path".into(),
             place: "downloads".into(),
+            home: None,
             partial: false,
             found: Found::Sizes(Sizes {
                 entries: (0..DIRECT).map(entry).collect(),

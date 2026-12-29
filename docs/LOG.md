@@ -711,7 +711,7 @@
   - A look runs beside a job and beside a web search. In `jobs.rs` both use the same code now.
   - Conversation tab: question, path, sizes or content. Jobs tab: a row "Папки: …". Capsule: "Смотрю: …" with the seconds, then "Ответ". Nine new scenes. One more sentence in the voice disclosure.
   - Own files in the instruction of the talker: questions about size, content and free space go to `folder_info`, everything else stays with `delegate_task`.
-- Names as data: hidden characters and square brackets are removed, the report is quoted JSON marked as untrusted, and every function that acts is refused until the user has spoken. After a finding of an automated security review, a host in a name counts like one from a web answer, so a later task that holds it asks before it opens a site. The name of a file looks like a host there, so a task about a file from an answer can also ask before a site that the user did not name.
+- Names as data: hidden characters are removed, square brackets become round ones, the report is quoted JSON marked as untrusted, and every function that acts is refused until the user has spoken. After a finding of an automated security review, a host in a name counts like one from a web answer, so a later task that holds it asks before it opens a site. The name of a file looks like a host there, so a task about a file from an answer can also ask before a site that the user did not name.
 - Not changed, from the same review: a voice consent that was given before the new sentence stays valid. This is decision 8 of the design; the owner approved the 20 names.
 - Measured on the owner's computer, debug build, only totals printed:
 
@@ -744,3 +744,11 @@
 - Not run: `diagnose` and `selftest voice`, because they expect a computer without keys.
 - Known gap: a host in a name is recognised with endings behind it, but not with something in front of it (`invoice.evil.example.pdf`). ARCHITECTURE has the same gap for subdomains in web answers. The block after a report does not depend on it.
 - Not checked: online-only OneDrive files, the macOS side (never compiled), questions by voice with the owner, a real worker after an answer. Open tasks: 1.2 (rest), 1.4 and 4.1.
+- After two reviews of the pull request, on the same day:
+  - A disk that disappears during a look makes the answer incomplete. Before, the missing folders counted as deleted and a too small sum was given as exact.
+  - A folder with "recall on data access" is not entered either, and the folder that the user names is checked by its entry in the folder around it, where Windows shows "recall on open". Only made-up attributes could be tested.
+  - A place from a report with round brackets leads back to the folder with square ones.
+  - The own profile is `home` for the talker, also in `C:\Users`. The window shows the real name.
+  - A junction or symbolic link is called a link and is not counted as a file. The window lists at most 20 folders with the same name and says how many more there are.
+  - The tests for the first, third, fourth and fifth point failed before the change. The known gaps are in ARCHITECTURE.
+  - Not done, on purpose: hosts with something in front of them, a choice by a part of a name, free space for very long paths.

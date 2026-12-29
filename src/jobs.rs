@@ -636,6 +636,7 @@ mod tests {
                         ask,
                         path: "/x".into(),
                         place: "x".into(),
+                        home: None,
                         partial: false,
                         found: InFolder::List(List::default()),
                     })),

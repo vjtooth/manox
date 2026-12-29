@@ -155,6 +155,11 @@ pub fn is_cloud_folder(meta: &Metadata) -> bool {
     meta.is_dir() && meta.st_flags() & SF_DATALESS != 0
 }
 
+/// The flag is the same however the folder was found.
+pub fn is_cloud_place(_folder: &Path, meta: &Metadata) -> bool {
+    is_cloud_folder(meta)
+}
+
 /// Whether the walk goes into a folder: not into other volumes, and not a second time into the own.
 pub fn enters(folder: &Path) -> bool {
     folder != Path::new("/System/Volumes")

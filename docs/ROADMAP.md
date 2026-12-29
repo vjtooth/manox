@@ -38,7 +38,7 @@ Each milestone is an OpenSpec change in `openspec/changes/` (`m0-skeleton`, `m1-
   - CI on GitHub, with the macOS build.
   - Google's terms for the search suggestions. Settle them before Manox is given to others.
 - Folder information (`folder-info`), open:
-  - OneDrive files that are only online (task 1.2): there were none to try. The rules rest on the documentation.
+  - OneDrive files that are only online (task 1.2): there were none to try. The rules for files and for folders rest on the documentation.
   - Six questions by voice with the owner (4.1).
   - A run on a Mac (M4), and CI on GitHub with the macOS build: the macOS side has never been compiled.
 - `ui-rune` follow-ups, open after archiving. Details are in LOG, 2026-12-23.

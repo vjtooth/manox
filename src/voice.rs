@@ -2471,6 +2471,7 @@ mod tests {
             ask: files::Ask::new("sizes", "downloads").unwrap(),
             path: "C:\\Users\\secret\\Downloads".into(),
             place: "downloads".into(),
+            home: None,
             partial: false,
             found: files::Found::Sizes(files::Sizes {
                 files: 1,

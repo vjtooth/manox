@@ -706,7 +706,14 @@ fn folder(answer: &Answer, k: &Kit) -> Vec<El> {
             .color(k.c.text_base)
             .pt(6.0)
     };
-    let sized = |e: &Entry| fact(k, &named(&e.name, e.dir), files::bound(e.size, e.part));
+    let sized = |e: &Entry| {
+        let value = if e.link {
+            i18n::FILES_LINK.into()
+        } else {
+            files::bound(e.size, e.part)
+        };
+        fact(k, &named(&e.name, e.dir), value)
+    };
     let more = |n: u64| (n > 0).then(|| note(k, i18n::search_more(n as usize)).key("more"));
     match &answer.found {
         Found::Sizes(s) => {
@@ -740,17 +747,20 @@ fn folder(answer: &Answer, k: &Kit) -> Vec<El> {
             if l.hidden > 0 {
                 parts.push(note(k, i18n::files_hidden(l.hidden)));
             }
-            if l.files + l.folders + l.hidden == 0 && !answer.partial {
+            if l.files + l.folders + l.links + l.hidden == 0 && !answer.partial {
                 parts.push(note(k, i18n::FILES_EMPTY));
             }
             parts.extend(l.items.iter().map(|i| {
                 let mut value = date(i.changed);
-                if !i.dir {
+                if i.link {
+                    value = format!("{} · {value}", i18n::FILES_LINK);
+                } else if !i.dir {
                     value = format!("{} · {value}", files::size(i.size));
                 }
                 fact(k, &named(&i.name, i.dir), value)
             }));
-            parts.extend(more(l.files + l.folders - l.items.len() as u64));
+            let all = l.files + l.folders + l.links;
+            parts.extend(more(all - l.items.len() as u64));
         }
         Found::Disks(disks) => {
             if disks.is_empty() && !answer.partial {
@@ -763,8 +773,9 @@ fn folder(answer: &Answer, k: &Kit) -> Vec<El> {
         }
         Found::Several(places) => {
             parts.push(note(k, i18n::FILES_SEVERAL));
-            let paths = places.iter();
+            let paths = places.iter().take(files::SEVERAL);
             parts.extend(paths.map(|(_, path)| note(k, path.as_str()).wrap_anywhere()));
+            parts.extend(more(places.len().saturating_sub(files::SEVERAL) as u64));
         }
     }
     parts
