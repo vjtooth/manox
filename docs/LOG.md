@@ -752,3 +752,4 @@
   - A junction or symbolic link is called a link and is not counted as a file. The window lists at most 20 folders with the same name and says how many more there are.
   - The tests for the first, third, fourth and fifth point failed before the change. The known gaps are in ARCHITECTURE.
   - Not done, on purpose: hosts with something in front of them, a choice by a part of a name, free space for very long paths.
+  - Verified locally on `965a90e`: the Cyrillic check, rustfmt, OpenSpec 16 of 16, clippy and `cargo test` with and without `ui-check` (185 passed and the launch test), build, all 53 scenes rendered and the two changed ones looked at. No new live session. After that only this entry was written.
