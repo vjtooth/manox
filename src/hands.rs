@@ -590,8 +590,8 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         Action::Key(Key::Enter) if !field => {
             let others = t.file_types.iter().skip(1).any(|kind| file_runs(kind, ""));
             // A press only switches these, but Enter can submit the form around them.
-            let submits =
-                last_page && (t.toggle || matches!(t.role, "checkbox" | "radio" | "slider"));
+            let submits = (last_page || t.addresses().any(gives_access))
+                && (t.toggle || matches!(t.role, "checkbox" | "radio" | "slider"));
             (security || others || submits || press_asks(t, shell, own, web))
                 .then(|| ask_key("Enter"))
         }
@@ -1789,6 +1789,12 @@ mod tests {
                 assert!(asks(&t, enter()), "frame {} {name}", t.role);
             }
         }
+        // So it does on a page that gives access.
+        for page in ["settings/members", "settings/tokens"] {
+            for t in choices(&format!("https://shop.example/{page}"), "Weekly") {
+                assert!(asks(&t, enter()), "{page} {}", t.role);
+            }
+        }
     }
 
     #[test]
@@ -1804,6 +1810,10 @@ mod tests {
             for key in [Key::Tab, Key::Up, Key::Down, Key::Left, Key::Right] {
                 assert!(!asks(&t, Action::Key(key)), "{page} {key:?}");
             }
+        }
+        for page in ["settings/members", "settings/tokens"] {
+            let t = on(&format!("https://shop.example/{page}"), "radio", "Weekly");
+            assert!(!asks(&t, Action::Press), "{page}");
         }
         for page in ["cart", "s?k=usb+cable", "news", ""] {
             for t in choices(&format!("https://shop.example/{page}"), "Gift") {

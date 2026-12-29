@@ -6,7 +6,8 @@ The hands ask before what is hard to undo. In two places the code lets such an a
 
 ## What Changes
 
-- **Enter on a checkbox, a choice, a switch or a slider asks on a checkout, payment or sign-in page.** There Enter can submit the whole form. A press on the same control only switches it and stays silent, and so does Enter on every other page.
+- **Enter on a checkbox, a choice, a switch or a slider asks on a checkout, payment or sign-in page.** There Enter can submit the whole form. A press on the same control only switches it and stays silent, and so does Enter on ordinary pages.
+- **The same holds for Enter on a radio button or a slider on a page that manages access**, such as members or tokens. Checkboxes and switches already ask there. Added on 2026-12-29 after a review of the first part, decided by the owner.
 - **An unknown program asks in the Start menu and the Windows search, as it does in Explorer.** Installed apps, documents, folders, settings and web results stay silent.
 - In the same windows a terminal is recognised by the title of its search result. Today the longer name of a real result can hide it from the check.
 
@@ -29,7 +30,7 @@ None.
 
 ### Modified Capabilities
 
-- `desktop-hands`: "Checkout and sign-in pages" covers Enter on controls that a press only switches; a new requirement covers programs in the Start menu and the search.
+- `desktop-hands`: "Checkout and sign-in pages" and "Accounts and access" cover Enter on controls that a press only switches; a new requirement covers programs in the Start menu and the search.
 
 ## Impact
 

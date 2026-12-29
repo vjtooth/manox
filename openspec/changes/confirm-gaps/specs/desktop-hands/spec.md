@@ -37,6 +37,21 @@ On a page or frame whose address tells of a checkout, a payment or a sign-in, Ma
 - **WHEN** the worker sends Enter to the checkbox "Gift" in a shopping cart, or to a filter in a list of products
 - **THEN** Manox asks nothing
 
+### Requirement: Accounts and access
+Manox SHALL ask for a change, a switch or an agreement whose name tells of an account, a password, a payment, a subscription, terms, or who gets access (members, keys, tokens, forwarding). On a page whose address tells of keys, tokens, members or forwarding it SHALL ask for every change, and for Enter on a choice or a slider, whatever its name. A key that chooses another value in such a list SHALL ask too.
+
+#### Scenario: New key
+- **WHEN** the worker presses "Add" on the page of SSH keys of a site
+- **THEN** Manox asks
+
+#### Scenario: Enter on a choice of access
+- **WHEN** the worker sends Enter to a radio button or a slider with a neutral name on a page of members or tokens
+- **THEN** Manox asks
+
+#### Scenario: Plain choice on such a page
+- **WHEN** the worker presses a radio button with a neutral name on a page of members or tokens
+- **THEN** Manox asks nothing
+
 ## ADDED Requirements
 
 ### Requirement: Programs in the Start menu and the search

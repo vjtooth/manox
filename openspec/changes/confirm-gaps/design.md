@@ -38,6 +38,8 @@ It has to stand before the names are looked at. `press_asks` returns early for n
 
 Sliders are included because the role also stands for number fields, where Enter submits too. Today they ask unless their name speaks of delivery or saving.
 
+Pages that manage access (`gives_access`) count like `last_page` here, but not for Enter in a text field, which stays as it is.
+
 *Alternative:* a flag for `press_asks`. Rejected: one more parameter, and the early return stays in the way.
 
 ### 2. An installed app is told by the list of apps
