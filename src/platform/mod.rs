@@ -9,3 +9,12 @@ mod windows;
 pub use macos::*;
 #[cfg(windows)]
 pub use windows::*;
+
+/// What a file takes up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Space {
+    /// On this disk.
+    pub disk: u64,
+    /// Only in the cloud.
+    pub cloud: u64,
+}

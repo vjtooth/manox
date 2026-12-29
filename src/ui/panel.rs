@@ -16,8 +16,9 @@ use rune_kit::{
 };
 
 use super::links;
+use crate::files::{self, Answer, Entry};
 use crate::i18n;
-use crate::jobs::{HISTORY, Job, JobState, Jobs};
+use crate::jobs::{HISTORY, Job, JobState, Jobs, Kind};
 use crate::search::{self, Found};
 use crate::secrets::{SecretStatus, Secrets};
 use crate::settings::{ListenMode, Settings};
@@ -192,7 +193,7 @@ impl Panel {
         self.turns.push_back(turn);
     }
 
-    /// Scrolls to the answer of search `n`.
+    /// Scrolls to answer `n`.
     pub fn show_found(&mut self, n: u32, tx: &mut Tx) {
         self.tab = Tab::Conversation;
         tx.scroll_into_view(format!("found-{n}"));
@@ -430,7 +431,7 @@ fn now_ms(tx: &mut Tx) -> u64 {
     now.map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Counts the seconds of the active job and search while their rows can be seen.
+/// Counts the seconds of the active jobs while their rows can be seen.
 pub fn poll(s: &mut Panel, _: f64, tx: &mut Tx) -> bool {
     if s.tab != Tab::Jobs || !s.jobs.iter().any(|j| j.state.active()) {
         return false;
@@ -616,12 +617,18 @@ fn conversation(s: &Panel, k: &Kit) -> El {
         let (who, color) = match turn.who {
             "user" => (i18n::WHO_USER, k.c.text_base),
             "search" => (i18n::SEARCH_WHO, k.c.text_accent),
+            "files" => (i18n::FILES_WHO, k.c.text_accent),
             _ => (i18n::WHO_TALKER, k.c.text_accent),
         };
         let mut head = row();
-        if let Some((n, _)) = &turn.found {
+        let n = turn.found.as_ref().map(|f| f.0);
+        if let Some(n) = n.or(turn.files.as_ref().map(|f| f.0)) {
             head = head.key(format!("found-{n}"));
         }
+        let line = match &turn.files {
+            Some((_, answer)) => question(answer, &turn.text),
+            None => turn.text.clone(),
+        };
         let item = col()
             .gap(2.0)
             .w_full()
@@ -632,15 +639,16 @@ fn conversation(s: &Panel, k: &Kit) -> El {
                     .child(text(clock(turn.at)).font(k.ty.small).color(k.c.text_muted)),
             )
             .child(
-                text(turn.text.clone())
+                text(line)
                     .font(k.ty.ui)
                     .color(k.c.text_base)
                     .wrap_anywhere()
                     .w_full(),
             );
-        match &turn.found {
-            Some((_, found)) => item.children(answer(found, k)),
-            None => item,
+        match (&turn.found, &turn.files) {
+            (Some((_, found)), _) => item.children(answer(found, k)),
+            (_, Some((_, answer))) => item.children(folder(answer, k)),
+            _ => item,
         }
     }))
 }
@@ -668,6 +676,140 @@ fn answer(found: &Found, k: &Kit) -> Vec<El> {
     }
     parts.extend(google(found, k));
     parts
+}
+
+fn question(answer: &Answer, place: &str) -> String {
+    match answer.found {
+        files::Found::Sizes(_) => i18n::files_space(place),
+        files::Found::List(_) => i18n::files_in(place),
+        files::Found::Disks(_) | files::Found::Several(_) => place.into(),
+    }
+}
+
+/// What a look into a folder found.
+fn folder(answer: &Answer, k: &Kit) -> Vec<El> {
+    use files::Found;
+    let mut parts = Vec::new();
+    if !answer.path.is_empty() {
+        parts.push(note(k, answer.path.as_str()).wrap_anywhere().key("path"));
+    }
+    if answer.partial {
+        parts.push(
+            note(k, i18n::FILES_PARTIAL)
+                .key("partial")
+                .color(k.c.warning.fg),
+        );
+    }
+    let title = |line: &str| {
+        text(line.to_owned())
+            .font(k.ty.ui_medium)
+            .color(k.c.text_base)
+            .pt(6.0)
+    };
+    let sized = |e: &Entry| {
+        let value = if e.link {
+            i18n::FILES_LINK.into()
+        } else {
+            files::bound(e.size, e.part)
+        };
+        fact(k, &named(&e.name, e.dir), value)
+    };
+    let more = |n: u64| (n > 0).then(|| note(k, i18n::search_more(n as usize)).key("more"));
+    match &answer.found {
+        Found::Sizes(s) => {
+            let mut notes = vec![answer.summary()];
+            notes.extend(s.free.map(|free| i18n::files_free(&files::size(free))));
+            if s.denied > 0 {
+                notes.push(i18n::files_denied(s.denied));
+            }
+            if s.cloud > 0 {
+                notes.push(i18n::files_cloud(&files::size(s.cloud)));
+            }
+            if s.cloud_folders > 0 {
+                notes.push(i18n::files_cloud_folders(s.cloud_folders));
+            }
+            parts.extend(notes.into_iter().map(|line| note(k, line)));
+            if s.entries.is_empty() && !answer.partial {
+                parts.push(note(k, i18n::FILES_EMPTY));
+            }
+            if !s.entries.is_empty() {
+                parts.push(title(i18n::FILES_ENTRIES));
+                parts.extend(s.entries.iter().map(sized));
+                parts.extend(more(s.more));
+            }
+            if !s.largest.is_empty() {
+                parts.push(title(i18n::FILES_LARGEST));
+                parts.extend(s.largest.iter().map(sized));
+            }
+        }
+        Found::List(l) => {
+            parts.push(note(k, answer.summary()));
+            if l.hidden > 0 {
+                parts.push(note(k, i18n::files_hidden(l.hidden)));
+            }
+            if l.files + l.folders + l.links + l.hidden == 0 && !answer.partial {
+                parts.push(note(k, i18n::FILES_EMPTY));
+            }
+            parts.extend(l.items.iter().map(|i| {
+                let mut value = date(i.changed);
+                if i.link {
+                    value = format!("{} · {value}", i18n::FILES_LINK);
+                } else if !i.dir {
+                    value = format!("{} · {value}", files::size(i.size));
+                }
+                fact(k, &named(&i.name, i.dir), value)
+            }));
+            let all = l.files + l.folders + l.links;
+            parts.extend(more(all - l.items.len() as u64));
+        }
+        Found::Disks(disks) => {
+            if disks.is_empty() && !answer.partial {
+                parts.push(note(k, i18n::FILES_NO_DISKS));
+            }
+            parts.extend(disks.iter().map(|d| {
+                let value = i18n::files_disk(&files::size(d.free), &files::size(d.total));
+                fact(k, &d.name, value)
+            }));
+        }
+        Found::Several(places) => {
+            parts.push(note(k, i18n::FILES_SEVERAL));
+            let paths = places.iter().take(files::SEVERAL);
+            parts.extend(paths.map(|(_, path)| note(k, path.as_str()).wrap_anywhere()));
+            parts.extend(more(places.len().saturating_sub(files::SEVERAL) as u64));
+        }
+    }
+    parts
+}
+
+/// A folder ends with a separator, so it differs from a file without a picture.
+fn named(name: &str, dir: bool) -> String {
+    let end = if dir {
+        std::path::MAIN_SEPARATOR_STR
+    } else {
+        ""
+    };
+    format!("{name}{end}")
+}
+
+/// A name that may take several lines, and its value at the right.
+fn fact(k: &Kit, name: &str, value: String) -> El {
+    row()
+        .w_full()
+        .gap(10.0)
+        .child(
+            text(name.to_owned())
+                .font(k.ty.ui)
+                .color(k.c.text_base)
+                .wrap_anywhere()
+                .grow(1.0)
+                .min_w(0.0),
+        )
+        .child(text(value).font(k.ty.ui).color(k.c.text_muted))
+}
+
+fn date(at: u64) -> String {
+    let at = LocalTime::at(at as i64);
+    format!("{:02}.{:02}.{}", at.day, at.month, at.year)
 }
 
 fn google(found: &Found, k: &Kit) -> Option<El> {
@@ -701,13 +843,13 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
         JobState::Running => (i18n::JOB_RUNNING, k.c.text_accent),
         JobState::Done => (i18n::JOB_DONE, k.c.success.fg),
         JobState::Failed => (i18n::JOB_FAILED, k.c.danger.fg),
-        JobState::Cancelled if job.search => (i18n::SEARCH_CANCELLED, k.c.text_muted),
+        JobState::Cancelled if job.kind != Kind::Task => (i18n::SEARCH_CANCELLED, k.c.text_muted),
         JobState::Cancelled => (i18n::JOB_CANCELLED, k.c.text_muted),
     };
-    let task = if job.search {
-        i18n::search_task(&job.task)
-    } else {
-        job.task.clone()
+    let task = match job.kind {
+        Kind::Search => i18n::search_task(&job.task),
+        Kind::Files => i18n::files_task(&job.task),
+        Kind::Task => job.task.clone(),
     };
     let ms = job.ended_at.unwrap_or(s.now).saturating_sub(job.created_at);
     let line = |line: String| {
@@ -780,10 +922,10 @@ fn job_row(s: &Panel, job: &Job, k: &Kit) -> El {
                 Button::new(i18n::JOB_CANCEL)
                     .on_press(move |s: &mut Panel| s.cancel_job(n))
                     .build(k)
-                    .label(if job.search {
-                        i18n::search_cancel_of(n)
-                    } else {
-                        i18n::job_cancel_of(n)
+                    .label(match job.kind {
+                        Kind::Search => i18n::search_cancel_of(n),
+                        Kind::Files => i18n::files_cancel_of(n),
+                        Kind::Task => i18n::job_cancel_of(n),
                     })
                     .key("cancel"),
             ),
@@ -1038,6 +1180,7 @@ mod tests {
                 text: i.to_string(),
                 at: 0,
                 found: None,
+                files: None,
             });
         }
         assert_eq!((p.turns.len(), p.turns[0].text.as_str()), (TURNS_MAX, "1"));

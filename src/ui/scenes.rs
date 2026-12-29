@@ -8,8 +8,9 @@ use rune::{App, AppSpec};
 use super::PANEL_SIZE;
 use super::capsule::{self, Capsule};
 use super::panel::{self, Panel, Tab};
+use crate::files::{self, Answer, Disk, Entry, Item, List, Sizes};
 use crate::i18n;
-use crate::jobs::{Job, JobState, Question, Step};
+use crate::jobs::{Job, JobState, Kind, Question, Step};
 use crate::search::{Found, Source};
 use crate::settings::{self, ListenMode, Settings};
 use crate::voice::{GoogleLine, JobLine, Phase, PhaseInfo, Prompt, SearchLine, SettingsView, Turn};
@@ -34,6 +35,7 @@ fn phase(phase: Phase, reason: Option<&'static str>) -> PhaseInfo {
         hotkey: "Ctrl+Alt+Space".into(),
         job: None,
         search: None,
+        files: None,
         google: None,
     }
 }
@@ -82,7 +84,7 @@ const SOURCES: [&str; 8] = [
 
 fn search_job(n: u32, state: JobState, result: &str) -> Job {
     Job {
-        search: true,
+        kind: Kind::Search,
         task: i18n::sample::SEARCH.into(),
         steps: vec![Step {
             at: AT,
@@ -99,6 +101,73 @@ fn found_turn(n: u32, sources: &[&str]) -> Turn {
         text: i18n::sample::SEARCH.into(),
         at: AT,
         found: Some((n, found(sources))),
+        files: None,
+    }
+}
+
+fn with_files(mut info: PhaseInfo) -> PhaseInfo {
+    info.files = Some(SearchLine {
+        query: i18n::known_folder("downloads").unwrap().into(),
+        seconds: 9,
+    });
+    info
+}
+
+/// The answer to `what` about the downloads.
+fn files_turn(what: &str, partial: bool, found: files::Found) -> Turn {
+    let ask = files::Ask::new(what, "downloads").unwrap();
+    let place = matches!(found, files::Found::Sizes(_) | files::Found::List(_));
+    let path = if place { i18n::sample::FOLDER } else { "" };
+    Turn {
+        who: "files",
+        text: ask.title(),
+        at: AT,
+        found: None,
+        files: Some((
+            4,
+            Arc::new(Answer {
+                ask,
+                path: path.into(),
+                place: "downloads".into(),
+                home: None,
+                partial,
+                found,
+            }),
+        )),
+    }
+}
+
+/// Folders first, every one half as large as the one before.
+fn sizes(part: bool) -> Sizes {
+    let entry = |(i, name): (usize, &&str)| Entry {
+        name: (*name).into(),
+        dir: i < 3,
+        size: 48_000_000_000 >> i,
+        part: part && i < 3,
+        ..Default::default()
+    };
+    let names = i18n::sample::FILES;
+    Sizes {
+        total: 93_000_000_000,
+        free: Some(210_000_000_000),
+        files: 1240,
+        folders: 87,
+        entries: names.iter().enumerate().map(entry).collect(),
+        more: 340,
+        largest: names.iter().enumerate().skip(3).map(entry).collect(),
+        ..Default::default()
+    }
+}
+
+fn files_job(n: u32, state: JobState, result: &str) -> Job {
+    Job {
+        kind: Kind::Files,
+        task: i18n::known_folder("downloads").unwrap().into(),
+        steps: vec![Step {
+            at: AT,
+            text: i18n::STEP_SIZES.into(),
+        }],
+        ..job(n, state, result)
     }
 }
 
@@ -126,8 +195,9 @@ fn job(n: u32, state: JobState, result: &str) -> Job {
     };
     Job {
         n,
-        search: false,
+        kind: Kind::Task,
         found: None,
+        files: None,
         task: i18n::sample::TASK.into(),
         state,
         confirm: None,
@@ -199,6 +269,7 @@ fn turns(p: &mut Panel) {
             text: text.into(),
             at: AT,
             found: None,
+            files: None,
         });
     }
 }
@@ -312,7 +383,112 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
             "capsule-google-confirm",
             capsule_scene(with_google(with_job(idle(), "", true))),
         ),
+        ("capsule-files", capsule_scene(with_files(idle()))),
+        (
+            "capsule-files-job",
+            capsule_scene(with_files(with_search(with_job(
+                phase(Phase::Listening, None),
+                i18n::STEP_TYPE,
+                false,
+            )))),
+        ),
+        (
+            "capsule-files-answer",
+            capsule_scene({
+                let mut info = idle();
+                info.google = Some(GoogleLine {
+                    n: 4,
+                    first: None,
+                    more: 0,
+                });
+                info
+            }),
+        ),
         ("panel-empty", panel_scene(|_| {})),
+        (
+            "panel-files-sizes",
+            panel_scene(|p| {
+                p.add_turn(files_turn(
+                    "sizes",
+                    false,
+                    files::Found::Sizes(sizes(false)),
+                ));
+            }),
+        ),
+        (
+            "panel-files-partial",
+            panel_scene(|p| {
+                let sizes = Sizes {
+                    denied: 2,
+                    cloud: 4_300_000_000,
+                    cloud_folders: 1,
+                    ..sizes(true)
+                };
+                p.add_turn(files_turn("sizes", true, files::Found::Sizes(sizes)));
+            }),
+        ),
+        (
+            "panel-files-list",
+            panel_scene(|p| {
+                let item = |(i, name): (usize, &&str)| Item {
+                    name: (*name).into(),
+                    dir: i < 3,
+                    link: i == 5,
+                    size: 48_000_000 >> i,
+                    changed: AT - 86_400_000 * i as u64,
+                };
+                let items: Vec<_> = i18n::sample::FILES.iter().enumerate().map(item).collect();
+                let list = List {
+                    files: 340,
+                    folders: 3,
+                    links: 1,
+                    hidden: 2,
+                    items,
+                    newest: Vec::new(),
+                };
+                p.add_turn(files_turn("list", false, files::Found::List(list)));
+                p.add_turn(files_turn(
+                    "list",
+                    false,
+                    files::Found::List(List::default()),
+                ));
+            }),
+        ),
+        (
+            "panel-files-disks",
+            panel_scene(|p| {
+                let disk = |name: &str, free| Disk {
+                    name: name.into(),
+                    free,
+                    total: 1_000_000_000_000,
+                };
+                let disks = vec![disk("C:", 81_000_000_000), disk("D:", 640_000_000_000)];
+                p.add_turn(files_turn("disks", false, files::Found::Disks(disks)));
+            }),
+        ),
+        (
+            "panel-files-several",
+            panel_scene(|p| {
+                let places = i18n::sample::SAME_NAME.map(|path| (String::new(), path.into()));
+                let found = files::Found::Several(places.into());
+                p.add_turn(Turn {
+                    text: i18n::sample::NAME.into(),
+                    ..files_turn("sizes", false, found)
+                });
+            }),
+        ),
+        (
+            "panel-files-several-many",
+            panel_scene(|p| {
+                let name = i18n::sample::NAME;
+                let places = (1..=23).map(|i| (String::new(), format!("D:\\{name} {i}")));
+                let found = files::Found::Several(places.collect());
+                p.add_turn(Turn {
+                    text: name.into(),
+                    ..files_turn("sizes", false, found)
+                });
+            }),
+        ),
         (
             "panel-search",
             panel_scene(|p| {
@@ -361,10 +537,25 @@ pub fn scenes() -> Vec<(&'static str, Scene)> {
                 search_job(3, JobState::Done, ""),
                 search_job(4, JobState::Running, ""),
                 Job {
-                    search: false,
+                    kind: Kind::Task,
                     task: i18n::sample::TASK_SHORT.into(),
                     ..search_job(5, JobState::Done, i18n::sample::JOB_RESULT)
                 },
+            ]),
+        ),
+        (
+            "jobs-files",
+            jobs_scene([
+                job(1, JobState::Running, ""),
+                files_job(2, JobState::Cancelled, ""),
+                files_job(
+                    3,
+                    JobState::Done,
+                    &i18n::files_total(&files::size(93_000_000_000), 1240, 87),
+                ),
+                files_job(4, JobState::Failed, i18n::FILES_NOT_FOUND),
+                files_job(5, JobState::Failed, i18n::FILES_NETWORK),
+                files_job(6, JobState::Running, ""),
             ]),
         ),
         (
@@ -478,7 +669,11 @@ fn capsule_app(state: Capsule) -> (App<Capsule>, (f32, f32)) {
 }
 
 fn panel_app(state: Panel) -> (App<Panel>, (f32, f32)) {
-    let long = state.jobs.len() > 3 || state.turns.iter().any(|t| t.found.is_some());
+    let long = state.jobs.len() > 3
+        || state
+            .turns
+            .iter()
+            .any(|t| t.found.is_some() || t.files.is_some());
     let size = if state.tab == Tab::Settings || long {
         TALL
     } else {
@@ -657,6 +852,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn ui_list_of_same_names_has_an_end() {
+        let (_, scene) = scenes()
+            .into_iter()
+            .find(|(name, _)| *name == "panel-files-several-many")
+            .unwrap();
+        let Scene::Panel(panel) = scene else { panic!() };
+        let (_, tree) = check(panel_app(*panel), true);
+        assert_eq!(tree.matches("D:").count(), files::SEVERAL);
+        assert!(tree.contains(&i18n::search_more(3)));
+    }
+
     /// From the capsule the panel shows the beginning of the answer, wherever it was.
     #[test]
     fn ui_panel_scrolls_to_an_answer() {
@@ -715,7 +922,9 @@ mod tests {
         let sink = Box::new(move |j: &Job| tx.send(j.clone()).unwrap());
         let limit = Duration::from_secs(10);
         let search = Box::new(|_| Box::pin(std::future::pending()) as _);
-        let jobs = Jobs::new(tokio.handle().clone(), Box::new(Asks), search, limit, sink);
+        let lookup = Box::new(|_| Box::pin(std::future::pending()) as _);
+        let rt = tokio.handle().clone();
+        let jobs = Jobs::new(rt, Box::new(Asks), search, lookup, limit, sink);
         for (key, result) in [("deny", "Ok(false)"), ("allow", "Ok(true)")] {
             jobs.delegate("x".into());
             let question = loop {

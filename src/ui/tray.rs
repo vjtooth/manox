@@ -155,6 +155,7 @@ mod tests {
                     }),
                 }),
                 search: None,
+                files: None,
                 google: None,
             })
         };
