@@ -550,7 +550,9 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         && !is_one_of(&t.name, i18n::QUIET)
         && (mentions(&t.name, i18n::SECURITY) || secure_title);
     let last_page = !own && t.addresses().any(|url| pays(url) || signs(url));
-    // Enter sends a message or a subscription, and at a checkout or a sign-in the whole form.
+    let access_page = t.addresses().any(gives_access);
+    // Enter sends a message or a subscription, and at a checkout, a sign-in or on a page that gives
+    // access the whole form.
     let sends = || {
         let searches = mentions(&t.name, i18n::SEARCH_FIELDS);
         shell
@@ -559,6 +561,7 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                 && !searches
                 && (t.multiline || t.role == "document" || mentions(&t.name, i18n::SENSITIVE))
             || last_page
+            || access_page && !searches
             || own && opens_with_consequences(&t.text)
     };
     let ask_key = |name: &str| {
@@ -590,7 +593,7 @@ fn question(t: &Target, action: &Action) -> Option<String> {
         Action::Key(Key::Enter) if !field => {
             let others = t.file_types.iter().skip(1).any(|kind| file_runs(kind, ""));
             // A press only switches these, but Enter can submit the form around them.
-            let submits = (last_page || t.addresses().any(gives_access))
+            let submits = (last_page || access_page)
                 && (t.toggle || matches!(t.role, "checkbox" | "radio" | "slider"));
             (security || others || submits || press_asks(t, shell, own, web))
                 .then(|| ask_key("Enter"))
@@ -604,7 +607,7 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                 && ([&t.name, &t.text]
                     .iter()
                     .any(|n| mentions(n, i18n::SENSITIVE))
-                    || t.addresses().any(gives_access));
+                    || access_page);
             let asks = (security || access) && !matches!(key, Key::Tab | Key::Escape)
                 || *key == Key::Delete && !field;
             let name = KEYS.iter().find(|(_, k)| k == key).map_or("", |(n, _)| n);
@@ -1791,8 +1794,23 @@ mod tests {
         }
         // So it does on a page that gives access.
         for page in ["settings/members", "settings/tokens"] {
-            for t in choices(&format!("https://shop.example/{page}"), "Weekly") {
+            let page = format!("https://shop.example/{page}");
+            for t in choices(&page, "Weekly") {
                 assert!(asks(&t, enter()), "{page} {}", t.role);
+            }
+            // Also from a text field, but a search only searches.
+            let line = || Action::Write {
+                text: "a\n",
+                replace: false,
+            };
+            for (role, name, asked) in [
+                ("field", "Name", true),
+                ("combobox", "Level", true),
+                ("field", "Search", false),
+            ] {
+                let t = on(&page, role, name);
+                assert_eq!(asks(&t, enter()), asked, "{page} {name}");
+                assert_eq!(asks(&t, line()), asked, "{page} {name}");
             }
         }
     }

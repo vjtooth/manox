@@ -758,8 +758,8 @@
 
 - Requested by the owner: close two gaps in the questions of the hands before the repository becomes public, without needless questions. A review of the first part found the pages that manage access; the owner had them included.
 - Shipped:
-  - Enter on a checkbox, a radio button, a switch or a slider asks on a checkout, payment or sign-in page and on a page that manages access. A press on them asks as before: plain switching at a payment is silent. Enter on them on other pages is silent.
+  - Enter on a checkbox, a radio button, a switch or a slider asks on a checkout, payment or sign-in page and on a page that manages access. There Enter in a text field asks too, unless it is a search; the owner wanted it after a second review. A press on them asks as before: plain switching at a payment is silent. Enter on them on other pages is silent.
   - macOS: clippy no longer stops at a constant that only Windows uses. The tests ran there for the first time, and five failed because of the tests, not the product: four expected the length of small files where macOS counts whole blocks, and one did not wait for an ended process to leave the list.
-- Not shipped: programs in the Start menu and the Windows search. The planned rule needs entries that tell their kind, and that could not be confirmed on a real desktop. Without it documents and settings would ask.
+- Moved to a change of its own, decided by the owner: programs in the Start menu and the Windows search. The planned rule needs entries that tell their kind, and that could not be confirmed on a real desktop. Without it documents and settings would ask.
 - Verified: each new rule had a test that failed before it. The tests of the hands and of the files pass on Windows. The full run on Windows and macOS is that of GitHub; its result stands in PR 19.
 - Not checked: a real browser. That Enter submits a form from such a control is known from browsers in general, not tried here.
