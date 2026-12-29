@@ -131,6 +131,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// The windows of the app have not changed for this long: a splash screen would have closed.
 const SETTLED: Duration = Duration::from_millis(500);
 /// What Explorer calls a folder.
+#[cfg_attr(not(windows), allow(dead_code))] // told by the Windows backend only
 pub const FOLDER: &str = "File folder";
 /// Replacing more text than this asks: it can be somebody's draft.
 const REPLACE_MAX: usize = 200;
