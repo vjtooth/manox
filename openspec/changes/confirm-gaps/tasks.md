@@ -8,10 +8,10 @@ One pull request. Start only after the owner has approved the plan, from the new
 
 ## 2. Enter on a payment or sign-in page
 
-- [ ] 2.1 Add the test `hands_ask_before_enter_on_a_choice_that_submits`: Enter on a checkbox, a radio button, a slider and a switch asks on a checkout, a payment and a sign-in page and in a payment frame, with the names "Gift", "Delivery", "No thanks" and none. Verify: it fails on the old code for the missing question.
-- [ ] 2.2 Add the silent cases: a press on the checkbox "Gift", the choice "Express" and a switch on the same pages; Enter on them in a cart, a list of products and an ordinary page; Tab and arrow keys on "Express" at a checkout. Verify: they pass on the old code.
-- [ ] 2.3 Change `question` (design, decision 1). Verify: 2.1 and 2.2 pass, and `hands_ask_seldom_in_real_tasks` passes unchanged.
-- [ ] 2.4 Update the bullet about checkout pages under "Questions" in `docs/ARCHITECTURE.md`. Verify: it names Enter on these controls and says that a press stays silent.
+- [x] 2.1 Add the test `hands_ask_before_enter_on_a_choice_that_submits`: Enter on a checkbox, a radio button, a slider and a switch asks on a checkout, a payment and a sign-in page and in a payment frame, with the names "Gift", "Delivery", "No thanks" and none. Verify: it fails on the old code for the missing question.
+- [x] 2.2 Add the silent cases: a press on the checkbox "Gift", the choice "Express" and a switch on the same pages; Enter on them in a cart, a list of products and an ordinary page; Tab and arrow keys on "Express" at a checkout. Verify: they pass on the old code.
+- [x] 2.3 Change `question` (design, decision 1). Verify: 2.1 and 2.2 pass, and `hands_ask_seldom_in_real_tasks` passes unchanged.
+- [x] 2.4 Update the bullet about checkout pages under "Questions" in `docs/ARCHITECTURE.md`. Verify: it names Enter on these controls and says that a press stays silent.
 
 ## 3. Programs in the Start menu and the search
 
