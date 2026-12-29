@@ -22,8 +22,8 @@ use windows::Win32::System::Com::StructuredStorage::{
     CreateStreamOnHGlobal, IPropertyBag2, PROPBAG2,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, STATFLAG_NONAME,
-    STATSTG, STREAM_SEEK_SET,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    IBindCtx, STATFLAG_NONAME, STATSTG, STREAM_SEEK_SET,
 };
 use windows::Win32::System::Threading::{
     AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32,
@@ -35,6 +35,10 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::Shell::{
+    BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT,
+    SHGetKnownFolderItem, SIGDN_NORMALDISPLAY,
+};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, BSTR, GUID, Interface, PCWSTR, PWSTR, w};
 
@@ -110,6 +114,26 @@ fn app_of(h: HWND) -> String {
     path.file_stem()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+/// The names under "All apps" in the Start menu.
+fn installed_apps() -> windows::core::Result<Vec<String>> {
+    let mut names = Vec::new();
+    // SAFETY: COM calls on the thread that initialised it; each name is freed once after its copy.
+    unsafe {
+        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
+        let items: IEnumShellItems = folder.BindToHandler(None::<&IBindCtx>, &BHID_EnumItems)?;
+        loop {
+            let mut next = [None];
+            items.Next(&mut next, None)?;
+            let [Some(item)] = next else {
+                return Ok(names);
+            };
+            let name = item.GetDisplayName(SIGDN_NORMALDISPLAY)?;
+            names.push(name.to_string().unwrap_or_default());
+            CoTaskMemFree(Some(name.0.cast()));
+        }
+    }
 }
 
 /// `None` for what a user would not call a window.
@@ -1001,5 +1025,19 @@ fn jpeg(width: i32, height: i32, bgra: &[u8]) -> Result<Vec<u8>, String> {
             .map_err(&fail)?;
         out.truncate(read as usize);
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hands_read_the_installed_apps() {
+        let _desktop = WinDesktop::new().unwrap(); // starts COM
+        let start = std::time::Instant::now();
+        let apps = installed_apps().unwrap();
+        println!("{} apps in {:?}", apps.len(), start.elapsed());
+        assert!(!apps.is_empty());
     }
 }
