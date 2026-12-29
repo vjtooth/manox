@@ -154,7 +154,7 @@ fn open_panel(app: &AppHandle<Panel>, settings: bool) {
     app.update(move |s, tx| s.shown(settings, tx));
 }
 
-/// Opens the panel at the answer of search `n`.
+/// Opens the panel at answer `n`.
 fn open_found(app: &AppHandle<Panel>, n: u32) {
     open_panel(app, false);
     app.update(move |s, tx| s.show_found(n, tx));

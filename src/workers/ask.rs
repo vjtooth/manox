@@ -75,7 +75,7 @@ pub fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Lower case, without hidden characters and with the full stops that browsers read as a dot.
-fn plain(text: &str) -> String {
+pub fn plain(text: &str) -> String {
     text.replace(hands::invisible, "")
         .replace(['\u{3002}', '\u{ff0e}', '\u{ff61}'], ".")
         .to_lowercase()

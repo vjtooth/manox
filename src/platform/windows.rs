@@ -1,5 +1,12 @@
 mod hands;
 
+use std::ffi::OsStr;
+use std::fs::Metadata;
+use std::os::windows::fs::MetadataExt;
+use std::path::{Path, PathBuf};
+
+use super::Space;
+
 /// The release binary uses the `windows` subsystem and has no console of its own.
 /// Attach to the terminal that started us so CLI output (`--diagnose`) is visible.
 pub fn attach_parent_console() {
@@ -224,6 +231,211 @@ pub fn shell_open(target: &str) -> bool {
     r as usize > 32
 }
 
+/// Explorer counts 1 KB as 1024 bytes.
+pub const KILO: u64 = 1024;
+
+fn wide(path: &Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain([0]).collect()
+}
+
+/// The folder of the user behind one of the words of `folder_info`, wherever it was moved to.
+pub fn known_folder(word: &str) -> Option<PathBuf> {
+    use std::os::windows::ffi::OsStringExt;
+    use windows_sys::Win32::System::Com::CoTaskMemFree;
+    use windows_sys::Win32::UI::Shell::*;
+    let id = match word {
+        "downloads" => FOLDERID_Downloads,
+        "documents" => FOLDERID_Documents,
+        "desktop" => FOLDERID_Desktop,
+        "pictures" => FOLDERID_Pictures,
+        "music" => FOLDERID_Music,
+        "videos" => FOLDERID_Videos,
+        "home" => FOLDERID_Profile,
+        _ => return None,
+    };
+    let mut path = std::ptr::null_mut();
+    // Without a look at the folder: it can be on a server.
+    let flags = KF_FLAG_DONT_VERIFY as u32;
+    // SAFETY: `id` and `path` are valid for the call. On success `path` is a NUL-terminated string.
+    // It is freed in both cases, as the function asks for.
+    unsafe {
+        let ok = SHGetKnownFolderPath(&id, flags, std::ptr::null_mut(), &mut path) >= 0;
+        let found = (ok && !path.is_null()).then(|| {
+            let len = (0..).take_while(|&i| *path.add(i) != 0).count();
+            std::ffi::OsString::from_wide(std::slice::from_raw_parts(path, len)).into()
+        });
+        CoTaskMemFree(path.cast());
+        found
+    }
+}
+
+/// `GetDriveTypeW` of the drive of `path`.
+fn drive_type(path: &Path) -> u32 {
+    let root: Vec<u16> = path
+        .as_os_str()
+        .to_string_lossy()
+        .encode_utf16()
+        .take(3)
+        .chain([0])
+        .collect();
+    // SAFETY: `root` is NUL-terminated and outlives the call.
+    unsafe { windows_sys::Win32::Storage::FileSystem::GetDriveTypeW(root.as_ptr()) }
+}
+
+const REMOVABLE: u32 = 2;
+const FIXED: u32 = 3;
+const REMOTE: u32 = 4;
+const CD: u32 = 5;
+const RAM: u32 = 6;
+
+/// Whether the drive of an absolute path belongs to this computer. `None`: there is no such drive.
+pub fn is_local(path: &Path) -> Option<bool> {
+    match drive_type(path) {
+        REMOVABLE | FIXED | CD | RAM => Some(true),
+        REMOTE => Some(false),
+        _ => None,
+    }
+}
+
+/// The roots of the disks of this computer, also of card readers without a card.
+pub fn local_disks() -> Vec<PathBuf> {
+    // SAFETY: plain call without pointers.
+    let drives = unsafe { windows_sys::Win32::Storage::FileSystem::GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| drives & (1 << i) != 0)
+        .map(|i| PathBuf::from(format!("{}:\\", (b'A' + i) as char)))
+        .filter(|root| matches!(drive_type(root), REMOVABLE | FIXED | RAM))
+        .collect()
+}
+
+/// The free and the total bytes of the disk of a folder.
+pub fn disk_space(folder: &Path) -> Option<(u64, u64)> {
+    let folder = wide(folder);
+    let (mut free, mut total) = (0, 0);
+    // SAFETY: `folder` is NUL-terminated, both numbers are valid, and the last pointer may be null.
+    let ok = unsafe {
+        windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+            folder.as_ptr(),
+            &mut free,
+            &mut total,
+            std::ptr::null_mut(),
+        )
+    };
+    (ok != 0).then_some((free, total))
+}
+
+/// The form in which a path may be long and end with a dot.
+pub fn long(path: &Path) -> PathBuf {
+    let mut long = std::ffi::OsString::from(r"\\?\");
+    long.push(path);
+    long.into()
+}
+
+/// The path that was given to `long`.
+pub fn short(path: &Path) -> PathBuf {
+    let text = path.to_string_lossy();
+    text.strip_prefix(r"\\?\")
+        .map_or_else(|| path.into(), PathBuf::from)
+}
+
+pub fn is_hidden(_name: &OsStr, meta: &Metadata) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+    meta.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0
+}
+
+/// To look into it could fetch it. `meta` comes from reading the folder around it.
+pub fn is_cloud_folder(meta: &Metadata) -> bool {
+    meta.is_dir() && recalled(meta.file_attributes())
+}
+
+/// The same for a folder that was not found by reading: Windows shows "recall on open" only in the
+/// entry of the folder around it.
+pub fn is_cloud_place(folder: &Path, meta: &Metadata) -> bool {
+    is_cloud_folder(meta) || listed(folder).is_some_and(recalled)
+}
+
+fn recalled(attributes: u32) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::*;
+    attributes & (FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS) != 0
+}
+
+/// The attributes in the entry of a file or folder. The root of a disk has none.
+fn listed(path: &Path) -> Option<u32> {
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let path = wide(&long(path));
+    let mut entry = WIN32_FIND_DATAW::default();
+    // SAFETY: `path` is NUL-terminated, `entry` is valid for the call, and the handle is closed once.
+    unsafe {
+        let find = FindFirstFileW(path.as_ptr(), &mut entry);
+        if find == INVALID_HANDLE_VALUE {
+            return None;
+        }
+        FindClose(find);
+    }
+    Some(entry.dwFileAttributes)
+}
+
+/// Whether the walk goes into a folder. Other disks are behind links here.
+pub fn enters(_folder: &Path) -> bool {
+    true
+}
+
+/// The identity of a file with several names. Windows would have to open the file to tell.
+pub fn shared_file(_meta: &Metadata) -> Option<(u64, u64)> {
+    None
+}
+
+/// Asks for attributes only, so nothing is fetched from the cloud.
+pub fn space(file: &Path, meta: &Metadata) -> Space {
+    use windows_sys::Win32::Storage::FileSystem::GetCompressedFileSizeW;
+    space_of(meta.file_attributes(), meta.len(), || {
+        let file = wide(file);
+        let mut high = 0;
+        // SAFETY: `file` is NUL-terminated, and `high` is valid for the call.
+        let low = unsafe { GetCompressedFileSizeW(file.as_ptr(), &mut high) };
+        // Both halves of a size can look like the error.
+        let failed = low == u32::MAX && std::io::Error::last_os_error().raw_os_error() != Some(0);
+        (!failed).then_some(u64::from(high) << 32 | u64::from(low))
+    })
+}
+
+fn space_of(attributes: u32, len: u64, on_disk: impl FnOnce() -> Option<u64>) -> Space {
+    use windows_sys::Win32::Storage::FileSystem::*;
+    let cloud = attributes
+        & (FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_RECALL_ON_OPEN
+            | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
+        != 0;
+    if !cloud && attributes & (FILE_ATTRIBUTE_SPARSE_FILE | FILE_ATTRIBUTE_COMPRESSED) == 0 {
+        return Space {
+            disk: len,
+            cloud: 0,
+        };
+    }
+    let disk = on_disk().unwrap_or(if cloud { 0 } else { len });
+    Space {
+        disk,
+        cloud: if cloud { len.saturating_sub(disk) } else { 0 },
+    }
+}
+
+/// For a thread that reads the disk beside the work of the user. Only the CPU priority: with a low
+/// disk priority too, a lookup got less than half as far in its time (docs/LOG.md, 2026-12-29). A
+/// drive without a medium must not open a window either.
+pub fn low_priority() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SetThreadErrorMode,
+    };
+    use windows_sys::Win32::System::Threading::*;
+    // SAFETY: plain calls for this thread; the old mode may be null.
+    unsafe {
+        SetThreadErrorMode(SEM_FAILCRITICALERRORS, std::ptr::null_mut());
+        SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST);
+    }
+}
+
 /// The desktop for the hands. Use it on the calling thread only.
 pub fn desktop() -> Result<hands::WinDesktop, String> {
     hands::WinDesktop::new()
@@ -240,6 +452,51 @@ mod tests {
             .output()
             .unwrap();
         String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""))
+    }
+
+    /// Not tried with real cloud files.
+    #[test]
+    fn space_of_cloud_and_packed_files() {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let space = |attributes, on_disk| {
+            let s = space_of(attributes, 100, || on_disk);
+            (s.disk, s.cloud)
+        };
+        assert_eq!(space(FILE_ATTRIBUTE_ARCHIVE, None), (100, 0));
+        assert_eq!(space(FILE_ATTRIBUTE_COMPRESSED, Some(40)), (40, 0));
+        assert_eq!(space(FILE_ATTRIBUTE_SPARSE_FILE, None), (100, 0));
+        for cloud in [
+            FILE_ATTRIBUTE_OFFLINE,
+            FILE_ATTRIBUTE_RECALL_ON_OPEN,
+            FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS | FILE_ATTRIBUTE_SPARSE_FILE,
+        ] {
+            assert_eq!(space(cloud, Some(0)), (0, 100));
+            assert_eq!(space(cloud, Some(30)), (30, 70));
+            assert_eq!(space(cloud, None), (0, 100));
+        }
+    }
+
+    /// Not tried with a real cloud folder: only the system can set these attributes.
+    #[test]
+    fn cloud_folders_by_their_attributes() {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        assert!(recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_RECALL_ON_OPEN
+        ));
+        assert!(recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS
+        ));
+        assert!(!recalled(
+            FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT
+        ));
+        let dir = std::env::temp_dir().join(format!("manox-listed-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (entry, own) = (listed(&dir), std::fs::symlink_metadata(&dir).unwrap());
+        assert_eq!(entry, Some(own.file_attributes()));
+        assert!(!is_cloud_place(&dir, &own));
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(listed(&dir), None);
+        assert_eq!(listed(Path::new("C:\\")), None);
     }
 
     /// A grandchild whose parent is already gone still dies with the tree.

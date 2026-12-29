@@ -60,8 +60,24 @@ fn tools() -> Value {
             },
         },
         {
+            "name": "folder_info",
+            "description": "Look what takes up the space in a folder, what is in a folder, or how much space is free on the disks. Reads only, opens no window. Returns at once; a [FILES #n] message brings the answer later. Replaces a running look. Not for opening a folder and not for changing files.",
+            "parameters": {
+                "type": "OBJECT",
+                "properties": {
+                    "what": {
+                        "type": "STRING",
+                        "enum": ["sizes", "list", "disks"],
+                        "description": "sizes: what takes up the space; list: what is in the folder; disks: free space",
+                    },
+                    "place": text("For sizes and list. One of downloads, documents, desktop, pictures, music, videos, home; or a drive like D:; or one of these with a path below it, like documents/Name; or a full path; or only the name of a folder as the user said it"),
+                },
+                "required": ["what"],
+            },
+        },
+        {
             "name": "delegate_task",
-            "description": "Start a task on the user's computer: open, show, play, write, order, or work with a named site, app, file or mail. Returns at once; a [WORKER #n] message reports the result later. Replaces a running task.",
+            "description": "Start a task on the user's computer: open, show, play, write, order, or work with a named site, app or mail, or open, move, delete or change files. Returns at once; a [WORKER #n] message reports the result later. Replaces a running task.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": {
@@ -73,17 +89,17 @@ fn tools() -> Value {
         },
         {
             "name": "cancel_task",
-            "description": "Stop the running search and the running task.",
+            "description": "Stop the running search, the running look into a folder and the running task.",
             "parameters": {
                 "type": "OBJECT",
                 "properties": { "only": {
                     "type": "STRING",
-                    "enum": ["search", "task"],
+                    "enum": ["search", "files", "task"],
                     "description": "Set only if the user wants to stop just one of them",
                 } },
             },
         },
-        { "name": "task_status", "description": "State, current step and result of the running or last task, and the running search." },
+        { "name": "task_status", "description": "State, current step and result of the running or last task, the running search and the running look into a folder." },
     ])
 }
 
@@ -339,14 +355,22 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["web_search", "delegate_task", "cancel_task", "task_status"]
+            [
+                "web_search",
+                "folder_info",
+                "delegate_task",
+                "cancel_task",
+                "task_status"
+            ]
         );
         // Every search goes through Manox, so the one built into the voice model stays off.
         assert_eq!(v["setup"]["tools"].as_array().unwrap().len(), 1);
-        for name in &names[..3] {
+        for name in &names[..4] {
             assert!(i18n::TALKER_INSTRUCTION.contains(name), "{name}");
         }
-        assert!(i18n::TALKER_INSTRUCTION.contains("[SEARCH #n]"));
+        for tag in ["[SEARCH #n]", "[FILES #n]"] {
+            assert!(i18n::TALKER_INSTRUCTION.contains(tag), "{tag}");
+        }
         let call = |id: &str, name: &str, args: Value| ServerEvent::ToolCall {
             id: id.into(),
             name: name.into(),
