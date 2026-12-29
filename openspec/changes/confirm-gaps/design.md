@@ -44,7 +44,7 @@ Sliders are included because the role also stands for number fields, where Enter
 
 Explorer's rule alone would ask for every app: without a type, a name without an ending asks, and the type "App" is one of a program. So an entry whose name is in the system's own list of apps (`shell:AppsFolder`, the source of "All apps") counts as installed.
 
-The list is read when the hands act on an entry in these windows, not in the background and not cached. Measured on the owner's PC through a PowerShell script, read only: 202 entries in about 0.7 s, none with a comma in its name. If it cannot be read, everything counts as unknown and asks.
+The list is read when the hands act on an entry in these windows, not in the background and not cached. Measured with the code in a debug build: 0.2 to 0.6 s for a few hundred entries. If it cannot be read, everything counts as unknown and asks.
 
 *Alternatives:*
 - Only the label "App" of the result: an unknown program can probably have the same label.
@@ -81,6 +81,6 @@ Decision 1 is shared code. macOS has no hands before M4, so nothing changes ther
 
 - [New needless questions in the Start menu] → Tests for each silent case; task 1.1 before the code; the owner tries it (4.2).
 - [Labels in other languages or versions of Windows] → Words in Russian, English and German. An unknown label asks. Installed apps do not depend on the label, only on the title.
-- [Up to about 0.7 s more for an action in these windows] → Only there. Measured again with the real code (3.1).
+- [Up to about 0.6 s more for an action in these windows] → Only there. Measured again with the real code (3.1).
 - [Other changes in work] → As of 2026-12-29 neither `folder-info` nor `live-scenarios` changes `src/hands.rs` or the Windows backend of the hands. `folder-info` changes `src/i18n.rs`, `Cargo.toml` (the line of `windows-sys`; this change needs the one of `windows`) and the docs; `live-scenarios` changes the docs and judges needless questions of a build. Expected conflicts: the end of `LOG.md`, perhaps `ARCHITECTURE.md`, `ROADMAP.md` and `Cargo.toml`, all small. Start from the newest `main`.
 - [`web-search` also has a delta for `desktop-hands`] → It changes other requirements, so the order of archiving does not matter.
