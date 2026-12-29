@@ -704,3 +704,12 @@
 - Found in the live check of PR 14: `open_app` takes no paths, so a worker that has to open a folder most likely starts plain Explorer and reads the start page with recent files.
 - Shipped, plan only: the scenario `open-folder`. The harness opens the test folder, the task asks about it, and an attempt to open Explorer again is refused and counts as a failure. The worker may only look at this one window, so it cannot reach the start page. No folder name gets into a log or report. Opening a folder on request stays untested until Manox can do it by path. A run now has ten scenarios, 7 to 21 jobs and about 4 minutes (estimates).
 - Verified: `openspec validate --all --strict` passes. No code; it starts after the removal of Codex is merged.
+
+## 2026-12-29 — Live scenarios: code written, parked before the first run
+
+- Requested: the first version of `live-scenarios`, runs with a scripted and then with the real Claude Code, and a pull request. Then the owner ended the development, and the work was parked.
+- Shipped on the branch: `scripts/scenarios/` in Python, `--selftest route <text>`, a CI step for `test.py`, docs.
+- Changed against the approved plan: the harness is a script around a finished `manox-cli`, not code in the product behind a feature. The accepted run is one run, not the medians of three. `jobs.rs`, the capsule, the buttons and the check in the core of who asks are not on this way. The scenarios, the safety rules, the limits and the rule for away are the same.
+- Verified on `5ab2d96`, Windows 11: Cyrillic check, rustfmt, clippy and `cargo test` with and without `ui-check` (161 tests in `manox`, 74 in `manox-cli`), `test.py` (16 tests), build, 43 scene images rendered but not looked at, `openspec validate --all --strict` (16 of 16). `--diagnose` listed the expected checks, with exit code 0 because this computer has keys and a microphone.
+- Not run: `--selftest voice`, because it would open a paid session; CI on GitHub; macOS.
+- **No scenario has run to its end.** The only try with a scripted Claude Code failed at the start of the stand-in; the fix has not been tried in a scenario. No Claude Code job and no Gemini request was made. Details and the next step: `openspec/changes/live-scenarios/tasks.md`.
