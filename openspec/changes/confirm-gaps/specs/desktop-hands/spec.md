@@ -56,6 +56,10 @@ Manox SHALL ask for a change, a switch or an agreement whose name tells of an ac
 - **WHEN** the worker sends Enter to a search field on a page of members or tokens
 - **THEN** Manox asks nothing
 
+#### Scenario: Search that also invites
+- **WHEN** the worker sends Enter to the field "Search or invite by email" on a page of members
+- **THEN** Manox asks
+
 #### Scenario: Plain choice on such a page
 - **WHEN** the worker presses a radio button with a neutral name on a page of members or tokens
 - **THEN** Manox asks nothing

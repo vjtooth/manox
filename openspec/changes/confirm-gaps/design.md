@@ -26,7 +26,7 @@ Sliders are included because the role also stands for number fields, where Enter
 
 ### 2. Pages that manage access count the same
 
-`access_page` joins `last_page` for these controls and for text fields. Search fields are left out: such pages often have one for the list of members, and Enter there only searches.
+`access_page` joins `last_page` for these controls and for text fields. Search fields are left out: such pages often have one for the list of members, and Enter there only searches. A name that also speaks of adding or inviting is no mere search and asks.
 
 ## What cannot be told apart
 

@@ -561,7 +561,11 @@ fn question(t: &Target, action: &Action) -> Option<String> {
                 && !searches
                 && (t.multiline || t.role == "document" || mentions(&t.name, i18n::SENSITIVE))
             || last_page
-            || access_page && !searches
+            // "Search or invite by email" is more than a search.
+            || access_page
+                && (!searches
+                    || mentions(&t.name, i18n::RISKY)
+                    || mentions(&t.name, i18n::CHANGES))
             || own && opens_with_consequences(&t.text)
     };
     let ask_key = |name: &str| {
@@ -1807,6 +1811,9 @@ mod tests {
                 ("field", "Name", true),
                 ("combobox", "Level", true),
                 ("field", "Search", false),
+                ("field", "Search members", false),
+                ("field", "Search or invite by email", true),
+                ("field", "Find people to add", true),
             ] {
                 let t = on(&page, role, name);
                 assert_eq!(asks(&t, enter()), asked, "{page} {name}");
